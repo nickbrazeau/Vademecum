@@ -9,8 +9,9 @@
     <meta name="theme-color" content="#f7f5f0" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#14161a" media="(prefers-color-scheme: dark)" />
     <meta name="description" content="A private clinical-learning workspace that runs on this Mac." />
-    <!-- No referrer, no prefetching, nothing from a CDN. -->
-    <meta name="referrer" content="no-referrer" />
+    <!-- No referrer to other sites, no prefetching, nothing from a CDN. `same-origin`, not
+         `no-referrer`: Safari then sends `Origin: null` with the Sign out form, which is refused. -->
+    <meta name="referrer" content="same-origin" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Vademecum" />
     <link rel="manifest" href="/manifest.webmanifest" />

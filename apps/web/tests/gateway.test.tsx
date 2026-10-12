@@ -4,6 +4,8 @@
  * nothing changes.
  */
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App'
@@ -67,6 +69,12 @@ describe('the shell behind the gateway', () => {
     render(<App />)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument())
     expect(screen.queryByRole('button', { name: 'Add source' })).not.toBeInTheDocument()
+  })
+
+  it('sends its origin with the Sign out form, so the gateway accepts it (12 October)', () => {
+    // Under `no-referrer` Safari sends `Origin: null` with a form post, which the gateway refuses.
+    const page = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8')
+    expect(page).toContain('<meta name="referrer" content="same-origin" />')
   })
 
   it('treats a health check that says nothing as the owner’s Source', async () => {
