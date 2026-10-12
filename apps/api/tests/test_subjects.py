@@ -8,6 +8,7 @@ import sqlite3
 from pathlib import Path
 
 from vademecum.appserver.turns import TurnResult
+from vademecum.db import transaction
 from vademecum.model import schemas
 from vademecum.model import subjects as model
 from vademecum.storage import encyclopedia as pages
@@ -170,6 +171,7 @@ def test_new_topics_join_a_page_by_spelling_or_by_the_model_or_get_their_own(con
     _point(connection, "lp_6", "Antifungal Spectrum")  # spelling
     _point(connection, "lp_7", "Antifungal toxicity")  # the model puts it on the spectrum page
     _point(connection, "lp_8", "Sarcoidosis")  # nothing it could join
+    _point(connection, "lp_8b", "Sarcoidosis")  # and two points of its own, enough for a page
     connection.commit()
     assert "Antifungal toxicity" not in pages.topics_to_compile(connection), "not written until placed"
     spectrum_handle = None
@@ -191,7 +193,7 @@ def test_new_topics_join_a_page_by_spelling_or_by_the_model_or_get_their_own(con
 
     turns = PlaceTurns({})
     tally = asyncio.run(model.place_new_topics(database_path, turns))
-    assert tally == {"by_spelling": 1, "by_model": 1, "own": 1, "covered": 0, "waiting": 0}
+    assert tally == {"by_spelling": 1, "by_model": 1, "own": 1, "covered": 0, "thin": 0, "waiting": 0}
     assert store.subject_of(connection, "Antifungal Spectrum") == "Antifungal spectrum"
     assert store.subject_of(connection, "Antifungal toxicity") == "Antifungal spectrum"
     stale = pages.topics_to_compile(connection)
@@ -275,3 +277,39 @@ def test_grouping_is_asked_once_per_specialty_however_merges_change_its_size(con
     asyncio.run(model.consolidate(database_path, turns))
     assert turns.prompts == [], "a specialty asked before, at another size, is not asked again"
     assert store.consolidated(connection)["complete"] is True
+
+
+def test_a_topic_with_one_point_of_its_own_waits_for_a_second(connection: sqlite3.Connection, database_path: Path) -> None:
+    """Feedback of 12 October: a page resting on one point is the redundancy grouping removed."""
+    _pile(connection)
+    _point(connection, "lp_s1", "Sarcoidosis")
+    connection.commit()
+    turns = GroupTurns({"placements": []})
+    tally = asyncio.run(model.place_new_topics(database_path, turns))
+    assert tally["own"] == 0 and tally["thin"] == 1
+    assert "Sarcoidosis" not in pages.topics_to_compile(connection)
+    assert pages.unplaced_with_new_points(connection) == 0, "held back, not counted as waiting"
+    assert asyncio.run(model.place_new_topics(database_path, turns))["thin"] == 1, "nothing new: not looked at again"
+
+    _point(connection, "lp_s2", "Sarcoidosis")
+    connection.commit()
+    assert pages.unplaced_with_new_points(connection) == 1
+    tally = asyncio.run(model.place_new_topics(database_path, turns))
+    assert tally["own"] == 1 and "Sarcoidosis" in pages.topics_to_compile(connection), "a second point: its own page"
+    assert store.thin_topics(connection) == {}
+
+
+def test_a_thin_page_not_written_yet_is_taken_back(connection: sqlite3.Connection, database_path: Path) -> None:
+    """Pages of their own handed out before the rule, still unwritten, wait like the rest."""
+    _pile(connection)
+    _point(connection, "lp_k1", "Kawasaki disease")
+    _point(connection, "lp_r1", "Rheumatic fever")
+    _point(connection, "lp_r2", "Rheumatic fever")
+    with transaction(connection) as tx:
+        store.own_page(tx, "Kawasaki disease")
+        store.own_page(tx, "Rheumatic fever")
+    tally = asyncio.run(model.place_new_topics(database_path, GroupTurns({"placements": []})))
+    assert tally["thin"] == 1
+    assert store.subject_of(connection, "Rheumatic fever") == "Rheumatic fever"
+    stale = pages.topics_to_compile(connection)
+    assert "Kawasaki disease" not in stale and "Rheumatic fever" in stale

@@ -13,6 +13,23 @@ from fastapi.testclient import TestClient
 from conftest import LOCAL_ORIGIN, refusing_factory
 from fake_model import FakeArticle, FakeProvider, ScriptedTurns
 from test_end_to_end import ABSTRACT, ASSESSMENT, EVIDENCE, LECTURE, SYNTHESIS, upload
+
+# Two points on the topic: a topic starts a page of its own only with two (feedback of 12 October).
+NORADRENALINE = "Noradrenaline remains the first-line vasopressor for adults with septic shock"
+TWO_POINTS = {
+    **SYNTHESIS,
+    "points": [
+        *SYNTHESIS["points"],
+        {
+            "claim": NORADRENALINE,
+            "detail": "From the uploaded lecture.",
+            "topics": ["septic shock"],
+            "citations": [{"excerpt_id": "E1", "quote": NORADRENALINE}],
+            "unclear": False,
+            "questions": [],
+        },
+    ],
+}
 from vademecum.app import create_app
 from vademecum.config import Settings
 from vademecum.model.encyclopedia import check_board, check_entry
@@ -172,7 +189,7 @@ def _wait(client: TestClient, predicate, *, timeout: float = 15.0):
 
 
 def test_a_build_feeds_a_page_which_feeds_board_questions(tmp_path: Path) -> None:
-    turns = CompileTurns(pages=[_page_for(["p1"])], boards=[_board_for(["p1"])], synthesis=[SYNTHESIS], evidence=[EVIDENCE], assessment=[ASSESSMENT])
+    turns = CompileTurns(pages=[_page_for(["p1"])], boards=[_board_for(["p1"])], synthesis=[TWO_POINTS], evidence=[EVIDENCE], assessment=[ASSESSMENT])
     provider = FakeProvider(articles=[FakeArticle(pmid="30012345", title="Lactate targets", abstract=ABSTRACT)])
     settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False)
     app = create_app(settings, transport_factory=refusing_factory(), provider_factory=lambda: provider)
@@ -252,7 +269,7 @@ def _dissection(client: TestClient):
 
 
 def test_the_dissection_agent_works_a_pile_through_to_complete_and_survives_a_failure(tmp_path: Path) -> None:
-    turns = CompileTurns(pages=[_page_for(["p1"])], boards=[_board_for(["p1"])], synthesis=[SYNTHESIS], evidence=[EVIDENCE], assessment=[ASSESSMENT])
+    turns = CompileTurns(pages=[_page_for(["p1"])], boards=[_board_for(["p1"])], synthesis=[TWO_POINTS], evidence=[EVIDENCE], assessment=[ASSESSMENT])
     provider = FakeProvider(articles=[FakeArticle(pmid="30012345", title="Lactate targets", abstract=ABSTRACT)])
     settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False)
     app = create_app(settings, transport_factory=refusing_factory(), provider_factory=lambda: provider)

@@ -34,6 +34,7 @@ REGROUP_AFTER = 100  # new pages since the last grouping before their specialtie
 PLACE_CHUNK = 40  # new topics in one placing turn
 PLACE_PER_RUN = 200  # new topics placed by the model in one refresh; the rest wait for the next
 CANDIDATES_PER_TOPIC = 5
+MIN_OWN_POINTS = 2  # points no page holds yet before a topic starts a page of its own (feedback of 12 October)
 MAX_GROUP_POINTS = pages.MAX_PAGE_POINTS
 
 
@@ -202,6 +203,24 @@ def _topic_points(connection, topic: str) -> set[str]:
     return {row["id"] for row in rows}
 
 
+def _release_thin_pages(connection, covered: set[str]) -> set[str]:
+    """Pages of their own given, and not written yet, to topics with fewer than
+    ``MIN_OWN_POINTS`` points no page holds: taken back, so they wait like any thin topic."""
+    written = {row["topic"] for row in connection.execute("SELECT topic FROM encyclopedia_entries")}
+    shared = {row["subject"] for row in connection.execute("SELECT subject FROM page_topics WHERE topic <> subject")}
+    alone = [
+        row["topic"]
+        for row in connection.execute("SELECT topic FROM page_topics WHERE topic = subject")
+        if row["topic"] not in written and row["topic"] not in shared
+    ]
+    released = {topic for topic in alone if len(_topic_points(connection, topic) - covered) < MIN_OWN_POINTS}
+    if released:
+        with transaction(connection) as tx:
+            for topic in released:
+                store.unplace(tx, topic)
+    return released
+
+
 async def place_new_topics(database_path: Path, turn_factory: Any) -> dict[str, int]:
     """Put each new topic on a page before anything is written (feedback of 11 October):
 
@@ -210,25 +229,30 @@ async def place_new_topics(database_path: Path, turn_factory: Any) -> dict[str, 
       would only repeat them; it is looked at again when it brings a point of its own;
     - by the model, among the pages and the other new topics it might go with; new topics
       put together start one page between them;
-    - on a page of its own when there is nothing it could go with.
+    - on a page of its own when there is nothing it could go with, but only once it holds
+      ``MIN_OWN_POINTS`` points no page has (feedback of 12 October); until then it waits,
+      and is looked at again when its points change.
     """
     from ..storage.encyclopedia import _words
 
-    tally = {"by_spelling": 0, "by_model": 0, "own": 0, "covered": 0, "waiting": 0}
+    tally = {"by_spelling": 0, "by_model": 0, "own": 0, "covered": 0, "thin": 0, "waiting": 0}
     connection = connect(database_path)
     try:
+        index = pages.current_page_index(connection)
+        covered = {point for page in index for point in page["point_ids"]}
+        held = store.thin_topics(connection)
+        released = _release_thin_pages(connection, covered)
         deleted = set(pages.deleted_pages(connection))
         known = store.placed(connection)
         new = [t for t in pages.topics_with_points(connection) if t not in known and t.casefold() not in deleted]
         if not new:
             return tally
-        index = pages.current_page_index(connection)
-        covered = {point for page in index for point in page["point_ids"]}
         spelled: dict[str, str] = {}
         for page in index:
             for name in page["names"]:
                 spelled.setdefault(store.spelling_key(name), page["topic"])
         fresh: list[tuple[str, set[str]]] = []
+        counts: dict[str, int] = {}
         with transaction(connection) as tx:
             for topic in new:
                 key = store.spelling_key(topic)
@@ -240,7 +264,12 @@ async def place_new_topics(database_path: Path, turn_factory: Any) -> dict[str, 
                 if points <= covered:
                     tally["covered"] += 1
                     continue
-                fresh.append((topic, points))
+                counts[topic] = len(points)
+                if len(points - covered) < MIN_OWN_POINTS and held.get(topic) == len(points) and topic not in released:
+                    tally["thin"] += 1  # asked before, nothing new since
+                    continue
+                fresh.append((topic, points - covered))
+        thick = {topic for topic, own in fresh if len(own) >= MIN_OWN_POINTS}
         # The new topics as places too, so related ones can share a page.
         pseudo = [
             {"id": f"new:{topic}", "title": topic, "topic": topic, "words": _words(topic), "names": {" ".join(topic.lower().split())}, "point_ids": []}
@@ -252,8 +281,12 @@ async def place_new_topics(database_path: Path, turn_factory: Any) -> dict[str, 
                 others = index + [entry for entry in pseudo if entry["topic"] != topic]
                 candidates = pages.pages_matching(others, topic, limit=CANDIDATES_PER_TOPIC, floor=0.2)
                 if not candidates:
-                    store.own_page(tx, topic)  # nothing it could go with
-                    tally["own"] += 1
+                    if topic in thick:
+                        store.own_page(tx, topic)  # nothing it could go with
+                        tally["own"] += 1
+                    else:
+                        held[topic] = counts[topic]
+                        tally["thin"] += 1
                     continue
                 asking.append((topic, candidates))
     finally:
@@ -298,6 +331,7 @@ async def place_new_topics(database_path: Path, turn_factory: Any) -> dict[str, 
             return target if target is not None and target not in new_topics else topic
         return root(target, seen | {topic})
 
+    joined = {root(topic) for topic, _ in asking if topic in decided and root(topic) != topic}
     connection = connect(database_path)
     try:
         with transaction(connection) as tx:
@@ -307,21 +341,29 @@ async def place_new_topics(database_path: Path, turn_factory: Any) -> dict[str, 
                     continue
                 home = root(topic)
                 if home == topic:
-                    store.own_page(tx, topic)
-                    tally["own"] += 1
+                    if topic in thick or topic in joined:
+                        store.own_page(tx, topic)
+                        tally["own"] += 1
+                    else:
+                        held[topic] = counts[topic]  # one point of its own is not a page
+                        tally["thin"] += 1
                 else:
                     if home in new_topics:
                         store.own_page(tx, home)
                     store.file_under(tx, topic, home)
                     tally["by_model"] += 1
+            now_placed = store.placed(tx)
+            store.write_thin_topics(tx, {topic: n for topic, n in held.items() if topic not in now_placed})
     finally:
         connection.close()
     logger.info(
-        "subjects_placed spelling=%d model=%d own=%d covered=%d waiting=%d",
+        "subjects_placed spelling=%d model=%d own=%d covered=%d thin=%d released=%d waiting=%d",
         tally["by_spelling"],
         tally["by_model"],
         tally["own"],
         tally["covered"],
+        tally["thin"],
+        len(released),
         tally["waiting"],
     )
     return tally

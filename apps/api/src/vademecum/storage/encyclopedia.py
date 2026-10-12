@@ -212,10 +212,12 @@ def topics_to_compile(connection: sqlite3.Connection, *, placed_only: bool = Tru
 
 def unplaced_with_new_points(connection: sqlite3.Connection) -> int:
     """New topics not placed yet that hold a point no page has: each may become a page.
-    One whose points are all on pages already will not, and is not counted as waiting."""
-    from .subjects import placed
+    One whose points are all on pages already will not, and is not counted as waiting; nor
+    is one held back for too few points of its own, until its points change."""
+    from .subjects import placed, thin_topics
 
     known = placed(connection)
+    held = thin_topics(connection)
     deleted = set(deleted_pages(connection))
     on_pages: set[str] = set()
     for row in connection.execute("SELECT point_ids FROM encyclopedia_entries WHERE status = 'current'"):
@@ -227,7 +229,10 @@ def unplaced_with_new_points(connection: sqlite3.Connection) -> int:
     for topic in topics_with_points(connection):
         if topic in known or topic.casefold() in deleted:
             continue
-        if any(point.id not in on_pages for point in points_for_topic(connection, topic)):
+        points = points_for_topic(connection, topic)
+        if held.get(topic) == len(points):
+            continue
+        if any(point.id not in on_pages for point in points):
             count += 1
     return count
 

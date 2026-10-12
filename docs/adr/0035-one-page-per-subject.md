@@ -34,6 +34,9 @@ The owner asked for pages to be combined and added to, not repeated.
      them. It is looked at again when it brings a point of its own.
    - The model may also put a new topic with another new topic; they start one page.
    - A topic with nothing it could go with gets its own page without a turn.
+   - A page of its own needs at least two points no page holds yet (feedback of 12 October).
+     A topic with one waits, and is looked at again when its points change. Pages of their
+     own handed out before this rule, and not yet written, were taken back.
    - Up to 200 topics are placed per refresh; the rest wait.
 4. **Existing pages are grouped, automatically.** The owner chose this over reviewing a
    proposal. Pages are grouped first by spelling, then by one model turn per specialty

@@ -26,6 +26,7 @@ from .common import utc_now
 
 REDIRECTS_KEY = "page_redirects"
 CONSOLIDATED_KEY = "pages_consolidated"
+THIN_KEY = "subjects_thin_topics"
 
 
 def spelling_key(topic: str) -> str:
@@ -92,6 +93,22 @@ def own_page(tx: sqlite3.Connection, topic: str) -> None:
     """A new topic looked at and found to need a page of its own: filed under itself, so it
     is compiled, and not asked about again."""
     tx.execute("INSERT OR IGNORE INTO page_topics (topic, subject, created_at) VALUES (?, ?, ?)", (topic, topic, utc_now()))
+
+
+def thin_topics(connection: sqlite3.Connection) -> dict[str, int]:
+    """Topics held back for having too few points of their own for a page, with the number
+    of points each had then: not asked about again until that number changes."""
+    data = app_state.read_dict(connection, THIN_KEY) or {}
+    return {str(k): int(v) for k, v in data.items() if isinstance(v, int)}
+
+
+def write_thin_topics(tx: sqlite3.Connection, held: dict[str, int]) -> None:
+    app_state.write_json(tx, THIN_KEY, held)
+
+
+def unplace(tx: sqlite3.Connection, topic: str) -> None:
+    """Take back a page of its own that has not been written yet: the topic waits again."""
+    tx.execute("DELETE FROM page_topics WHERE topic = ? AND subject = ?", (topic, topic))
 
 
 def redirects(connection: sqlite3.Connection) -> dict[str, str]:
