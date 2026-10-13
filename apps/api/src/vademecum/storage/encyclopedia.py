@@ -180,23 +180,57 @@ def points_for_subject(connection: sqlite3.Connection, subject: str) -> list[Lea
     return ordered[-MAX_PAGE_POINTS:]
 
 
+@dataclass(frozen=True)
+class _Stamp:
+    """What a page's points hash needs of a point, and no more."""
+
+    id: str
+    created_at: str
+    updated_at: str
+
+
+def _stamps_by_topic(connection: sqlite3.Connection) -> dict[str, list[_Stamp]]:
+    """Every topic's points as stamps, in one query: counting the pages to write must not
+    load every point in full, or every Today and Encyclopedia opening waits on it
+    (feedback of 13 October)."""
+    found: dict[str, list[_Stamp]] = {}
+    for row in connection.execute(
+        "SELECT t.topic, p.id, p.created_at, p.updated_at FROM learning_point_topics t JOIN learning_points p ON p.id = t.learning_point_id"
+        " WHERE p.held = 0 AND p.review_state = 'machine_reviewed'"
+    ):
+        found.setdefault(row["topic"], []).append(_Stamp(row["id"], row["created_at"], row["updated_at"]))
+    return found
+
+
+def _subject_hash(stamps: dict[str, list[_Stamp]], subject: str, others: list[str], deleted: set[str]) -> str:
+    """``points_hash(points_for_subject(...))``, from stamps."""
+    found: dict[str, _Stamp] = {}
+    for topic in [subject, *others]:
+        if topic != subject and topic.casefold() in deleted:
+            continue
+        for stamp in stamps.get(topic, ()):
+            found.setdefault(stamp.id, stamp)
+    ordered = sorted(found.values(), key=lambda stamp: (stamp.created_at, stamp.id))
+    return points_hash(ordered[-MAX_PAGE_POINTS:])  # type: ignore[arg-type]
+
+
 def topics_to_compile(connection: sqlite3.Connection, *, placed_only: bool = True) -> list[str]:
     """Subjects with no page, or a page compiled from a different set of points. A new topic
     is left out until it is placed; counted, ``placed_only=False``, it is its own."""
-    from .subjects import filed
+    from .subjects import filed, members_by_subject, placed
 
     current = {
         row["topic"]: row["points_hash"]
         for row in connection.execute("SELECT topic, points_hash FROM encyclopedia_entries WHERE status = 'current'").fetchall()
     }
-    from .subjects import placed
-
     owner = filed(connection)
     known = placed(connection)
+    under = members_by_subject(connection)
+    stamps = _stamps_by_topic(connection)
     stale: list[str] = []
     seen: set[str] = set()
     deleted = set(deleted_pages(connection))
-    for topic in topics_with_points(connection):
+    for topic in sorted(stamps):
         if placed_only and topic not in known:
             continue  # a new topic is placed on a page, or given its own, before anything is written
         subject = owner.get(topic, topic)
@@ -205,7 +239,7 @@ def topics_to_compile(connection: sqlite3.Connection, *, placed_only: bool = Tru
         seen.add(subject)
         if subject.casefold() in deleted:
             continue  # the owner deleted this page: it is not written again (feedback of 6 October)
-        if current.get(subject) != points_hash(points_for_subject(connection, subject)):
+        if current.get(subject) != _subject_hash(stamps, subject, sorted(under.get(subject, [])), deleted):
             stale.append(subject)
     return stale
 
@@ -226,10 +260,9 @@ def unplaced_with_new_points(connection: sqlite3.Connection) -> int:
         except ValueError:
             continue
     count = 0
-    for topic in topics_with_points(connection):
+    for topic, points in sorted(_stamps_by_topic(connection).items()):
         if topic in known or topic.casefold() in deleted:
             continue
-        points = points_for_topic(connection, topic)
         if held.get(topic) == len(points):
             continue
         if any(point.id not in on_pages for point in points):

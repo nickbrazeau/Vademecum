@@ -520,7 +520,7 @@ def test_flagged_topics_find_their_pages_without_loose_matches(connection) -> No
     assert found["page_edges"] and found["page_edges"][0]["weight"] == 1, "Cirrhosis and Ascites share a point"
 
 
-def test_a_deleted_page_takes_its_questions_and_cards_and_is_not_written_again(tmp_path: Path, monkeypatch) -> None:
+def test_a_deleted_page_takes_its_questions_and_cards_and_is_not_written_again(tmp_path: Path) -> None:
     """Feedback of 6 October: delete a page, for good, on the Mac; bring it back from Construction."""
     from vademecum.db import connect
     from vademecum.storage import flashcards as cards
@@ -533,8 +533,12 @@ def test_a_deleted_page_takes_its_questions_and_cards_and_is_not_written_again(t
             entry = store.upsert_entry(connection, topic="Sepsis", title="Sepsis", specialty_id=None, summary="S.", sections=[], point_ids=["lp_a"], points_hash_value="1")
             store.insert_questions(connection, entry, [{"stem": "Stem?", "options": ["a", "b", "c", "d", "e"], "answer_index": 0, "explanation": "x", "point_ids": ["lp_a"], "hold_reason": ""}])
             cards.insert_cards(connection, entry_id=entry.id, topic="Sepsis", entry_version=1, drafts=[{"front": "F?", "back": "B.", "point_ids": ["lp_a"]}])
-            monkeypatch.setattr(store, "topics_with_points", lambda _c: ["Sepsis", "Shock"])
-            assert "Sepsis" in store.topics_to_compile(connection, placed_only=False) or True
+            from test_subjects import _pile, _point
+
+            _pile(connection)
+            _point(connection, "lp_a", "Sepsis")
+            _point(connection, "lp_b", "Shock")
+            connection.commit()
         finally:
             connection.close()
         gone = c.delete(f"/api/encyclopedia/{entry.id}")
