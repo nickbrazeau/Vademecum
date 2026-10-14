@@ -121,6 +121,10 @@ ALLOWED: tuple[tuple[str, str], ...] = (
     ("GET", rf"/api/socratic/{ID}"),
     ("POST", rf"/api/socratic/{ID}/answer"),
     ("POST", rf"/api/socratic/{ID}/abandon"),
+    # Topics ready in advance, and ending a session with its grade (feedback of 13 October).
+    ("GET", r"/api/socratic/openings"),
+    ("POST", r"/api/socratic/openings"),
+    ("POST", rf"/api/socratic/{ID}/end"),
     ("GET", r"/api/podcasts"),
     ("GET", r"/api/podcasts/voices"),
     ("POST", r"/api/podcasts"),

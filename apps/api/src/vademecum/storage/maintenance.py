@@ -106,6 +106,7 @@ EXPORTED_TABLES: tuple[str, ...] = (
     "literature_ratings",
     "notes",
     "page_topics",
+    "socratic_openings",
 )
 
 DATABASE_MEMBER = "vademecum.sqlite3"

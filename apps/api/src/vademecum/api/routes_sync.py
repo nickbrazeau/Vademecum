@@ -200,7 +200,7 @@ def relay_reply(request_id: str, payload: RelayReplyIn, request: Request, connec
         relay.errors[asked["session_id"]] = str(payload.payload["error"])[:40]
         return {"applied": False}
     try:
-        result = tutor.apply_turn(connection, asked["session_id"], payload.payload)
+        result = tutor.apply_turn(connection, asked["session_id"], payload.payload, finish=bool(asked.get("finish")))
     except Exception:  # noqa: BLE001 - a session deleted meanwhile
         return {"applied": False}
     return {"applied": True, "gaps_filed": result.get("gaps_filed", 0)}

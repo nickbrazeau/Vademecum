@@ -54,16 +54,51 @@ def spoken(text: str) -> str:
     return " ".join(_HANDLES.sub("", str(text)).split())
 
 
+# A lecture on the topic, never a review of the notes it was written from (feedback of
+# 13 October): a line that talks about the page, the encyclopedia or the material is dropped.
+_ABOUT_THE_PAGE = re.compile(
+    r"\b(?:the|this|that|our|these|your) (?:page|pages|encyclopedia(?: page| entry)?)\b|\bsupplied\b|\bthe encyclopedia\b",
+    re.IGNORECASE,
+)
+# Said on the wards too ("the notes showed"): counted towards a rewrite, never dropped alone.
+_ABOUT_THE_NOTES = re.compile(r"\b(?:our|these|the source) notes\b|\b(?:the|this) material\b", re.IGNORECASE)
+
+
+def about_the_notes(text: str) -> bool:
+    """A line about the page itself: dropped."""
+    return bool(_ABOUT_THE_PAGE.search(text))
+
+
+def _reviewing(text: str) -> bool:
+    return about_the_notes(text) or bool(_ABOUT_THE_NOTES.search(text))
+
+
+MAX_ABOUT_THE_NOTES = 0.2
+
+
+def reviews_its_notes(payload: dict[str, Any]) -> bool:
+    """More than a fifth of the lines talk about the notes rather than the topic."""
+    texts = [spoken(line.get("text") or "") for line in (payload.get("lines") or []) if isinstance(line, dict)]
+    texts = [text for text in texts if text]
+    return bool(texts) and sum(1 for text in texts if _reviewing(text)) > MAX_ABOUT_THE_NOTES * len(texts)
+
+
 def check_script(payload: dict[str, Any]) -> dict[str, Any]:
     lines = [
         {"speaker": str(line.get("speaker") or "A"), "text": spoken(line.get("text") or "")}
         for line in (payload.get("lines") or [])[: schemas.MAX_PODCAST_LINES]
-        if isinstance(line, dict) and spoken(line.get("text") or "")
+        if isinstance(line, dict) and spoken(line.get("text") or "") and not about_the_notes(spoken(line.get("text") or ""))
+    ]
+    pronunciations = [
+        {"word": " ".join(str(item.get("word") or "").split())[:60], "sounds_like": " ".join(str(item.get("sounds_like") or "").split())[:120]}
+        for item in (payload.get("pronunciations") or [])[: schemas.MAX_PODCAST_PRONUNCIATIONS]
+        if isinstance(item, dict) and str(item.get("word") or "").strip() and str(item.get("sounds_like") or "").strip()
     ]
     return {
         "title": spoken(payload.get("title") or "")[:120],
         "lines": lines,
-        "takeaways": [spoken(t)[:200] for t in (payload.get("takeaways") or []) if isinstance(t, str) and spoken(t)][:5],
+        "takeaways": [spoken(t)[:200] for t in (payload.get("takeaways") or []) if isinstance(t, str) and spoken(t) and not about_the_notes(spoken(t))][:5],
+        "pronunciations": pronunciations,
     }
 
 
@@ -99,12 +134,22 @@ async def write_script(database_path: Path, episode_id: str, turn_factory: Any) 
             connection.close()
     try:
         runner = runner_for(turn_factory, "podcast", episode_id)
+        prompt = prompts.podcast_prompt(texts, episode.request, topic=episode.title)
         reply = await runner.run(
             instructions=prompts.BASE_INSTRUCTIONS,
             developer_instructions=prompts.PODCAST_DEVELOPER,
-            prompt=prompts.podcast_prompt(texts, episode.request),
+            prompt=prompt,
             output_schema=schemas.PODCAST_SCHEMA,
         )
+        if reviews_its_notes(reply.payload):
+            # A review of its notes, not a lecture: written once more, told so.
+            logger.info("podcast_script_rewritten reason=about_the_notes")
+            reply = await runner_for(turn_factory, "podcast", episode_id).run(
+                instructions=prompts.BASE_INSTRUCTIONS,
+                developer_instructions=prompts.PODCAST_DEVELOPER,
+                prompt=prompts.PODCAST_AGAIN + prompt,
+                output_schema=schemas.PODCAST_SCHEMA,
+            )
     except BridgeError as exc:
         logger.info("podcast_script_failed category=%s", exc.category)
         connection = connect(database_path)
@@ -113,6 +158,14 @@ async def write_script(database_path: Path, episode_id: str, turn_factory: Any) 
         finally:
             connection.close()
     checked = check_script(reply.payload)
+    # Kept before the script is, so the voice that reads it already knows them.
+    if checked["pronunciations"]:
+        from . import kokoro, lexicon
+
+        try:
+            lexicon.learn(kokoro.voices_dir_for(database_path.parent), checked["pronunciations"])
+        except OSError:
+            logger.info("podcast_pronunciations_not_kept")
     connection = connect(database_path)
     try:
         if not checked["lines"]:

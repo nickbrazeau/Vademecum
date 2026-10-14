@@ -215,6 +215,12 @@ def _gather(connection: sqlite3.Connection) -> dict[str, Unit]:
         if at is None:
             continue
         gaps = _gaps(row["assessment"])
+        try:
+            graded = json.loads(row["assessment"] or "{}")
+        except ValueError:
+            graded = {}
+        if not isinstance(graded, dict) or not (graded.get("summary") or graded.get("differential") or int(graded.get("out_of") or 0)):
+            continue  # ended but not yet graded (feedback of 13 October): no evidence either way
         # The rubric's own score where there is one (feedback of 12 October); before rubrics,
         # each gap named took a fifth off and a session with no gaps named was a success.
         try:
@@ -588,3 +594,70 @@ def _brief(unit: dict[str, Any]) -> dict[str, Any]:
     keep = ("key", "title", "topic", "entry_id", "specialty_id", "state", "state_label", "understood", "recall",
             "half_life_days", "confidence", "need", "open_flags", "board_ready", "cards_ready", "evidence", "next")
     return {name: unit[name] for name in keep}
+
+
+# --- what to teach next (feedback of 13 October) --------------------------------------
+
+STATE_REASON = {
+    "fading": "Fading: worth going over again.",
+    "forming": "Still forming.",
+    "untried": "Not yet tried.",
+    "holding": "Holding.",
+}
+
+
+def priorities(connection: sqlite3.Connection, *, limit: int = 8, now: datetime | None = None) -> list[dict[str, Any]]:
+    """What the Socratic tutor and the podcast take up first: open flags, the one most
+    recently flagged or seen again in a session first, each with the page on its topic when
+    there is one; then pages by the learner model's need. One item per page."""
+    from .flags import list_flags
+
+    moment = now or datetime.now(timezone.utc)
+    index = pages_store.current_page_index(connection)
+    deleted = set(pages_store.deleted_pages(connection))
+    out: list[dict[str, Any]] = []
+    seen_pages: set[str] = set()
+    flags = sorted(list_flags(connection, status="open"), key=lambda flag: (flag.updated_at, flag.created_at), reverse=True)
+    for flag in flags:
+        named = (flag.topic or "").strip()
+        if named.casefold() == UNSORTED_TOPIC or named.casefold() in deleted:
+            named = ""
+        found = pages_store.pages_matching(index, named or flag.text, limit=1)
+        entry_id = found[0]["id"] if found else None
+        key = entry_id or "topic:" + (named or flag.text).casefold()
+        if key in seen_pages:
+            continue
+        seen_pages.add(key)
+        out.append(
+            {
+                "entry_id": entry_id,
+                "topic": found[0]["topic"] if found else (named or flag.text)[:120],
+                "title": found[0]["title"] if found else (named or flag.text)[:120],
+                "flag_id": flag.id,
+                "focus": flag.text,
+                "reason": "A gap from a Socratic session." if flag.text.startswith("From a Socratic session") else "You flagged this gap.",
+            }
+        )
+        if len(out) >= limit:
+            return out
+    ranked = sorted(
+        (assess(unit, moment) for unit in _gather(connection).values() if unit.entry_id),
+        key=lambda item: (-item["need"], _daily_order(item["key"], moment)),
+    )
+    for item in ranked:
+        if item["entry_id"] in seen_pages:
+            continue
+        seen_pages.add(item["entry_id"])
+        out.append(
+            {
+                "entry_id": item["entry_id"],
+                "topic": item["topic"],
+                "title": item["title"],
+                "flag_id": None,
+                "focus": "",
+                "reason": STATE_REASON.get(item["state"], ""),
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out

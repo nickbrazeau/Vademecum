@@ -86,15 +86,33 @@ def _choose(connection: sqlite3.Connection, payload: EpisodeIn) -> list[str]:
         page = pages.page_of_the_day(connection)
         return [page.id] if page else []
     if payload.pick == "improvement":
-        from ..storage.flashcards import improvement_weights
-
-        weights = improvement_weights(connection)
-        chosen = [e.id for e in pages.list_entries(connection) if e.status == "current" and (e.topic.casefold() in weights["flagged"] or e.topic.casefold() in weights["below"])]
-        if not chosen:
+        chosen = _improvement(connection)
+        if chosen is None:
             page = pages.page_of_the_day(connection)
-            chosen = [page.id] if page else []
-        return chosen[:MAX_PAGES]
+            return [page.id] if page else []
+        return [chosen["entry_id"]] if chosen["entry_id"] else []
     return [entry_id for entry_id in payload.entry_ids if entry_id][:MAX_PAGES]
+
+
+RECENT_EPISODE_DAYS = 14
+
+
+def _improvement(connection: sqlite3.Connection) -> dict[str, Any] | None:
+    """One topic, gaps first (feedback of 13 October): the first in the learner's priorities
+    that no episode of the last two weeks has taken up. A flagged gap with no page of its own
+    is an episode on that gap."""
+    from datetime import datetime, timedelta, timezone
+
+    from ..storage.learner import priorities
+
+    since = (datetime.now(timezone.utc) - timedelta(days=RECENT_EPISODE_DAYS)).isoformat()
+    recent = [e for e in store.list_episodes(connection, limit=100) if e.created_at >= since]
+    taken = {entry_id for e in recent for entry_id in e.entry_ids} | {e.title.casefold() for e in recent} | {e.request.casefold() for e in recent if e.request}
+    for item in priorities(connection, limit=30):
+        if item["entry_id"] in taken or item["title"].casefold() in taken or (item["focus"] or "").casefold() in taken:
+            continue
+        return item
+    return None
 
 
 def _render_lock(request: Request) -> asyncio.Lock:
@@ -182,7 +200,13 @@ def pronunciations(source_dir: Path = Depends(get_source_dir)) -> dict[str, Any]
     from ..model import kokoro, lexicon
 
     directory = _voices_dir(source_dir)
-    return {"built_in": sorted(lexicon.BUILT_IN, key=str.casefold), "yours": lexicon.owner_entries(directory), "can_hear": kokoro.ready(directory)}
+    return {
+        "built_in": sorted(lexicon.BUILT_IN, key=str.casefold),
+        "yours": lexicon.owner_entries(directory),
+        # Spellings the scripts supplied (feedback of 13 October); yours win over them.
+        "learned": lexicon.learned_entries(directory),
+        "can_hear": kokoro.ready(directory),
+    }
 
 
 @router.put("/pronunciations")
@@ -238,6 +262,12 @@ async def create(
     asked = " ".join(payload.request.split())
     if payload.pick == "request" and not asked:
         raise ConflictError("no_request", "Say what the episode should be about.")
+    if payload.pick == "improvement":
+        # One topic, a gap first; a gap with no page is an episode asked for on it.
+        chosen = _improvement(connection)
+        if chosen is not None and not chosen["entry_id"]:
+            asked = chosen["title"]
+            payload = payload.model_copy(update={"pick": "request", "request": asked})
     entry_ids = _choose(connection, payload)
     if not entry_ids and payload.pick != "request":
         raise ConflictError("no_pages", "Choose at least one encyclopedia page, or compile the encyclopedia first.")

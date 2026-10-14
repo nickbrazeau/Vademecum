@@ -415,6 +415,7 @@ async def _relay_loop(database_path: Path, settings: Settings, turn_factory: Any
 
     peer = Peer(HttpTransport(settings.sync_peer_url, timeout=40), settings.resolved_sync_token())
     active_until = 0.0
+    refills: list[asyncio.Task] = []
     while True:
         try:
             if time.monotonic() >= active_until:
@@ -436,9 +437,15 @@ async def _relay_loop(database_path: Path, settings: Settings, turn_factory: Any
                     exchanges=int(asked.get("exchanges") or 0),
                     turn_factory=turn_factory,
                     focus=str(asked.get("focus") or ""),
+                    finish=bool(asked.get("finish")),
+                    kind=str(asked.get("kind") or "case"),
                 )
                 await asyncio.to_thread(peer.relay_reply, str(asked.get("id")), payload)
                 logger.info("relay_answered")
+                if payload.get("done") or asked.get("finish"):
+                    # A session ended on the phone: more topics ready for the next one.
+                    # In the background, so the phone's next turn is not held up.
+                    refills = [t for t in refills if not t.done()] + [asyncio.create_task(tutor.refill_openings(database_path, turn_factory))]
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - the relay retries; the tutor waits

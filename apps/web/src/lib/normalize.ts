@@ -93,6 +93,7 @@ import type {
   PodcastEpisode,
   PodcastList,
   PodcastVoice,
+  SocraticOpening,
   SocraticOverview,
   SocraticReply,
   SocraticSession,
@@ -1041,7 +1042,12 @@ function socraticSession(raw: unknown): SocraticSession {
         })
         .filter((row): row is SocraticRubricRow => row !== null),
       points: num(assessment.points),
-      out_of: num(assessment.out_of)
+      out_of: num(assessment.out_of),
+      gap_status: Object.fromEntries(
+        Object.entries(obj(assessment.gap_status)).filter(
+          (pair): pair is [string, 'new' | 'still_open'] => pair[1] === 'new' || pair[1] === 'still_open'
+        )
+      )
     },
     exchanges: num(data.exchanges),
     origin: str(data.origin),
@@ -1049,9 +1055,23 @@ function socraticSession(raw: unknown): SocraticSession {
     relay_error: str(data.relay_error),
     focus_flag_id: typeof data.focus_flag_id === 'string' ? data.focus_flag_id : null,
     focus: str(data.focus),
+    kind: data.kind === 'guideline' ? 'guideline' : 'case',
     assessed: data.assessed === true || (data.assessed === undefined && status === 'done' && Boolean(str(assessment.summary) || str(assessment.differential))),
     created_at: str(data.created_at),
     finished_at: typeof data.finished_at === 'string' ? data.finished_at : null
+  }
+}
+
+export function socraticOpening(raw: unknown): SocraticOpening {
+  const data = obj(raw)
+  return {
+    id: str(data.id),
+    kind: data.kind === 'guideline' ? 'guideline' : 'case',
+    entry_id: typeof data.entry_id === 'string' ? data.entry_id : null,
+    focus_flag_id: typeof data.focus_flag_id === 'string' ? data.focus_flag_id : null,
+    topic: str(data.topic),
+    title: str(data.title),
+    reason: str(data.reason)
   }
 }
 
@@ -1059,6 +1079,10 @@ export function socraticOverview(raw: unknown): SocraticOverview {
   const data = obj(raw)
   return {
     open: data.open && typeof data.open === 'object' ? socraticSession(data.open) : null,
+    openings: arr(data.openings).map(socraticOpening).filter((opening) => opening.id !== ''),
+    can_prepare: data.can_prepare === true,
+    refill: data.refill === true,
+    openings_disclosure: str(data.openings_disclosure),
     recent: arr(data.recent).map(socraticSession),
     mode: str(data.mode),
     can_answer_here: data.can_answer_here === true,

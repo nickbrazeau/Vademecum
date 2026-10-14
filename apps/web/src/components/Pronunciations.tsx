@@ -21,6 +21,8 @@ export function Pronunciations() {
 
   if (result.state !== 'ready' || !result.value.can_hear) return null
   const yours = result.value.yours
+  // Spellings each episode's script supplied (feedback of 13 October); a word kept here wins.
+  const learned = Object.entries(result.value.learned ?? {}).filter(([w]) => !(w in yours))
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
@@ -76,6 +78,31 @@ export function Pronunciations() {
             </li>
           ))}
         </ul>
+      ) : null}
+      {learned.length > 0 ? (
+        <details className="support-details">
+          <summary>Learned from episodes ({learned.length})</summary>
+          <ul className="list small">
+            {learned.map(([w, s]) => (
+              <li key={w}>
+                <strong>{w}</strong> <span className="muted">said “{s}”</span>{' '}
+                <button type="button" className="button ghost small" disabled={busy} onClick={() => void hear(w, s)}>
+                  Hear it
+                </button>
+                <button
+                  type="button"
+                  className="button ghost small"
+                  onClick={() => {
+                    setWord(w)
+                    setSaid(s)
+                  }}
+                >
+                  Correct it
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
       <div className="pronunciation-add">
         <label className="field">

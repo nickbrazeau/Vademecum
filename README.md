@@ -26,11 +26,12 @@ Vademecum is meant to fill that gap:
   Vademecum turns them into an encyclopedia of pages. Every paragraph names the passage it
   rests on.
 - **Fit the minutes you have.** Flashcards on a spacing schedule, board-style questions, a
-  Socratic tutor you can talk to by voice, and a two-host podcast written from your own pages
-  for the drive home.
-- **Think, not just recall.** The Socratic tutor asks open questions: the differential, the
-  treatment options, the knowledge underneath. Then it names the gaps it heard, and each gap
-  becomes a flag.
+  Socratic tutor you can talk to by voice, and a two-host podcast lecture on a topic, built
+  from your own pages, for the drive home. Both start from your gaps.
+- **Think, not just recall.** The Socratic tutor runs a case or a guideline review, picked from
+  topics ready in advance: open questions on the differential, the treatment options, the
+  knowledge underneath. When you end, it grades you on a rubric and names the gaps it heard;
+  each becomes a flag, or is marked still open.
 - **Know where the gaps are.** The Improvement Map models what you know and what is fading,
   topic by topic. It points you to what to study next.
 - **Stay current.** Vademecum watches PubMed for the topics and subspecialties you choose, and

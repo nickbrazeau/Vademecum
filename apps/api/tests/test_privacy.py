@@ -392,6 +392,11 @@ def test_the_openapi_document_matches_the_documented_surface(client: TestClient)
         "/api/socratic/{session_id}/turn",
         "/api/socratic/{session_id}/finish",
         "/api/socratic/{session_id}/abandon",
+        # Ending grades the session, under the same disclosure (feedback of 13 October).
+        "/api/socratic/{session_id}/end",
+        # Topics ready in advance: listed, and written on the Mac under their own disclosure.
+        "/api/socratic/openings",
+        "/api/socratic/openings/refill",
         "/api/podcasts",
         "/api/podcasts/voices",
         "/api/podcasts/pronunciations",

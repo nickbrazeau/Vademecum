@@ -368,54 +368,117 @@ SOCRATIC_DEVELOPER = (
 )
 
 
-def socratic_prompt(page: str, transcript: list[tuple[str, str]], exchanges: int, context: str = "", *, focus: str = "") -> str:
+SOCRATIC_GUIDELINE = (
+    "THIS SESSION IS A GUIDELINE REVIEW, NOT A CASE. Work through the current guideline for the "
+    "topic: who it applies to, the key recommendations and their strength, thresholds and timing, "
+    "what changed in the latest update, and where it and the page differ. Name the guideline and "
+    "its year when you know them. Ask the learner to state each recommendation before you confirm "
+    "it. 'probe' is 'knowledge' or 'treatment'; there is no differential to grade unless you ask "
+    "for one."
+)
+
+SOCRATIC_OPENINGS_DEVELOPER = (
+    "You prepare the openings of Socratic tutoring sessions for a resident, so that each can start "
+    "at once later. The supplied material is a numbered list of topics, each with a handle (T1, "
+    "T2, ...): the topic's encyclopedia page compiled from the learner's own sources, and, where "
+    "the learner flagged a gap on it, the gap in their words. For each topic write two openings: "
+    "kind 'case', a short clinical presentation drawn from the page (age, setting, the findings "
+    "that matter; never a real patient's details) followed by one open question on the "
+    "differential, and kind 'guideline', one sentence naming the guideline the review will follow "
+    "(the society and year when you know them) followed by one open question on its first key "
+    "recommendation. Where a gap is given, both openings test exactly that gap. Never give the "
+    "answer. 'title' names the session as a resident would choose it from a list: the topic, then "
+    "for a case a few words on the presentation ('Pulmonary embolism: pleuritic pain after a long "
+    "flight'), for a guideline the guideline ('Pulmonary embolism: ESC 2019 guideline'). "
+    "'opening' is what the tutor says first, two to five sentences, plain speech for the ear. Use "
+    "only the handles given."
+)
+
+MAX_OPENING_PAGE_CHARS = 5000
+
+
+def socratic_openings_prompt(topics: list[tuple[str, str, str, str]]) -> str:
+    """topics: (handle, title, page text, flagged gap)."""
+    parts = []
+    for handle, title, page, gap in topics:
+        flagged = f"\nTHE GAP THE LEARNER FLAGGED: {gap}" if gap else ""
+        parts.append(f"[{handle}] {title}{flagged}\nTHE PAGE:\n{(page or '(no page on this yet)')[:MAX_OPENING_PAGE_CHARS]}")
+    return f"THE TOPICS ({len(topics)}):\n{_fence(chr(10).join(['', *('====' + chr(10) + part for part in parts)]))}"
+
+
+SOCRATIC_FINISH = (
+    "THE LEARNER HAS ENDED THE SESSION. Ask nothing more: set 'done' true and 'probe' 'wrap_up', "
+    "put one short closing remark in 'question', and fill 'assessment' now from the dialogue so far, "
+    "the rubric included. Grade only what was asked and answered."
+)
+
+
+def socratic_prompt(
+    page: str, transcript: list[tuple[str, str]], exchanges: int, context: str = "", *, focus: str = "", finish: bool = False,
+    kind: str = "case",
+) -> str:
     opening = "open on the gap below and the first question" if focus else "open with the presentation and the first question"
     lines = "\n".join(f"{'TUTOR' if role == 'tutor' else 'LEARNER'}: {text}" for role, text in transcript) or f"(the session is just beginning: {opening})"
     gap = f"THE GAP THE LEARNER FLAGGED, in their words:\n{focus}\n\n" if focus else ""
     body = f"{gap}THE PAGE:\n{page or '(no page on this yet)'}\n\nFURTHER CONTEXT:\n{context or '(none)'}\n\nTHE DIALOGUE SO FAR:\n{lines}"
-    return f"EXCHANGES SO FAR: {exchanges}\n\n{_fence(body)}"
+    ending = f"{SOCRATIC_FINISH}\n\n" if finish else ""
+    if kind == "guideline":
+        ending = f"{SOCRATIC_GUIDELINE}\n\n{ending}"
+    return f"{ending}EXCHANGES SO FAR: {exchanges}\n\n{_fence(body)}"
 
 
 PODCAST_DEVELOPER = (
-    "Write the script of a teaching podcast for residents. The supplied material is one or "
-    "more encyclopedia pages compiled from the learner's own sources, each followed by the "
-    "literature reviewed for it, related pages and teaching points from published case series. "
-    "The pages are the grounding: build the episode around them. Expand from there with the "
-    "literature supplied and your own clinical knowledge where it helps a listener -- the "
-    "mechanism, the guideline, the trial, the pitfall -- and cite sources aloud the way people "
-    "do on air: 'the lecture notes say', 'a 2024 trial in the New England Journal found', "
-    "'current guidelines recommend', 'beyond our pages'. Never invent a study, an author or a "
-    "number; when you go beyond what is supplied, say so. Two hosts: A leads and frames, B "
-    "questions, probes and summarises; they speak in turn, plainly, as people do, with no stage "
-    "directions, no sound cues and no bracketed citations. Speak to the listener, not about the "
-    "inputs: never say 'supplied', 'the material', 'this collection' or 'the abstract ends'; name a "
-    "source the way a host would ('the MGH White Book', 'a 2025 guideline from the American Thoracic "
-    "Society') and leave out what a source does not say rather than narrating its gaps. Keep to the "
-    "episode's topic: use related context only where it bears on it. Open with what the episode covers, "
-    "work through the material in a sensible order, and close with the take-homes. Aim for "
-    "roughly 1,500 to 2,000 words. 'title' names the episode; 'takeaways' are three to five "
-    "sentences a listener should leave with, each naming its source in words. Never include a "
-    "real patient's details. Write for the ear, not the page: spell out an acronym the first time "
-    "unless every clinician says it as letters (HIV, MRSA, CT); say numbers and units in words a "
-    "host would use; never refer to a figure, table or image; keep turns short, two to four "
-    "sentences, with the other host reacting now and then in a few words."
+    "Write the script of a teaching podcast for residents: a lecture on one clinical topic, the "
+    "way two experienced clinicians would teach it on air. The supplied material is the hosts' "
+    "source notes on the topic: one or more pages compiled from the learner's own sources, each "
+    "followed by the literature reviewed for it, related pages and teaching points from published "
+    "case series. The topic is the subject, never the notes: teach the topic, using the notes as "
+    "the backbone of what is said. Never discuss, review, summarise or critique the notes "
+    "themselves, and never say what they include, leave out, specify or fail to give; never say "
+    "'the page', 'this page', 'the encyclopedia', 'our notes', 'the summary', 'the material' or "
+    "'supplied'. Where the notes are thin, teach the topic from the literature supplied and your "
+    "own clinical knowledge -- the mechanism, the presentation, the workup, the management, the "
+    "guideline, the trial, the pitfall -- rather than pointing out the gap. Attribute the way "
+    "people do on air: 'a 2024 trial in the New England Journal found', 'current guidelines "
+    "recommend', 'the MGH White Book puts it this way'. Never invent a study, an author or a "
+    "number. Two hosts: A leads and teaches, B asks the questions a resident would, probes and "
+    "summarises; they speak in turn, plainly, with no stage directions, no sound cues and no "
+    "bracketed citations. Keep to the topic: use related context only where it bears on it. Open "
+    "with why the topic matters on the wards, work through it in the order a clinician meets it, "
+    "and close with the take-homes. Aim for roughly 1,500 to 2,000 words. 'title' names the "
+    "topic, as a lecture would; 'takeaways' are three to five sentences a listener should leave "
+    "with. 'pronunciations' lists every drug, organism, eponym and other medical word in the "
+    "script that a speech engine could mispronounce, each with a plain sound-alike spelling in "
+    "lowercase syllables separated by spaces, the stressed one in capitals (dapagliflozin: 'dap uh "
+    "gli FLOH zin'; Chvostek: 'VOS tek'); leave out everyday words. Never include a real "
+    "patient's details. Write for the ear: spell out an acronym the first time unless every "
+    "clinician says it as letters (HIV, MRSA, CT); say numbers and units in words a host would "
+    "use; never refer to a figure, table or image; keep turns short, two to four sentences, with "
+    "the other host reacting now and then in a few words."
 )
 
 
-def podcast_prompt(pages: list[str], request: str = "") -> str:
+PODCAST_AGAIN = (
+    "A first draft talked about the source notes -- what the page says, includes or leaves out -- "
+    "instead of teaching the topic. Write it again as a lecture on the topic itself, never "
+    "mentioning a page, the notes or the material.\n\n"
+)
+
+
+def podcast_prompt(pages: list[str], request: str = "", topic: str = "") -> str:
     asked = (
         f"THE OWNER ASKED FOR AN EPISODE ON: {_fence(request)}\nMake the episode about exactly that. "
         if request
-        else ""
+        else (f"THE TOPIC OF THE LECTURE: {_fence(topic)}\n" if topic else "")
     )
     if not pages:
         return (
-            asked + "None of the owner's encyclopedia pages covers it. Build the episode from your own clinical "
-            "knowledge and current guidelines, and have the hosts say plainly, once, near the start, that this "
-            "one goes beyond the owner's pages."
+            asked + "There are no source notes on it. Teach it from your own clinical knowledge and current "
+            "guidelines, and have the hosts say plainly, once, near the start, that this one goes beyond the "
+            "owner's own sources."
         )
     body = "\n\n====\n\n".join(pages)
-    return asked + f"THE PAGES ({len(pages)}):\n{_fence(body)}"
+    return asked + f"THE HOSTS' SOURCE NOTES ({len(pages)}):\n{_fence(body)}"
 
 
 CASE_DEVELOPER = (

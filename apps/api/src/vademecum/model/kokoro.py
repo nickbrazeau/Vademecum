@@ -89,7 +89,7 @@ def synth(directory: Path, text: str, voice: str, target: Path, rate: int = RATE
     # Medical words espeak gets wrong are said from the lexicon (feedback of 10 October).
     from . import lexicon
 
-    sounds = lexicon.spliced(engine.tokenizer, text, lang, lexicon.owner_entries(directory))
+    sounds = lexicon.spliced(engine.tokenizer, text, lang, lexicon.owner_entries(directory), lexicon.learned_entries(directory))
     if sounds:
         samples, produced = engine.create(sounds, voice=voice_id, speed=1.0, lang=lang, is_phonemes=True)
     else:

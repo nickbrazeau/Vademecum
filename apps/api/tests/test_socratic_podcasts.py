@@ -190,7 +190,7 @@ def test_an_episode_is_written_from_pages_and_rendered_on_the_mac(tmp_path: Path
                 break
             time.sleep(0.05)
         assert episode["status"] == "scripted" and episode["title"] == "Lactate, two ways" and episode["words"] > 5
-        assert episode["entry_ids"] == [page.id] and "THE PAGES (1)" in turns.prompts[-1]
+        assert episode["entry_ids"] == [page.id] and "THE HOSTS' SOURCE NOTES (1)" in turns.prompts[-1]
         assert c.get(f"/api/podcasts/{episode_id}/audio").status_code == 409, "not rendered yet"
 
         def synth(text: str, voice: str, target: Path) -> None:

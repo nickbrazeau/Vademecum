@@ -369,7 +369,8 @@ export const api = {
     request<unknown>(`/notes/${noteId}`, { method: 'PATCH', ...body(input) }).then(normalize.note),
   deleteNote: (noteId: string) => request<{ deleted: number }>(`/notes/${noteId}`, { method: 'DELETE' }),
   // --- pronunciations for the podcast (feedback of 10 October) ---
-  pronunciations: () => request<{ built_in: string[]; yours: Record<string, string>; can_hear: boolean }>('/podcasts/pronunciations'),
+  pronunciations: () =>
+    request<{ built_in: string[]; yours: Record<string, string>; learned?: Record<string, string>; can_hear: boolean }>('/podcasts/pronunciations'),
   savePronunciations: (entries: Record<string, string>) =>
     request<{ built_in: string[]; yours: Record<string, string>; can_hear: boolean }>('/podcasts/pronunciations', { method: 'PUT', ...body({ entries }) }),
   /** A word as the podcast will say it, with a spelling being tried: audio, from this Mac. */
@@ -443,10 +444,15 @@ export const api = {
   // Socratic question and writing an episode are the two that send; the
   // disclosure on each page says what. Rendering audio sends nothing.
   socraticOverview: () => request<unknown>('/socratic').then(normalize.socraticOverview),
-  socraticStart: (entryId?: string, relay = false, flagId?: string) =>
+  socraticStart: (entryId?: string, relay = false, flagId?: string, openingId?: string) =>
     request<unknown>('/socratic', {
       method: 'POST',
-      ...body({ ...(entryId ? { entry_id: entryId } : {}), ...(relay ? { relay: true } : {}), ...(flagId ? { flag_id: flagId } : {}) })
+      ...body({
+        ...(entryId ? { entry_id: entryId } : {}),
+        ...(relay ? { relay: true } : {}),
+        ...(flagId ? { flag_id: flagId } : {}),
+        ...(openingId ? { opening_id: openingId } : {})
+      })
     }).then(
       normalize.socraticReply
     ),
@@ -456,6 +462,18 @@ export const api = {
   socraticImport: (input: { text: string; title?: string }) =>
     request<unknown>('/socratic/import', { method: 'POST', ...body({ text: input.text, title: input.title ?? '', origin: 'pasted' }) }).then(normalize.socraticReply),
   socraticAssess: (sessionId: string) => request<unknown>(`/socratic/${sessionId}/assess`, { method: 'POST' }).then(normalize.socraticReply),
+  /** Write Socratic topics now, on the Mac (feedback of 13 October). */
+  socraticPrepare: () =>
+    request<unknown>('/socratic/openings', { method: 'POST' }).then((raw) => {
+      const data = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+      return {
+        openings: (Array.isArray(data.openings) ? data.openings : []).map(normalize.socraticOpening),
+        note: typeof data.note === 'string' ? data.note : ''
+      }
+    }),
+  socraticRefill: (on: boolean) => request<{ refill: boolean }>('/socratic/openings/refill', { method: 'PUT', ...body({ on }) }),
+  /** End a session and have it graded (feedback of 13 October); with no answer it is dropped. */
+  socraticEnd: (sessionId: string) => request<unknown>(`/socratic/${sessionId}/end`, { method: 'POST' }).then(normalize.socraticReply),
   socraticAbandon: (sessionId: string) => request<unknown>(`/socratic/${sessionId}/abandon`, { method: 'POST' }).then(normalize.socraticReply),
   podcasts: () => request<unknown>('/podcasts').then(normalize.podcastList),
   podcastVoices: () => request<unknown>('/podcasts/voices').then(normalize.podcastVoices),

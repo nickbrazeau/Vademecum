@@ -78,6 +78,7 @@ EXPECTED_TOOLS = {
     "dissect_start",
     "dissect_stop",
     "socratic_start",
+    "socratic_topics",
     "socratic_turn",
     "socratic_finish",
     "socratic_save",

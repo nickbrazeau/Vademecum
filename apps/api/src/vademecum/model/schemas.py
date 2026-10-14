@@ -450,14 +450,43 @@ SOCRATIC_REVIEW_SCHEMA = {
 }
 
 
+# Topics ready in advance (feedback of 13 October): for each topic handed over, a case and a
+# guideline review, each with its opening line. The handle is one the server gave (T1, T2).
+MAX_SOCRATIC_OPENINGS = 16
+
+SOCRATIC_OPENINGS_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["openings"],
+    "properties": {
+        "openings": {
+            "type": "array",
+            "maxItems": MAX_SOCRATIC_OPENINGS,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["handle", "kind", "title", "opening"],
+                "properties": {
+                    "handle": _string(8),
+                    "kind": {"type": "string", "enum": ["case", "guideline"]},
+                    "title": _string(120),
+                    "opening": _string(1000),
+                },
+            },
+        },
+    },
+}
+
+
 # --- the podcast (ADR 0025) --------------------------------------------------
 
+MAX_PODCAST_PRONUNCIATIONS = 60
 MAX_PODCAST_LINES = 80
 
 PODCAST_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["title", "lines", "takeaways"],
+    "required": ["title", "lines", "takeaways", "pronunciations"],
     "properties": {
         "title": _string(120),
         "lines": {
@@ -471,6 +500,17 @@ PODCAST_SCHEMA = {
             },
         },
         "takeaways": {"type": "array", "maxItems": 5, "items": _string(200)},
+        # Hard medical words in the script, each with a sound-alike spelling (feedback of 13 October).
+        "pronunciations": {
+            "type": "array",
+            "maxItems": MAX_PODCAST_PRONUNCIATIONS,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["word", "sounds_like"],
+                "properties": {"word": _string(60), "sounds_like": _string(120)},
+            },
+        },
     },
 }
 

@@ -105,15 +105,16 @@ function Assessment({ session }: { session: SocraticSession }) {
       ) : null}
       {a.knowledge_gaps.length > 0 ? (
         <>
-          <h4>Gaps, now flagged</h4>
+          <h4>Gaps</h4>
           <ul className="chips">
             {a.knowledge_gaps.map((gap) => (
               <li key={gap} className="chip">
                 {gap}
+                {a.gap_status[gap] === 'still_open' ? <span className="muted small"> · still open</span> : a.gap_status[gap] === 'new' ? <span className="muted small"> · new</span> : null}
               </li>
             ))}
           </ul>
-          <p className="muted small">Each gap is a flag on this topic, so the Improvement Map draws it and the flashcards weigh it.</p>
+          <p className="muted small">Each is a flag, so the next topics and episodes start from it.</p>
         </>
       ) : null}
     </section>
@@ -171,6 +172,13 @@ function Rubric({ assessment }: { assessment: SocraticSession['assessment'] }) {
   )
 }
 
+/** The launch prompt for a topic prepared in advance (feedback of 13 October). */
+export function openingPrompt(openingId: string): string {
+  return LAUNCH_PROMPT.replace('call socratic_start,', `call socratic_start with opening_id ${openingId},`)
+}
+
+const KIND_LABEL: Record<string, string> = { case: 'Case', guideline: 'Guideline review' }
+
 /** The launch prompt for one page (Tutor mode from the Improvement Map). */
 export function pagePrompt(entryId: string): string {
   return LAUNCH_PROMPT.replace('call socratic_start,', `call socratic_start with entry_id ${entryId},`)
@@ -187,10 +195,23 @@ export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: Rou
   const [voiceOn, setVoiceOn] = useState(false)
   const [pasted, setPasted] = useState('')
   const [pastedTitle, setPastedTitle] = useState('')
-  // What a new session is about: a case ('') or a gap the learner flagged (its flag id).
-  const [startFrom, setStartFrom] = useState('')
+  // What a new session is about (feedback of 12 and 13 October): a topic prepared in advance
+  // ('open:<id>', the first one by default), a gap the learner flagged ('flag:<id>'), or a
+  // case from the pages ('page'), its first question then written on the spot.
+  const [picked, setPicked] = useState<string | null>(null)
+  const [preparing, setPreparing] = useState(false)
   const openFlags = useLoad(() => api.listFlags('open'), [])
-  const launchPrompt = entryId ? pagePrompt(entryId) : startFrom ? gapPrompt(startFrom) : LAUNCH_PROMPT
+  const openings = result.state === 'ready' ? result.value.openings : []
+  const startFrom = picked ?? (openings.length > 0 ? `open:${openings[0]?.id ?? ''}` : 'page')
+  const pickedOpening = startFrom.startsWith('open:') ? openings.find((o) => o.id === startFrom.slice(5)) : undefined
+  const pickedFlag = startFrom.startsWith('flag:') ? startFrom.slice(5) : ''
+  const launchPrompt = entryId
+    ? pagePrompt(entryId)
+    : pickedOpening
+      ? openingPrompt(pickedOpening.id)
+      : pickedFlag
+        ? gapPrompt(pickedFlag)
+        : LAUNCH_PROMPT
   const stopListening = useRef<() => void>(() => undefined)
   const stopSpeaking = useRef<() => void>(() => undefined)
 
@@ -315,7 +336,12 @@ export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: Rou
   }
 
   const start = () => act(async () => {
-    const flagId = entryId ? undefined : startFrom || undefined
+    if (!entryId && pickedOpening) {
+      // Its first question is already written: the session opens at once.
+      setPicked(null)
+      return api.socraticStart(undefined, false, undefined, pickedOpening.id)
+    }
+    const flagId = entryId ? undefined : pickedFlag || undefined
     if (relayAvailable) {
       // The Mac writes the opening question; the page shows it when it comes.
       return api.socraticStart(entryId, true, flagId)
@@ -348,20 +374,82 @@ export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: Rou
           literature reviewed for it, related pages, and its own knowledge, saying which is which. At the end, how you reasoned and
           what to revisit; each gap becomes a flag.
         </p>
-        {!entryId && openFlags.result.state === 'ready' && openFlags.result.value.length > 0 ? (
-          // A case, or one of the gaps already flagged (feedback of 12 October).
-          <label className="field socratic-start-from">
-            <span>Start from</span>
-            <select value={startFrom} onChange={(event) => setStartFrom(event.target.value)}>
-              <option value="">A case from your pages</option>
-              {openFlags.result.value.map((flag) => (
-                <option key={flag.id} value={flag.id}>
-                  Gap: {flag.text.length > 80 ? `${flag.text.slice(0, 79)}…` : flag.text}
-                  {flag.topic ? ` (${flag.topic})` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+        {!entryId ? (
+          // Topics ready in advance, cases and guideline reviews, gaps first; or a gap already
+          // flagged; or a case from the pages (feedback of 12 and 13 October).
+          <div className="socratic-start-from">
+            <label className="field">
+              <span>Topic</span>
+              <select value={startFrom} onChange={(event) => setPicked(event.target.value)}>
+                {(['case', 'guideline'] as const).map((kind) => {
+                  const ready = openings.filter((o) => o.kind === kind)
+                  return ready.length > 0 ? (
+                    <optgroup key={kind} label={kind === 'case' ? 'Cases' : 'Guideline reviews'}>
+                      {ready.map((o) => (
+                        <option key={o.id} value={`open:${o.id}`}>
+                          {o.title}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null
+                })}
+                {openFlags.result.state === 'ready' && openFlags.result.value.length > 0 ? (
+                  <optgroup label="Your flagged gaps">
+                    {openFlags.result.value.map((flag) => (
+                      <option key={flag.id} value={`flag:${flag.id}`}>
+                        {flag.text.length > 80 ? `${flag.text.slice(0, 79)}…` : flag.text}
+                        {flag.topic ? ` (${flag.topic})` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+                <option value="page">A case from your pages</option>
+              </select>
+            </label>
+            {pickedOpening ? (
+              <p className="muted small">
+                {KIND_LABEL[pickedOpening.kind]}
+                {pickedOpening.reason ? ` · ${pickedOpening.reason}` : ''} · ready to start
+              </p>
+            ) : null}
+            {overview.can_prepare ? (
+              <details className="support-details">
+                <summary>{openings.length > 0 ? 'Prepare more topics' : 'Prepare topics'}</summary>
+                <p className="muted small">{overview.openings_disclosure}</p>
+                <button
+                  type="button"
+                  className="button"
+                  disabled={preparing}
+                  onClick={() => {
+                    setPreparing(true)
+                    setFailure(null)
+                    api.socraticPrepare().then(
+                      (reply) => {
+                        setPreparing(false)
+                        setNote(reply.note)
+                        setPicked(null)
+                        reload()
+                      },
+                      (error) => {
+                        setPreparing(false)
+                        setFailure(asApiError(error))
+                      }
+                    )
+                  }}
+                >
+                  {preparing ? 'Preparing…' : 'Prepare topics'}
+                </button>
+                {overview.refill ? (
+                  <p className="muted small">
+                    Source writes more after each session.{' '}
+                    <button type="button" className="link-button" onClick={() => void api.socraticRefill(false).then(reload, () => undefined)}>
+                      Stop
+                    </button>
+                  </p>
+                ) : null}
+              </details>
+            ) : null}
+          </div>
         ) : null}
         {relayAvailable ? (
           <>
@@ -620,8 +708,8 @@ export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: Rou
             </div>
               </details>
               <div className="actions">
-              <button type="button" className="button ghost" disabled={busy} onClick={() => void act(() => api.socraticAbandon(session.id))}>
-                End session
+              <button type="button" className="button ghost" disabled={busy} onClick={() => void act(() => api.socraticEnd(session.id))}>
+                {busy ? 'Grading…' : 'End and grade'}
               </button>
               </div>
             </>
@@ -663,8 +751,8 @@ export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: Rou
                   {voiceOn ? 'Voice mode on' : 'Voice mode'}
                 </button>
               ) : null}
-              <button type="button" className="button ghost" disabled={busy} onClick={() => void act(() => api.socraticAbandon(session.id))}>
-                End session
+              <button type="button" className="button ghost" disabled={busy} onClick={() => void act(() => api.socraticEnd(session.id))}>
+                {busy ? 'Grading…' : 'End and grade'}
               </button>
             </div>
             </>

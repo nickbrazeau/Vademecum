@@ -99,8 +99,8 @@ describe('the Socratic tutor on Source', () => {
     const user = userEvent.setup()
     render(<Tutor />)
     await user.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
-    const choose = await screen.findByLabelText('Start from')
-    await user.selectOptions(choose, 'flag_1')
+    const choose = await screen.findByLabelText('Topic')
+    await user.selectOptions(choose, 'flag:flag_1')
     expect(screen.getByRole('link', { name: 'Open in ChatGPT' }).getAttribute('href')).toContain(encodeURIComponent('flag_id flag_1'))
     await user.click(screen.getByRole('button', { name: 'Start a session' }))
     await waitFor(() => expect(calls.find((call) => call.method === 'POST' && call.url === '/api/socratic')?.body).toEqual({ flag_id: 'flag_1' }))
@@ -109,6 +109,39 @@ describe('the Socratic tutor on Source', () => {
     expect(screen.getByText('3 / 4')).toBeInTheDocument()
     expect(screen.getByText(/Name cardiogenic shock too/)).toBeInTheDocument()
     expect(screen.getAllByText('not graded')).toHaveLength(2)
+  })
+
+  it('starts a topic prepared in advance at once, a guideline review among the cases (feedback of 13 October)', async () => {
+    const opening = {
+      id: 'sop_1', kind: 'guideline', entry_id: 'ency_1', focus_flag_id: null, topic: 'Lactate in sepsis',
+      title: 'Sepsis: Surviving Sepsis 2021', reason: 'Fading: worth going over again.'
+    }
+    const calls = stub({
+      '/api/tutor/board/next': { question: null, cycle: {}, empty_reason: 'none' },
+      '/api/tutor/next': { question: null, cycle: {}, empty_reason: 'none' },
+      '/api/flags': [],
+      '/api/socratic': {
+        open: null, recent: [], mode: 'codex', can_answer_here: true, note: '', disclosure: '', can_prepare: true,
+        openings_disclosure: 'Preparing topics sends the pages at the top of your priorities.',
+        openings: [{ ...opening, id: 'sop_0', kind: 'case', title: 'Sepsis: hypotension after a UTI' }, opening]
+      },
+      'POST /api/socratic': { session: { ...OPENED, kind: 'guideline', opening_id: 'sop_1' }, note: '', gaps_filed: 0 }
+    })
+    const user = userEvent.setup()
+    render(<Tutor />)
+    await user.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
+    const choose = await screen.findByLabelText('Topic')
+    expect(choose).toHaveValue('open:sop_0')
+    expect(screen.getByRole('group', { name: 'Guideline reviews' })).toBeInTheDocument()
+    await user.selectOptions(choose, 'open:sop_1')
+    expect(screen.getByText(/Guideline review · Fading/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open in ChatGPT' }).getAttribute('href')).toContain(encodeURIComponent('opening_id sop_1'))
+    expect(screen.getByText('Prepare more topics')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Start a session' }))
+    expect(await screen.findByText(/What is on your differential/)).toBeInTheDocument()
+    expect(calls.find((call) => call.method === 'POST' && call.url === '/api/socratic')?.body).toEqual({ opening_id: 'sop_1' })
+    // The first question was written in advance: no model turn to wait for.
+    expect(calls.some((call) => call.url === '/api/socratic/soc_1/answer')).toBe(false)
   })
 
   it('in host mode says the conversation is the tutor and offers no answer box', async () => {
@@ -362,7 +395,7 @@ describe('the Podcast tab', () => {
     expect(link).toHaveClass('primary')
     expect(decodeURIComponent(link.getAttribute('href') ?? '')).toContain('session_id soc_1')
     expect(screen.getByText('Or answer here, typed, with Source as the tutor')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'End session' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'End and grade' })).toBeInTheDocument()
   })
 
   it('opens on one page from the Improvement Map: its questions, and the Socratic tutor on it', async () => {

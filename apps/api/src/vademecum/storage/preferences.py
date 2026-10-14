@@ -106,6 +106,23 @@ def set_podcast_speed(connection: sqlite3.Connection, speed: float) -> dict[str,
     return get_preferences(connection)
 
 
+def socratic_refill(connection: sqlite3.Connection) -> bool:
+    """Whether the Mac writes more Socratic topics after each finished session (feedback of
+    13 October). On only once the owner has prepared topics, with the disclosure in view;
+    off again whenever they say so."""
+    return _read(connection).get("socratic_refill") is True
+
+
+def set_socratic_refill(connection: sqlite3.Connection, on: bool) -> None:
+    stored = _read(connection)
+    with transaction(connection) as tx:
+        tx.execute(
+            "INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            (KEY, json.dumps({**stored, "socratic_refill": bool(on)}, separators=(",", ":")), utc_now()),
+        )
+
+
 def ordered(names: list[str] | None) -> list[str]:
     """The owner's order of the tabs: Today first and Settings last always; any tab
     not in their order (a new one) goes where the catalogue puts it, before Settings."""

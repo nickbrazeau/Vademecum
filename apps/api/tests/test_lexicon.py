@@ -35,7 +35,7 @@ def test_the_owners_words_come_from_their_file_as_spelling_or_sounds(tmp_path: P
     owner = lexicon.owner_entries(tmp_path)
     assert owner == {"Kayexalate": "/keɪˈɛksəleɪt/", "lisinopril": "lye SIN oh pril"}
     said = lexicon.spliced(FakeTokenizer(), "Give Kayexalate, not lisinopril.", "en-us", owner)
-    assert "keɪˈɛksəleɪt" in said and "[lyeSINohpril]" in said
+    assert "keɪˈɛksəleɪt" in said and "[lye][sˈin][oh][pril]" in said, "each syllable said alone, the capital one stressed, never spelled out"
 
 
 def test_pronunciations_over_the_api(tmp_path: Path) -> None:

@@ -49,7 +49,10 @@ class Relay:
     def live(self) -> bool:
         return time.monotonic() - self.heartbeat < LIVE_SECONDS
 
-    def enqueue(self, *, session_id: str, entry_id: str | None, transcript: list[dict[str, str]], exchanges: int, focus: str = "") -> str:
+    def enqueue(
+        self, *, session_id: str, entry_id: str | None, transcript: list[dict[str, str]], exchanges: int, focus: str = "", finish: bool = False,
+        kind: str = "case",
+    ) -> str:
         # One turn per session at a time: a newer one replaces any still waiting.
         for request_id, request in list(self._pending.items()):
             if request["session_id"] == session_id:
@@ -64,6 +67,9 @@ class Relay:
             "transcript": transcript,
             "exchanges": exchanges,
             "focus": focus,
+            # The learner ended the session: the Mac grades it now (feedback of 13 October).
+            "finish": finish,
+            "kind": kind,
         }
         self._signal().set()
         return request_id

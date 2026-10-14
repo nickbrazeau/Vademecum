@@ -95,6 +95,8 @@ SYNCED_TABLES: tuple[str, ...] = (
     "notes",
     # Which topics each page gathers: one page per subject (feedback of 11 October).
     "page_topics",
+    # Socratic topics ready in advance (feedback of 13 October), written on the Mac.
+    "socratic_openings",
 )
 
 DOMI_OWNED: frozenset[str] = frozenset(
@@ -123,6 +125,7 @@ DOMI_OWNED: frozenset[str] = frozenset(
         "flashcards",
         "podcast_episodes",
         "page_topics",
+        "socratic_openings",
     }
 )
 

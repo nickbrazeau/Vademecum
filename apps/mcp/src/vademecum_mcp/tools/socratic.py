@@ -30,6 +30,9 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         flag_id: Annotated[
             str, Field(max_length=64, description="A knowledge gap the owner flagged (flags_list), to make the session about that gap instead of a case.")
         ] = "",
+        opening_id: Annotated[
+            str, Field(max_length=64, description="A topic from socratic_topics, a case or a guideline review whose first question is already written.")
+        ] = "",
     ) -> dict[str, Any]:
         """Begin a Socratic session and become the tutor. The reply carries the
         page (compiled from the owner's own sources), further context already on
@@ -45,17 +48,37 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         the assessment. With session_id, carry on a session the owner began
         in Vademecum on the phone: the dialogue so far comes back, and you ask the
         next question. With flag_id, the session is about a gap the owner flagged:
-        'focus' holds their words; open with one question that tests exactly it."""
+        'focus' holds their words; open with one question that tests exactly it.
+        With opening_id, a topic the owner picked from socratic_topics: say the
+        tutor's line already in the transcript, word for word, as your first
+        question. When 'kind' is 'guideline', it is a guideline review, not a
+        case: follow 'guideline_rules'. When the owner says they are done or
+        wants to stop, call socratic_finish with the graded assessment at once."""
         if session_id:
             # Carrying on a session begun elsewhere (the phone, its Mac now asleep): nothing new is opened.
             read = await call(api.get(f"/api/socratic/{session_id}"))
             material = await call(api.get(f"/api/socratic/{session_id}/material"))
             return {**read, **material, "note": "Carry on from the last line of the dialogue; do not repeat what was already asked."}
-        body = {key: value for key, value in (("entry_id", entry_id), ("flag_id", flag_id)) if value}
+        body = {key: value for key, value in (("entry_id", entry_id), ("flag_id", flag_id), ("opening_id", opening_id)) if value}
         started = await call(api.post("/api/socratic", body))
         session = started.get("session") or {}
         material = await call(api.get(f"/api/socratic/{session['id']}/material")) if session.get("id") else {}
         return {**started, **material}
+
+    @mcp.tool(annotations=READ)
+    async def socratic_topics() -> dict[str, Any]:
+        """The Socratic topics ready to start, ranked with the owner's flagged and
+        learning gaps first: each a case or a guideline review, with its title and
+        why it is there. Offer them as a short numbered list and let the owner
+        pick one; then call socratic_start with its opening_id. The first
+        question is already written, so the session starts at once."""
+        listed = await call(api.get("/api/socratic/openings"))
+        return {
+            "topics": [
+                {key: item.get(key) for key in ("id", "kind", "title", "reason")}
+                for item in listed.get("openings") or []
+            ]
+        }
 
     @mcp.tool(annotations=WRITE)
     async def socratic_turn(

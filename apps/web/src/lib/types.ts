@@ -633,6 +633,8 @@ export interface SocraticAssessment {
   /** Added up on the server from the graded areas; out_of is 0 when nothing was graded. */
   points: number
   out_of: number
+  /** Beside each gap (feedback of 13 October): new, or already flagged and still open. */
+  gap_status: Record<string, 'new' | 'still_open'>
 }
 
 export interface SocraticSession {
@@ -657,10 +659,28 @@ export interface SocraticSession {
   /** A gap the learner flagged, when the session is about one rather than a case. */
   focus_flag_id: string | null
   focus: string
+  /** A case, or a guideline review (feedback of 13 October). */
+  kind: 'case' | 'guideline'
+}
+
+/** A Socratic topic ready in advance (feedback of 13 October): its first question is written. */
+export interface SocraticOpening {
+  id: string
+  kind: 'case' | 'guideline'
+  entry_id: string | null
+  focus_flag_id: string | null
+  topic: string
+  title: string
+  reason: string
 }
 
 export interface SocraticOverview {
   open: SocraticSession | null
+  openings: SocraticOpening[]
+  can_prepare: boolean
+  /** More topics after each session: on once the owner has prepared some, until they stop it. */
+  refill: boolean
+  openings_disclosure: string
   recent: SocraticSession[]
   mode: string
   can_answer_here: boolean
