@@ -10,7 +10,7 @@ import { EncyclopediaPage } from '../components/EncyclopediaPage'
 import { Unavailable } from '../components/Unavailable'
 import { ApiError, api, asApiError } from '../lib/api'
 import { momentLabel } from '../lib/format'
-import type { EncyclopediaEntry, EncyclopediaList, Specialty } from '../lib/types'
+import type { EncyclopediaEntry, EncyclopediaList, EncyclopediaReview, Specialty } from '../lib/types'
 import { takePendingPage } from '../lib/pageLink'
 import { useLoad } from '../lib/useLoad'
 import { Loading } from '../components/Loading'
@@ -52,6 +52,7 @@ export function CompileCard({ state, onChanged }: { state: EncyclopediaList; onC
               ? `Last compile ${momentLabel(last.at)}: ${last.pages.compiled} page${last.pages.compiled === 1 ? '' : 's'} written, ${last.questions.written} question${last.questions.written === 1 ? '' : 's'} added${last.questions.held ? `, ${last.questions.held} held` : ''}${last.pages.failed ? `, ${last.pages.failed} topic${last.pages.failed === 1 ? '' : 's'} failed` : ''}.`
               : 'Not compiled yet.'}
           </p>
+          <p className="muted small">{reviewLine(state.review)}</p>
           <div className="actions">
             <button type="button" className="button primary" disabled={busy || state.running} onClick={() => void compile()}>
               {state.running ? 'Compiling…' : 'Compile now'}
@@ -68,6 +69,20 @@ export function CompileCard({ state, onChanged }: { state: EncyclopediaList; onC
       ) : null}
     </section>
   )
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/** One line on the weekly review (ADR 0039), for this tab and for Today. */
+export function reviewLine(review: EncyclopediaReview): string {
+  const waiting = review.waiting > 0 ? ` ${plural(review.waiting, 'page')} waiting to be written again.` : ''
+  if (review.started_at && !review.completed_at) {
+    return `Weekly review under way: ${plural(review.reviewed, 'page')} looked over, ${review.merged} merged, ${review.rewrites} sent to be written again.${waiting}`
+  }
+  if (review.completed_at) {
+    return `Reviewed weekly; last review ${momentLabel(review.completed_at)}: ${review.merged} merged, ${review.rewrites} sent to be written again.${waiting}`
+  }
+  return 'Reviewed weekly; the first review has not run yet.'
 }
 
 const PHASE_LABEL: Record<string, string> = {

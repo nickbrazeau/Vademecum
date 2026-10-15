@@ -100,7 +100,11 @@ def cover_sheet(
         "dashboard": activity.dashboard(connection),
         "new_cases": [case.as_dict() for case in case_store.new_cases(connection)],
         "page": page_payload,
-        "encyclopedia": {**encyclopedia_counts, "message": "" if page is not None else encyclopedia_store.NO_PAGES},
+        "encyclopedia": {
+            **encyclopedia_counts,
+            "message": "" if page is not None else encyclopedia_store.NO_PAGES,
+            "review": encyclopedia_store.review_summary(connection),
+        },
         "recall": learner.recall_prompt(connection),
         "held": {
             "points": bank["points_held"],

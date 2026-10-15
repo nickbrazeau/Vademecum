@@ -175,3 +175,25 @@ def test_topics_are_put_in_characters_pubmed_takes() -> None:
 
     assert _plain("β-lactamases") == "beta-lactamases"
     assert _plain("Sjögren’s – syndrome & 5%") == "Sjogren's - syndrome and 5 percent"
+
+
+def test_an_idle_builder_runs_the_weekly_review_when_it_is_due(tmp_path) -> None:
+    """ADR 0039: with nothing left to build the refresh never comes, so idleness runs the review."""
+    import asyncio
+
+    from vademecum.model.schedule import BuildScheduler
+
+    ran: list[str] = []
+    due = [True]
+
+    async def after():
+        ran.append("refresh")
+        due[0] = False
+
+    scheduler = BuildScheduler(database_path=tmp_path / "x.sqlite3", service=None, model_mode="codex", after=after, review_due=lambda: due[0])
+    asyncio.run(scheduler._review_when_idle())
+    asyncio.run(scheduler._review_when_idle())
+    assert ran == ["refresh"], "once when due, not again until the next week"
+    assert scheduler._status["state"] == "idle"
+    unattended = BuildScheduler(database_path=tmp_path / "x.sqlite3", service=None, model_mode="host", after=None, review_due=lambda: True)
+    asyncio.run(unattended._review_when_idle())  # no model of its own: nothing to run

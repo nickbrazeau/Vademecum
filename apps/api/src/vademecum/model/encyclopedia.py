@@ -148,6 +148,7 @@ async def compile_topic(database_path: Path, topic: str, turn_factory: Any, prov
         points = store.points_for_subject(connection, topic)
         covers = subject_store.members(connection, topic)[:30]
         standing = store.entry_for_topic(connection, topic)
+        asked = store.review_requests(connection).get(topic)
         specialties = [(entry.id, entry.name) for entry in map_store.list_specialties(connection)]
         assigned = map_store.topic_specialties(connection)
     finally:
@@ -157,7 +158,10 @@ async def compile_topic(database_path: Path, topic: str, turn_factory: Any, prov
     # The literature review: one public search for the topic's own words, in a
     # thread because the client blocks; a failed search is a note on the page.
     records, literature_note = await asyncio.to_thread(review_literature, database_path, topic, provider)
-    record_handles = {f"r{index + 1}": record["id"] for index, record in enumerate(records)}
+    # Only a record with an abstract can be drawn on; one without stays in the
+    # list under the page but is not handed over, so no paragraph says it is empty.
+    readable = [record for record in records if record["abstract"].strip()]
+    record_handles = {f"r{index + 1}": record["id"] for index, record in enumerate(readable)}
     handles = {f"p{index + 1}": point.id for index, point in enumerate(points)}
     listed = [
         (
@@ -179,9 +183,10 @@ async def compile_topic(database_path: Path, topic: str, turn_factory: Any, prov
                 standing.title if standing is not None and len(covers) > 1 else topic,
                 listed,
                 specialties,
-                [(handle, r["title"], r["journal"], r["year"], r["abstract"]) for handle, r in zip(record_handles, records, strict=True)],
+                [(handle, r["title"], r["journal"], r["year"], r["abstract"]) for handle, r in zip(record_handles, readable, strict=True)],
                 covers=covers,
                 current=_standing_text(standing, handles) if standing is not None and standing.topic == topic else "",
+                review=f"{asked['kind']}: {asked['note']}" if asked else "",
             ),
             output_schema=schemas.ENTRY_SCHEMA,
         )
@@ -233,6 +238,9 @@ async def compile_topic(database_path: Path, topic: str, turn_factory: Any, prov
         store.set_entry_literature(
             connection, entry.id, [r["id"] for r in records], cited=set(checked["cited_records"]), note=literature_note
         )
+        if asked:
+            # Done only now: a rewrite that failed is asked again at the next refresh.
+            store.clear_review_request(connection, topic)
     finally:
         connection.close()
     logger.info(
@@ -495,9 +503,10 @@ async def generate_cards_pending(database_path: Path, turn_factory: Any, *, limi
 async def refresh(
     database_path: Path, turn_factory: Any, *, reason: str = "requested", provider: Any = None
 ) -> dict[str, Any]:
-    """Gather pages into subjects, compile what is stale, then write questions and cards
-    where a page has too few. Recorded for Today."""
-    from . import subjects
+    """Gather pages into subjects, review the encyclopedia when the week's review is due,
+    compile what is stale, then write questions and cards where a page has too few.
+    Recorded for Today."""
+    from . import review, subjects
 
     # Files of merged pages are tidied by the page mirror's next pass. Pages are written even
     # when grouping fails: it is tried again at the next refresh.
@@ -505,10 +514,16 @@ async def refresh(
         await subjects.consolidate(database_path, turn_factory)
     except Exception as exc:  # noqa: BLE001
         logger.warning("subjects_consolidate_failed error=%s", type(exc).__name__)
+    # The weekly review (ADR 0039) before compiling, so its merges and rewrites are written in this refresh.
+    try:
+        reviewed = await review.run_pass(database_path, turn_factory)
+    except Exception as exc:  # noqa: BLE001 - the review is tried again at the next refresh
+        logger.warning("encyclopedia_review_error error=%s", type(exc).__name__)
+        reviewed = {"skipped": True}
     compiled = await compile_pending(database_path, turn_factory, provider=provider)
     generated = await generate_pending(database_path, turn_factory)
     cards = await generate_cards_pending(database_path, turn_factory)
-    report = {"at": utc_now(), "reason": reason, "pages": compiled, "questions": generated, "cards": cards}
+    report = {"at": utc_now(), "reason": reason, "pages": compiled, "questions": generated, "cards": cards, "review": reviewed}
     connection = connect(database_path)
     try:
         store.record_refresh(connection, report)

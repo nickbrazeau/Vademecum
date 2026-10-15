@@ -190,7 +190,12 @@ def _wait(client: TestClient, predicate, *, timeout: float = 15.0):
 
 def test_a_build_feeds_a_page_which_feeds_board_questions(tmp_path: Path) -> None:
     turns = CompileTurns(pages=[_page_for(["p1"])], boards=[_board_for(["p1"])], synthesis=[TWO_POINTS], evidence=[EVIDENCE], assessment=[ASSESSMENT])
-    provider = FakeProvider(articles=[FakeArticle(pmid="30012345", title="Lactate targets", abstract=ABSTRACT)])
+    provider = FakeProvider(
+        articles=[
+            FakeArticle(pmid="30012345", title="Lactate targets", abstract=ABSTRACT),
+            FakeArticle(pmid="30012346", title="Lactate letter", abstract=""),
+        ]
+    )
     settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False)
     app = create_app(settings, transport_factory=refusing_factory(), provider_factory=lambda: provider)
     with TestClient(app, base_url=LOCAL_ORIGIN) as c:
@@ -226,10 +231,11 @@ def test_a_build_feeds_a_page_which_feeds_board_questions(tmp_path: Path) -> Non
         full = c.get(f"/api/encyclopedia/{entry['id']}").json()
         assert full["sections"][0]["paragraphs"][0]["point_ids"], "every paragraph names its points"
         assert full["citations"][0]["sources"], "and the points resolve to sources"
-        assert [r["pmid"] for r in full["literature"]] == ["30012345"], "one public search per page: its records are the review"
+        assert sorted(r["pmid"] for r in full["literature"]) == ["30012345", "30012346"], "one public search per page: its records are the review"
         assert full["literature"][0]["cited"] is False and full["literature_checked_at"]
         assert provider.queries[-1] == full["topic"], "the search is the topic's own words, nothing of the page"
         assert "RECENT LITERATURE" in turns.prompts[0] and "[r1] Lactate targets" in turns.prompts[0]
+        assert "Lactate letter" not in turns.prompts[0], "a record with no abstract is listed under the page, not handed over"
         assert "LEARNING POINTS, each with its id" in turns.prompts[0]
         assert "THE PAGE:" in turns.prompts[1] and "OTHER CONTEXT" in turns.prompts[1]
 

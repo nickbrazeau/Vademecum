@@ -838,6 +838,16 @@ export interface EncyclopediaRefresh {
   questions: { entries: number; written: number; held: number; failed: number }
 }
 
+/** The weekly review of the encyclopedia (ADR 0039): what it merged and sent to be written again. */
+export interface EncyclopediaReview {
+  started_at: string | null
+  completed_at: string | null
+  reviewed: number
+  merged: number
+  rewrites: number
+  waiting: number
+}
+
 export interface EncyclopediaList {
   entries: EncyclopediaEntry[]
   /** The subjects pages are shelved under, in order. */
@@ -848,6 +858,7 @@ export interface EncyclopediaList {
   can_edit: boolean
   running: boolean
   last_refresh: EncyclopediaRefresh | null
+  review: EncyclopediaReview
   note: string
   disclosure: string
 }
@@ -1022,7 +1033,7 @@ export interface CoverSheet {
   dashboard: Dashboard
   new_cases: CaseEntry[]
   page: EncyclopediaEntry | null
-  encyclopedia: EncyclopediaCounts & { message: string }
+  encyclopedia: EncyclopediaCounts & { message: string; review: EncyclopediaReview }
   /** Today's one thing to recall (ADR 0031), from where the next few minutes help most. */
   recall: TodayRecall
   held: { points: number; questions: number; needs_re_review: number; reasons: string[] }

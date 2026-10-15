@@ -557,6 +557,51 @@ GROUP_SCHEMA = {
     },
 }
 
+# --- the weekly review of the encyclopedia (feedback of 14 October; ADR 0039) -------------
+#
+# The turn sees a contents view of each page by handle -- title, summary, headings, counts,
+# dates -- never a paragraph. It names pages to fold together and pages to write again with
+# a short note; the fold and the compile do the writing, under their own checks.
+
+MAX_REVIEW_MERGES = 20
+MAX_REVIEW_REWRITES = 20
+REVIEW_KINDS = ("update", "consolidate", "reorganise")
+
+REVIEW_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["merges", "rewrites"],
+    "properties": {
+        "merges": {
+            "type": "array",
+            "maxItems": MAX_REVIEW_MERGES,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["title", "pages"],
+                "properties": {
+                    "title": _string(120),
+                    "pages": {"type": "array", "maxItems": 10, "items": _string(16)},
+                },
+            },
+        },
+        "rewrites": {
+            "type": "array",
+            "maxItems": MAX_REVIEW_REWRITES,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["page", "kind", "note"],
+                "properties": {
+                    "page": _string(16),
+                    "kind": {"type": "string", "enum": list(REVIEW_KINDS)},
+                    "note": _string(240),
+                },
+            },
+        },
+    },
+}
+
 PLACE_SCHEMA = {
     "type": "object",
     "additionalProperties": False,

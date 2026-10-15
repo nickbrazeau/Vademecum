@@ -99,6 +99,7 @@ class BuildScheduler:
         now: Callable[[], datetime] | None = None,
         before: Callable[[], Awaitable[Any]] | None = None,
         after: Callable[[], Awaitable[Any]] | None = None,
+        review_due: Callable[[], bool] | None = None,
     ) -> None:
         self._database_path = Path(database_path)
         self._service = service
@@ -108,6 +109,9 @@ class BuildScheduler:
         # and writing board questions from what was built (ADR 0023).
         self._before = before
         self._after = after
+        # The encyclopedia's weekly review (ADR 0039) runs in ``after``; with nothing left to
+        # build, ``after`` would never come, so an idle builder runs it when this says it is due.
+        self._review_due = review_due
         self._now = now or (lambda: datetime.now().astimezone())
         self._task: asyncio.Task[None] | None = None
         self._wake: asyncio.Event | None = None
@@ -274,6 +278,8 @@ class BuildScheduler:
             if schedule["enabled"] and self.can_run and schedule["continuous"]:
                 try:
                     wait = await self._continuous_step(schedule)
+                    if self._status["state"] == "idle":
+                        await self._review_when_idle()
                 except Exception as exc:  # noqa: BLE001 - the builder reports and continues
                     logger.error("background_build_failed error=%s", type(exc).__name__)
                     wait = BACKOFF_START
@@ -307,6 +313,27 @@ class BuildScheduler:
                     await self.run_all(reason="scheduled")
                 except Exception as exc:  # noqa: BLE001 - the timer reports and continues
                     logger.error("scheduled_build_failed error=%s", type(exc).__name__)
+
+    async def _review_when_idle(self) -> None:
+        """Nothing to build: the week's encyclopedia review, if it is due, under the same consent."""
+        if self._after is None or self._review_due is None:
+            return
+        try:
+            if not await asyncio.to_thread(self._review_due):
+                return
+        except Exception as exc:  # noqa: BLE001
+            logger.error("review_due_failed error=%s", type(exc).__name__)
+            return
+        self._say("reviewing", "Reviewing the encyclopedia: what to merge, what to write again.")
+        async with self._running:
+            self._active = True
+            try:
+                await self._after()
+            except Exception as exc:  # noqa: BLE001 - recorded, never fatal
+                logger.error("background_review_failed error=%s", type(exc).__name__)
+            finally:
+                self._active = False
+        self._say("idle", "Everything read in has been built. New files are picked up as they arrive.", IDLE_SECONDS)
 
     # --- a run -----------------------------------------------------------------------
 

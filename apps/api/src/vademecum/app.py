@@ -775,12 +775,22 @@ def create_app(
             )
             app.state.dissector.resume()
 
+            def encyclopedia_review_due() -> bool:
+                from .model import review as encyclopedia_review
+
+                connection = connect(owner.database_path)
+                try:
+                    return encyclopedia_review.due(connection)
+                finally:
+                    connection.close()
+
             app.state.build_scheduler = BuildScheduler(
                 database_path=owner.database_path,
                 service=owner.build_service,
                 model_mode=resolved.model_provider,
                 before=before_builds,
                 after=refresh_encyclopedia if resolved.model_provider in ("codex", "claude") else None,
+                review_due=encyclopedia_review_due if unattended else None,
             )
             app.state.build_scheduler.start()
             # The Case Series hub (ADR 0022): fixed public requests on a

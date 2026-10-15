@@ -238,8 +238,13 @@ ENTRY_DEVELOPER = (
     "of the abstracts it draws on, and must say only what those say -- organise, connect and "
     "clarify, but never add a fact, a number, a drug or a recommendation they do not contain. "
     "End with a section headed 'In the literature' whose paragraphs rest on the abstracts: what "
-    "the recent papers and guidelines add, confirm or question, each paragraph naming its "
-    "records. Where points and abstracts disagree, or a point is marked uncertain, say so in "
+    "the recent papers and guidelines add, confirm or question about the topic as the page's "
+    "own points frame it, each paragraph naming its records. The search matched the topic's "
+    "words, so some abstracts are about another condition or setting that only mentions them "
+    "(an abscess of one organ on a page about abscesses in general, a complication listed in "
+    "passing); leave those out of the prose and say nothing about leaving them out. Draw only "
+    "on what a resident reading this page would want to know; fewer paragraphs are better than "
+    "tangents, and the section may be omitted when no abstract bears on the topic. Where points and abstracts disagree, or a point is marked uncertain, say so in "
     "the paragraph. Write plainly; no bullet characters, no markdown. "
     "Write as a reference page, not as a report on its inputs: never mention 'the supplied "
     "material', 'the points' or 'the excerpts'; say what is known and leave unsaid what is "
@@ -255,15 +260,17 @@ def entry_prompt(
     *,
     covers: list[str] | None = None,
     current: str = "",
+    review: str = "",
 ) -> str:
     """points: (handle, claim, detail, support label, sources); records: (handle, title, journal, year, abstract).
-    covers: the topics the page gathers; current: the page as it stands, with its point handles."""
+    covers: the topics the page gathers; current: the page as it stands, with its point handles;
+    review: what the weekly review asked of this rewrite (ADR 0039)."""
     listed = "\n".join(f"- {identifier}: {name}" for identifier, name in specialties)
     body = "\n\n".join(
         f"[{handle}] {claim}\n{detail}\n(support: {support}; from: {sources})" for handle, claim, detail, support, sources in points
     )
     literature = "\n\n".join(
-        f"[{handle}] {title} ({journal}, {year})\n{abstract or '(no public abstract)'}" for handle, title, journal, year, abstract in (records or [])
+        f"[{handle}] {title} ({journal}, {year})\n{abstract}" for handle, title, journal, year, abstract in (records or [])
     )
     gathered = ""
     if covers and len(covers) > 1:
@@ -278,9 +285,15 @@ def entry_prompt(
             "where those points are still listed below, add what the new points bring, and reconcile the two; "
             "do not drop a point:\n" + _fence(current) + "\n\n"
         )
+    asked = ""
+    if review.strip():
+        asked = (
+            "THE WEEKLY REVIEW ASKED THIS REWRITE TO (organisation and scope only; every fact still comes "
+            "from the points and abstracts below):\n" + _fence(review) + "\n\n"
+        )
     return (
         f"SUBSPECIALTIES (use the id, or an empty string):\n{listed}\n\n"
-        f"{gathered}{standing}"
+        f"{gathered}{standing}{asked}"
         f"TOPIC: {topic}\n\nLEARNING POINTS, each with its id in brackets, then RECENT LITERATURE, each with its id in brackets:\n"
         f"{_fence(body + chr(10) + chr(10) + 'RECENT LITERATURE:' + chr(10) + (literature or '(none found)'))}"
     )
@@ -543,6 +556,25 @@ GROUP_DEVELOPER = (
     "as two pages on its two halves."
 )
 
+REVIEW_DEVELOPER = (
+    "The supplied material is the contents view of encyclopedia pages from one learner's study "
+    "notes, on one shelf, each with an id in brackets: its title, summary, section headings, how "
+    "many learning points it holds, when its literature was last searched, and whether the "
+    "learner edited it. This is the weekly review: look for what would make the encyclopedia "
+    "more useful to a resident, and leave the rest alone; most pages need nothing. In 'merges', "
+    "group pages that a resident would expect to find on one reference page (the same subject "
+    "worded differently, or one subject split across pages), each with a 'title' for the page "
+    "they become and at least two 'pages' ids; never a page in two groups, never by a shared "
+    "first word alone, and keep a group under about forty points. In 'rewrites', name a page "
+    "worth compiling again, with a 'kind' -- 'update' when its literature was last searched long "
+    "ago or its summary reads as out of date, 'consolidate' when its sections repeat one another "
+    "or cover the same thing twice, 'reorganise' when its headings are out of order, too many, "
+    "too thin, or wander from the subject -- and a 'note' of one or two sentences saying what to "
+    "change, about organisation and scope only. Never ask for a fact to be added; a rewrite says "
+    "only what the page's points and abstracts say. Leave pages the learner edited out of "
+    "'rewrites'. Never include a patient identifier."
+)
+
 PLACE_DEVELOPER = (
     "The supplied material is a list of new topics, each with an id in brackets, then a list "
     "of encyclopedia pages and other new topics, each with an id in brackets. For each new "
@@ -558,6 +590,16 @@ def group_prompt(pages: list[tuple[str, str, int]]) -> str:
     """pages: (handle, title, point count)."""
     body = "\n".join(f"[{handle}] {title} ({count} points)" for handle, title, count in pages)
     return f"ENCYCLOPEDIA PAGES:\n{_fence(body)}"
+
+
+def review_prompt(pages: list[tuple[str, str, str, list[str], int, str, bool]]) -> str:
+    """pages: (handle, title, summary, section headings, point count, literature searched on, edited)."""
+    body = "\n\n".join(
+        f"[{handle}] {title} ({count} points; literature searched {searched or 'never'}{'; edited by the learner' if edited else ''})\n"
+        f"{summary}\nSections: {' | '.join(headings) or '(none)'}"
+        for handle, title, summary, headings, count, searched, edited in pages
+    )
+    return f"ENCYCLOPEDIA PAGES ON ONE SHELF:\n{_fence(body)}"
 
 
 def place_prompt(topics: list[tuple[str, str]], pages: list[tuple[str, str]]) -> str:

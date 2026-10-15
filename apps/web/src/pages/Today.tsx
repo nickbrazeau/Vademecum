@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
-import { EditablePage } from './Encyclopedia'
+import { EditablePage, reviewLine } from './Encyclopedia'
 import { TodayRecall } from '../components/TodayRecall'
 import { PaperLink } from '../components/PaperLink'
 import { Unavailable } from '../components/Unavailable'
@@ -239,6 +239,7 @@ function PageToReview({
               All {sheet.encyclopedia.entries} page{sheet.encyclopedia.entries === 1 ? '' : 's'}
             </a>
           </div>
+          <p className="muted small">{reviewLine(sheet.encyclopedia.review)}</p>
         </>
       )}
     </details>

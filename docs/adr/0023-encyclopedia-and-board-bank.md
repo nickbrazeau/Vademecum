@@ -66,7 +66,11 @@ provider and preferences as the literature watch (guidelines and the preferred j
 and hands the top records' titles and abstracts to the compile turn as handles beside the
 points. A paragraph may rest on points, on records, or both; a page is never records alone.
 The page ends with "In the literature", and lists every record reviewed, marking those the page
-drew on, with retraction and correction flags as the watch shows them.
+drew on, with retraction and correction flags as the watch shows them. The search matches the
+topic's words, not its scope, so the section draws only on records that bear on the page's own
+subject (an abscess of one organ is not material for a page on abscesses in general) and may be
+left out; a record with no public abstract is listed but never handed to the compile turn
+(feedback of 14 October).
 
 ### 6. The dissection agent
 

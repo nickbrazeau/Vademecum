@@ -102,6 +102,7 @@ import type {
   EncyclopediaList,
   EncyclopediaPage,
   EncyclopediaRefresh,
+  EncyclopediaReview,
   PageCitation
 } from './types'
 
@@ -780,7 +781,7 @@ export function coverSheet(value: unknown): CoverSheet {
     dashboard: dashboard(raw['dashboard']),
     new_cases: arr(raw['new_cases']).map(caseEntry),
     page: raw['page'] && typeof raw['page'] === 'object' ? encyclopediaEntry(raw['page']) : null,
-    encyclopedia: { ...encyclopediaCounts(encyclopedia), message: str(encyclopedia['message']) },
+    encyclopedia: { ...encyclopediaCounts(encyclopedia), message: str(encyclopedia['message']), review: encyclopediaReview(encyclopedia['review']) },
     recall: todayRecall(raw['recall']),
     held: {
       points: num(held['points']),
@@ -1249,6 +1250,18 @@ export function dissection(raw: unknown): Dissection {
   }
 }
 
+function encyclopediaReview(raw: unknown): EncyclopediaReview {
+  const data = obj(raw)
+  return {
+    started_at: typeof data.started_at === 'string' ? data.started_at : null,
+    completed_at: typeof data.completed_at === 'string' ? data.completed_at : null,
+    reviewed: num(data.reviewed),
+    merged: num(data.merged),
+    rewrites: num(data.rewrites),
+    waiting: num(data.waiting)
+  }
+}
+
 function encyclopediaRefresh(raw: unknown): EncyclopediaRefresh | null {
   const data = obj(raw)
   if (typeof data.at !== 'string') return null
@@ -1275,6 +1288,7 @@ export function encyclopediaList(raw: unknown): EncyclopediaList {
     can_edit: data.can_edit === true || data.can_compile === true,
     running: data.running === true,
     last_refresh: encyclopediaRefresh(data.last_refresh),
+    review: encyclopediaReview(data.review),
     note: str(data.note),
     disclosure: str(data.disclosure)
   }

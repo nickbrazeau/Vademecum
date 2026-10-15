@@ -311,6 +311,9 @@ Ready for learners other than the owner only when all of the following are true:
   stored: what is understood, what is holding, and a suggested next step with its reason. It
   suggests; it never sets a quota, a due count or a score, and the Tutor's shuffled pass stays
   the default.
+- The encyclopedia is reviewed weekly (ADR 0039) from each page's contents view: pages are
+  merged or sent to be compiled again with a note; the review never writes page text, never
+  deletes, never rewrites a page the owner edited, and says what it did on Today.
 - Builds may run on a timer (ADR 0018) only in codex mode and only under a standing consent
   the owner gave with the disclosure in view and can withdraw; every run is recorded per pile.
   Never add a scheduled send that is not visible on Today.

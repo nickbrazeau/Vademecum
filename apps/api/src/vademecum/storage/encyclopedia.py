@@ -26,6 +26,8 @@ from .learning import LearningPoint, SUPPORT_LABEL, points_for_topic
 KEY_CYCLE = "board.cycle_number"
 KEY_LAST_QUESTION = "board.last_advanced_question"
 KEY_LAST_REFRESH = "encyclopedia_last_refresh"
+KEY_REVIEW = "encyclopedia_review"
+KEY_REVIEW_REQUESTS = "encyclopedia_review_requests"
 
 OPTION_COUNT = 5
 LETTERS = ("A", "B", "C", "D", "E")
@@ -241,7 +243,65 @@ def topics_to_compile(connection: sqlite3.Connection, *, placed_only: bool = Tru
             continue  # the owner deleted this page: it is not written again (feedback of 6 October)
         if current.get(subject) != _subject_hash(stamps, subject, sorted(under.get(subject, [])), deleted):
             stale.append(subject)
+    # Pages the weekly review asked to be written again (ADR 0039), while they are still pages.
+    for topic in review_requests(connection):
+        if topic in current and topic not in stale and topic.casefold() not in deleted:
+            stale.append(topic)
     return stale
+
+
+# --- the weekly review (ADR 0039) -------------------------------------------------
+
+
+def review_state(connection: sqlite3.Connection) -> dict[str, Any]:
+    from . import app_state
+
+    return app_state.read_dict(connection, KEY_REVIEW) or {}
+
+
+def write_review_state(tx: sqlite3.Connection, state: dict[str, Any]) -> None:
+    from . import app_state
+
+    app_state.write_json(tx, KEY_REVIEW, state)
+
+
+def review_summary(connection: sqlite3.Connection) -> dict[str, Any]:
+    """What Today and the Encyclopedia say about the review."""
+    state = review_state(connection)
+    return {
+        "started_at": state.get("started_at"),
+        "completed_at": state.get("completed_at"),
+        "reviewed": len(state.get("reviewed") or []),
+        "merged": int(state.get("merged") or 0),
+        "rewrites": int(state.get("rewrites") or 0),
+        "waiting": len(review_requests(connection)),
+    }
+
+
+def review_requests(connection: sqlite3.Connection) -> dict[str, dict[str, str]]:
+    """Topic -> {"kind", "note", "at"}: pages the review asked to be compiled again."""
+    from . import app_state
+
+    data = app_state.read_dict(connection, KEY_REVIEW_REQUESTS) or {}
+    return {str(k): {"kind": str(v.get("kind") or ""), "note": str(v.get("note") or ""), "at": str(v.get("at") or "")} for k, v in data.items() if isinstance(v, dict)}
+
+
+def request_rewrite(tx: sqlite3.Connection, topic: str, kind: str, note: str) -> None:
+    from . import app_state
+
+    requests = review_requests(tx)
+    requests[topic] = {"kind": kind, "note": note, "at": utc_now()}
+    app_state.write_json(tx, KEY_REVIEW_REQUESTS, requests)
+
+
+def clear_review_request(connection: sqlite3.Connection, topic: str) -> None:
+    from . import app_state
+
+    requests = review_requests(connection)
+    if topic in requests:
+        del requests[topic]
+        with transaction(connection) as tx:
+            app_state.write_json(tx, KEY_REVIEW_REQUESTS, requests)
 
 
 def unplaced_with_new_points(connection: sqlite3.Connection) -> int:

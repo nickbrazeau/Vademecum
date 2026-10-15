@@ -34,7 +34,8 @@ COMPILE_DISCLOSURE = (
     "claims, details, support labels and source names -- once, to Source's own model connection "
     "(Codex or Claude, on your sign-in; no API key), to write the page. Writing questions sends the "
     "page, its points, and as context the case-series teaching points in its specialty and your "
-    "open flags on the topic. Nothing else; no source file is sent."
+    "open flags on the topic. The weekly review sends each page's title, summary and section "
+    "headings, to merge pages and write pages again. Nothing else; no source file is sent."
 )
 
 
@@ -117,6 +118,7 @@ def _state(request: Request, connection: sqlite3.Connection, mode: str) -> dict[
         "can_edit": True,
         "running": task is not None and not task.done(),
         "last_refresh": store.get_last_refresh(connection),
+        "review": store.review_summary(connection),
         "note": "" if mode in ("codex", "claude") else WAITING,
         "disclosure": COMPILE_DISCLOSURE,
     }
