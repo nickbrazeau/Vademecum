@@ -166,7 +166,6 @@ describe("the phone's tutor, answered by Source", () => {
       '/api/tutor/next': { question: null, cycle: {}, empty_reason: 'none' },
       '/api/socratic': { open: null, recent: [], mode: 'host', can_answer_here: false, note: 'being woken', disclosure: '', relay: { available: true, live: false } }
     })
-    const user = userEvent.setup()
     render(<Experimental />)
     // ChatGPT's own voice is the phone's way in (feedback of 7 October); the typed tutor is the Mac's alone.
     expect(await screen.findByRole('link', { name: 'Continue in ChatGPT' })).toHaveClass('primary')
@@ -187,7 +186,6 @@ describe("the phone's tutor, answered by Source", () => {
         relay: { available: true, live: true }
       }
     })
-    const user = userEvent.setup()
     render(<Experimental />)
     // Wait for the open session to replace the start screen, then the hand-off carries it on.
     expect(await screen.findByText(/carry on this same session/i)).toBeInTheDocument()
@@ -355,7 +353,6 @@ describe('the Podcast tab', () => {
         relay: { available: true, live: true }
       }
     })
-    const user = userEvent.setup()
     render(<Experimental />)
     expect(await screen.findByText(/Carry this session on in ChatGPT’s own voice/)).toBeInTheDocument()
     const link = screen.getByRole('link', { name: 'Continue in ChatGPT' })
