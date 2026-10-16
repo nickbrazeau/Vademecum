@@ -161,18 +161,31 @@ def _start_script(request: Request, episode_id: str, source_dir: Path) -> None:
     request.app.state.podcast_tasks = [t for t in getattr(request.app.state, "podcast_tasks", []) if not t.done()] + [task]
 
 
+QUEUED = "Asked for. Source writes and voices it the next time it syncs, while it is awake; it then appears here."
+
+
+def _on_the_phones_copy(request: Request) -> bool:
+    """The cloud copy, which has no model of its own: an episode asked for here is written
+    on Source once it arrives there (feedback of 15 October)."""
+    return get_settings_dep(request).sync_role_name == "foris"
+
+
 @router.get("")
 def list_episodes(
+    request: Request,
     connection: sqlite3.Connection = Depends(get_connection),
     mode: str = Depends(get_model_mode),
     source_dir: Path = Depends(get_source_dir),
 ) -> dict[str, Any]:
     waiting = len(store.waiting(connection))
+    queued = mode not in ("codex", "claude") and _on_the_phones_copy(request)
     return {
         "episodes": [_here(e.as_dict(), source_dir, e) for e in store.list_episodes(connection)],
         "waiting": waiting,
         "max_hosted": store.MAX_HOSTED,
-        "can_write": mode in ("codex", "claude"),
+        "can_write": mode in ("codex", "claude") or queued,
+        # Asked for here, written on Source (feedback of 15 October).
+        "writes_on_source": queued,
         "can_render": mode in ("codex", "claude") and bool(service.available_voices(_voices_dir(source_dir))),
         "note": "" if mode in ("codex", "claude") else service.NEEDS_MAC,
         "disclosure": DISCLOSURE,
@@ -252,7 +265,8 @@ async def create(
     mode: str = Depends(get_model_mode),
     source_dir: Path = Depends(get_source_dir),
 ) -> dict[str, Any]:
-    if mode not in ("codex", "claude"):
+    queued = mode not in ("codex", "claude") and _on_the_phones_copy(request)
+    if mode not in ("codex", "claude") and not queued:
         raise ConflictError("needs_model", service.NEEDS_MODEL)
     if len(store.waiting(connection)) >= store.MAX_HOSTED:
         raise ConflictError(
@@ -276,6 +290,9 @@ async def create(
     episode = store.create_episode(
         connection, title=title, entry_ids=entry_ids, request=asked if payload.pick == "request" else "", auto_render=payload.pick == "request"
     )
+    if queued:
+        # Nothing is sent from here: Source writes it, under the same disclosure, once it arrives.
+        return {**episode.as_dict(), "note": QUEUED, "disclosure": DISCLOSURE}
     _start_script(request, episode.id, source_dir)
     note = "Writing the script now; it is voiced as soon as it is written." if episode.auto_render else "Writing the script now."
     return {**episode.as_dict(), "note": note, "disclosure": DISCLOSURE}

@@ -9,7 +9,6 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import type { MouseEvent } from 'react'
 import { ApiError, api, asApiError } from '../lib/api'
 import type { RouteName } from '../lib/router'
 import { canDictate, canSpeak, dictate, speak } from '../lib/speech'
@@ -184,7 +183,7 @@ export function pagePrompt(entryId: string): string {
   return LAUNCH_PROMPT.replace('call socratic_start,', `call socratic_start with entry_id ${entryId},`)
 }
 
-export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: RouteName) => void; entryId?: string }) {
+export function SocraticTutor({ entryId }: { onNavigate?: (name: RouteName) => void; entryId?: string }) {
   const { result, reload } = useLoad(() => api.socraticOverview(), [])
   const [session, setSession] = useState<SocraticSession | null>(null)
   const [answer, setAnswer] = useState('')
@@ -193,8 +192,6 @@ export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: Rou
   const [note, setNote] = useState('')
   const [listening, setListening] = useState(false)
   const [voiceOn, setVoiceOn] = useState(false)
-  const [pasted, setPasted] = useState('')
-  const [pastedTitle, setPastedTitle] = useState('')
   // What a new session is about (feedback of 12 and 13 October): a topic prepared in advance
   // ('open:<id>', the first one by default), a gap the learner flagged ('flag:<id>'), or a
   // case from the pages ('page'), its first question then written on the spot.
@@ -312,12 +309,6 @@ export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: Rou
     )
   }
   const overview: SocraticOverview = result.value
-
-  const go = (name: RouteName) => (event: MouseEvent) => {
-    if (onNavigate === undefined) return
-    event.preventDefault()
-    onNavigate(name)
-  }
 
   const act = async (action: () => Promise<{ session: SocraticSession; note: string; gaps_filed: number }>) => {
     setBusy(true)
@@ -460,43 +451,6 @@ export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: Rou
               primary
               lead="The tutor in ChatGPT’s own voice: tap Continue in ChatGPT, then its voice button, and talk it through. The session is saved to Vademecum as you go, whether or not Source is awake."
             />
-            <details className="support-details">
-              <summary>Or here, typed, with Source as the tutor</summary>
-              {overview.can_answer_here ? (
-                <>
-            <p className="muted small">{overview.disclosure}</p>
-            <div className="actions">
-              <button type="button" className={`button${relayAvailable ? '' : ' primary'}`} disabled={busy} onClick={() => void start()}>
-                {busy ? 'Starting…' : 'Start a session'}
-              </button>
-              {canSpeak() && canDictate() ? (
-                <button
-                  type="button"
-                  className="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setVoiceOn(true)
-                    void start()
-                  }}
-                >
-                  Start with voice
-                </button>
-              ) : null}
-            </div>
-                </>
-              ) : macAsleep ? (
-                <p className="muted small" role="status">
-                  Source is asleep; it can be the tutor here when it is awake.{' '}
-                  <button type="button" className="link-button" onClick={() => { setMacAsleep(false); reload() }}>
-                    Look again
-                  </button>
-                </p>
-              ) : (
-                <p className="muted small" role="status">
-                  <span className="spinner" aria-hidden="true" /> Waking Source to be the tutor here…
-                </p>
-              )}
-            </details>
           </>
         ) : overview.can_answer_here ? (
           <>
@@ -551,39 +505,6 @@ export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: Rou
             Vademecum”, or paste the transcript below. If the assistant says it cannot reach Vademecum, refresh the connector in its settings.
           </p>
         </div>
-        <details className="support-details">
-          <summary>Bring in a session from ChatGPT or Claude</summary>
-          <p className="muted small">
-            Paste the whole conversation, as copied from the app. It is saved with its dialogue, named, assessed, and its gaps become
-            flags.{overview.can_answer_here ? '' : ' Assessing happens on Source, the next time you open the Tutor there.'}
-          </p>
-          {overview.can_answer_here && overview.import_disclosure ? <p className="muted small">{overview.import_disclosure}</p> : null}
-          <label className="field">
-            <span>Transcript</span>
-            <textarea name="socratic-import" rows={8} value={pasted} maxLength={60000} onChange={(event) => setPasted(event.target.value)} />
-          </label>
-          <label className="field">
-            <span>Title (optional)</span>
-            <input type="text" value={pastedTitle} maxLength={120} onChange={(event) => setPastedTitle(event.target.value)} />
-          </label>
-          <div className="actions">
-            <button
-              type="button"
-              className="button"
-              disabled={busy || pasted.trim() === ''}
-              onClick={() =>
-                void act(async () => {
-                  const reply = await api.socraticImport({ text: pasted, title: pastedTitle.trim() || undefined })
-                  setPasted('')
-                  setPastedTitle('')
-                  return reply
-                })
-              }
-            >
-              {busy ? 'Bringing it in…' : 'Bring it in'}
-            </button>
-          </div>
-        </details>
         {overview.recent.length > 0 ? (
           <section aria-labelledby="past-sessions-heading">
             <h3 id="past-sessions-heading">Past sessions</h3>
@@ -667,46 +588,6 @@ export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: Rou
         {!done && (overview.can_answer_here || relayAvailable) ? (
           relayAvailable ? (
             <>
-              <details className="support-details">
-                <summary>Or answer here, typed, with Source as the tutor</summary>
-            <label className="field">
-              <span>Your answer</span>
-              <textarea
-                name="socratic-answer"
-                rows={5}
-                value={answer}
-                maxLength={8000}
-                placeholder={listening ? 'Listening…' : 'Answer in your own words, or dictate.'}
-                onChange={(event) => setAnswer(event.target.value)}
-              />
-            </label>
-            <PhiWarning />
-            <div className="actions">
-              <button type="button" className="button primary" disabled={busy || session.waiting || answer.trim() === ''} onClick={() => void act(() => api.socraticAnswer(session.id, answer))}>
-                {busy ? 'Thinking…' : 'Answer'}
-              </button>
-              {canDictate() ? (
-                <button type="button" className={`button${listening ? ' primary' : ''}`} disabled={busy} onClick={toggleListening}>
-                  {listening ? 'Stop listening' : 'Dictate'}
-                </button>
-              ) : null}
-              {canSpeak() ? (
-                <button
-                  type="button"
-                  className={`button${voiceOn ? ' primary' : ''}`}
-                  onClick={() => {
-                    if (voiceOn) {
-                      stopSpeaking.current()
-                      stopListening.current()
-                    }
-                    setVoiceOn((on) => !on)
-                  }}
-                >
-                  {voiceOn ? 'Voice mode on' : 'Voice mode'}
-                </button>
-              ) : null}
-            </div>
-              </details>
               <div className="actions">
               <button type="button" className="button ghost" disabled={busy} onClick={() => void act(() => api.socraticEnd(session.id))}>
                 {busy ? 'Grading…' : 'End and grade'}
@@ -784,9 +665,6 @@ export function SocraticTutor({ onNavigate, entryId }: { onNavigate?: (name: Rou
             <button type="button" className="button ghost" onClick={() => { setSession(null); reload() }}>
               Back
             </button>
-            <a href="/map" className="button ghost" onClick={go('map')}>
-              Improvement Map
-            </a>
           </div>
         ) : null}
       </section>

@@ -453,17 +453,45 @@ async def _relay_loop(database_path: Path, settings: Settings, turn_factory: Any
             await asyncio.sleep(10)
 
 
-async def _voice_waiting(app: FastAPI, database_path: Path, source_dir: Path, *, interval: float = 600.0) -> None:
+async def _voice_waiting(
+    app: FastAPI, database_path: Path, source_dir: Path, *, interval: float = 600.0, drafts_every: float = 60.0, workspace: Any = None
+) -> None:
     """Give every written, unheard episode its audio on this Mac (feedback of 9 October),
     one at a time and behind the same lock as a render asked for in the app, so the phone
-    always has a real recording to play rather than the browser's own voice."""
+    always has a real recording to play rather than the browser's own voice. An episode
+    asked for on the phone arrives here as a draft (feedback of 15 October): it is written
+    within a minute or so, then voiced."""
     from .model import kokoro
     from .model import podcasts as service
     from .storage import podcasts as store
 
     voices = kokoro.voices_dir_for(source_dir.parent.parent)
     await asyncio.sleep(60)
+    since_voicing = interval
     while True:
+        wrote = False
+        try:
+            connection = connect(database_path)
+            try:
+                drafts = store.drafts_to_write(connection, store.podcasts_dir(source_dir))
+            finally:
+                connection.close()
+            for episode in drafts:
+                factory = getattr(workspace, "turn_factory", None)
+                if factory is None:
+                    break
+                result = await service.write_script(database_path, episode.id, factory)
+                wrote = True
+                logger.info("podcast_written_for_phone ok=%s", result.get("status") == "scripted")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the loop reports and continues
+            logger.error("podcast_writing_failed error=%s", type(exc).__name__)
+        if not wrote and since_voicing < interval:
+            await asyncio.sleep(drafts_every)
+            since_voicing += drafts_every
+            continue
+        since_voicing = 0.0
         try:
             if service.available_voices(voices):
                 connection = connect(database_path)
@@ -487,7 +515,8 @@ async def _voice_waiting(app: FastAPI, database_path: Path, source_dir: Path, *,
             raise
         except Exception as exc:  # noqa: BLE001 - the loop reports and continues
             logger.error("podcast_voicing_failed error=%s", type(exc).__name__)
-        await asyncio.sleep(interval)
+        await asyncio.sleep(drafts_every)
+        since_voicing += drafts_every
 
 
 async def _sync_loop(database_path: Path, source_dir: Path, settings: Settings, app: FastAPI | None = None) -> None:
@@ -855,7 +884,7 @@ def create_app(
             backfill_task = asyncio.create_task(_pictures_in_background(owner.database_path, owner.source_dir))
             app.state.backfill_task = backfill_task
             if resolved.model_provider in ("codex", "claude") and resolved.sync_role_name != "foris":
-                app.state.voicing_task = asyncio.create_task(_voice_waiting(app, owner.database_path, owner.source_dir))
+                app.state.voicing_task = asyncio.create_task(_voice_waiting(app, owner.database_path, owner.source_dir, workspace=owner))
             if resolved.sync_peer_url and resolved.resolved_sync_token():
                 # Domi pulls from and pushes to foris (ADR 0015),
                 # on a timer, never at startup itself.

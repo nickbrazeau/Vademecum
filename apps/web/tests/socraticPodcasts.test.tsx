@@ -163,30 +163,7 @@ describe('the Socratic tutor on Source', () => {
 })
 
 describe("the phone's tutor, answered by Source", () => {
-  it('starts through the relay, shows Source writing, then the question', async () => {
-    let reads = 0
-    const calls = stub({
-      '/api/tutor/board/next': { question: null, cycle: {}, empty_reason: 'none' },
-      '/api/tutor/next': { question: null, cycle: {}, empty_reason: 'none' },
-      '/api/socratic': { open: null, recent: [], mode: 'host', can_answer_here: true, note: '', disclosure: '', relay: { available: true, live: true } },
-      'POST /api/socratic': { session: { ...OPENED, mode: 'host', transcript: [], waiting: true }, note: 'Source is writing the first question.', gaps_filed: 0 },
-      '/api/socratic/soc_1': () => {
-        reads += 1
-        return { session: { ...OPENED, mode: 'host', waiting: false } }
-      }
-    })
-    const user = userEvent.setup()
-    render(<Tutor />)
-    await user.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
-    await user.click(await screen.findByRole('button', { name: 'Start a session' }))
-    expect(calls.find((call) => call.method === 'POST' && call.url === '/api/socratic')?.body).toEqual({ relay: true })
-    expect(await screen.findByText(/Source is writing the first question/)).toBeInTheDocument()
-    expect(await screen.findByText(/What is on your differential\?/, {}, { timeout: 4000 })).toBeInTheDocument()
-    expect(reads).toBeGreaterThan(0)
-    expect(calls.some((call) => call.url.endsWith('/answer'))).toBe(false)
-  })
-
-  it('wakes Source and says so while it is not yet answering', async () => {
+  it('leaves the tutor to ChatGPT or Claude on the phone, with no typed tutor (feedback of 15 October)', async () => {
     stub({
       '/api/tutor/board/next': { question: null, cycle: {}, empty_reason: 'none' },
       '/api/tutor/next': { question: null, cycle: {}, empty_reason: 'none' },
@@ -195,12 +172,11 @@ describe("the phone's tutor, answered by Source", () => {
     const user = userEvent.setup()
     render(<Tutor />)
     await user.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
-    expect(await screen.findByText(/Waking Source to be the tutor/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Start a session' })).not.toBeInTheDocument()
-    // ChatGPT's own voice is the phone's way in (feedback of 7 October); the Mac's tutor is the typed option.
-    expect(screen.getByRole('link', { name: 'Continue in ChatGPT' })).toHaveClass('primary')
+    // ChatGPT's own voice is the phone's way in (feedback of 7 October); the typed tutor is the Mac's alone.
+    expect(await screen.findByRole('link', { name: 'Continue in ChatGPT' })).toHaveClass('primary')
     expect(screen.getByText(/ChatGPT’s own voice/)).toBeInTheDocument()
-    expect(screen.getByText('Or here, typed, with Source as the tutor')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start a session' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/typed, with Source as the tutor/)).not.toBeInTheDocument()
     // The hand-off is there at once, one tap (feedback of 6 October).
     expect(screen.getByRole('link', { name: 'Continue in ChatGPT' }).getAttribute('href')).toMatch(/^https:\/\/chatgpt\.com\/\?q=.*socratic_start/)
     expect(screen.getByRole('link', { name: 'Continue in Claude' })).toBeInTheDocument()
@@ -227,14 +203,14 @@ describe("the phone's tutor, answered by Source", () => {
 })
 
 describe('a Socratic session held elsewhere', () => {
-  it('opens a past session to its whole dialogue, and brings in a pasted one', async () => {
+  it('opens a past session to its whole dialogue; no pasting a conversation in (feedback of 15 October)', async () => {
     const PAST = {
       id: 'soc_9', entry_id: null, topic: 'Deep venous thrombosis', title: 'Swollen calf', mode: 'host', status: 'done', exchanges: 1,
       transcript: [{ role: 'tutor', text: 'What is on your differential?', probe: '' }, { role: 'learner', text: 'DVT, cellulitis, a Baker cyst.', probe: '' }],
       assessment: { differential: 'Broad and ordered.', treatment: '', knowledge_strengths: '', knowledge_gaps: ['Wells score'], summary: 'A good start.' },
       origin: 'chatgpt', assessed: true, created_at: '2026-10-04T20:00:00Z', finished_at: '2026-10-04T20:10:00Z'
     }
-    const calls = stub({
+    stub({
       '/api/tutor/board/next': { question: null, cycle: { cycle_number: 0, position: 0, total: 0, remaining: 0, exhausted: false }, empty_reason: 'none' },
       '/api/tutor/next': { question: null, cycle: {}, empty_reason: 'none' },
       '/api/socratic': { open: null, recent: [PAST], mode: 'codex', can_answer_here: true, note: '', disclosure: 'Each answer sends…', import_disclosure: 'Bringing in a session sends its transcript once.' },
@@ -247,12 +223,10 @@ describe('a Socratic session held elsewhere', () => {
     await user.click(screen.getByRole('button', { name: 'Swollen calf' }))
     expect(await screen.findByText('DVT, cellulitis, a Baker cyst.')).toBeInTheDocument()
     expect(screen.getByText('A good start.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Improvement Map' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Back' }))
-    await user.click(await screen.findByText('Bring in a session from ChatGPT or Claude'))
-    await user.type(screen.getByLabelText('Transcript'), 'ChatGPT: Differential?{enter}You: PE.')
-    await user.click(screen.getByRole('button', { name: 'Bring it in' }))
-    await waitFor(() => expect(calls.find((call) => call.url === '/api/socratic/import')?.body).toMatchObject({ text: 'ChatGPT: Differential?\nYou: PE.', origin: 'pasted' }))
-    expect(await screen.findByText('1 gap flagged.')).toBeInTheDocument()
+    expect(await screen.findByText('Past sessions')).toBeInTheDocument()
+    expect(screen.queryByText('Bring in a session from ChatGPT or Claude')).not.toBeInTheDocument()
   })
 })
 
@@ -378,7 +352,7 @@ describe('the Podcast tab', () => {
     await waitFor(() => expect((document.querySelector('audio') as HTMLAudioElement).playbackRate).toBe(2))
   })
 
-  it("leads an open session on the phone with ChatGPT's voice, the typed box folded away", async () => {
+  it("leads an open session on the phone with ChatGPT's voice, with no typed box", async () => {
     stub({
       '/api/tutor/board/next': { question: null, cycle: {}, empty_reason: 'none' },
       '/api/tutor/next': { question: null, cycle: {}, empty_reason: 'none' },
@@ -394,7 +368,7 @@ describe('the Podcast tab', () => {
     const link = screen.getByRole('link', { name: 'Continue in ChatGPT' })
     expect(link).toHaveClass('primary')
     expect(decodeURIComponent(link.getAttribute('href') ?? '')).toContain('session_id soc_1')
-    expect(screen.getByText('Or answer here, typed, with Source as the tutor')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Your answer')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'End and grade' })).toBeInTheDocument()
   })
 

@@ -57,3 +57,17 @@ On the owner's data:
 - A gap already open is not filed twice: the grade says **still open** beside it, and **new**
   beside the rest.
 - These flags rank the next topics and episodes, on the Mac and the phone alike.
+
+## Follow-up, 15 October
+
+- **Socratic tutor:** pasting in a conversation from ChatGPT or Claude is gone from the page;
+  `socratic_save` remains for the assistants.
+  - The topic list is full width and larger.
+  - The link to the Improvement Map is gone.
+  - On the phone the tutor is ChatGPT or Claude, with no typed tutor; on the Mac the typed
+    tutor stays.
+- **Podcasts asked for on the phone:** no podcast was being made, because the cloud copy has no
+  model and refused the request.
+  - It now keeps the request as a draft.
+  - Source, on its next sync, writes it within about a minute and voices it, under the same
+    disclosure.

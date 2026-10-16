@@ -262,6 +262,23 @@ def progress(directory: Path, episode_id: str) -> dict[str, Any] | None:
     return None
 
 
+DRAFT_SETTLE_SECONDS = 90
+
+
+def drafts_to_write(connection: sqlite3.Connection, directory: Path) -> list[Episode]:
+    """Episodes asked for where there is no model (the phone's copy), arrived here unwritten
+    (feedback of 15 October): oldest first. One this Mac is writing now has a progress file
+    and is left to it; one just created here gets a moment to start."""
+    from datetime import datetime, timedelta, timezone
+
+    settled = (datetime.now(timezone.utc) - timedelta(seconds=DRAFT_SETTLE_SECONDS)).strftime("%Y-%m-%dT%H:%M:%S")
+    drafts = [
+        e for e in list_episodes(connection, limit=500)
+        if e.status == "draft" and not e.script and e.listened_at is None and e.created_at[:19] < settled and progress(directory, e.id) is None
+    ]
+    return sorted(drafts, key=lambda e: e.created_at)
+
+
 def unheard_without_audio(connection: sqlite3.Connection, *, limit: int = MAX_HOSTED) -> list[Episode]:
     """Written, not yet listened to, and with no audio: the episodes still to voice, newest first."""
     return [

@@ -385,3 +385,74 @@ def test_topics_are_written_only_where_there_is_a_model(tmp_path: Path) -> None:
         assert c.get("/api/socratic").json()["can_prepare"] is False
         refused = c.post("/api/socratic/openings")
         assert refused.status_code == 409 and refused.json()["error"]["code"] == "needs_model"
+
+
+# --- an episode asked for on the phone (feedback of 15 October) ---------------------------
+
+
+def test_the_phones_copy_takes_an_episode_request_for_source_to_write(tmp_path: Path) -> None:
+    app = _app(tmp_path, model_provider="host", sync_role="foris")
+    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
+        listed = c.get("/api/podcasts").json()
+        assert listed["can_write"] is True and listed["writes_on_source"] is True
+        asked = c.post("/api/podcasts", json={"pick": "request", "request": "Hyponatraemia workup"})
+        assert asked.status_code == 202, asked.text
+        episode = asked.json()
+        assert episode["status"] == "draft" and episode["request"] == "Hyponatraemia workup" and "next time it syncs" in episode["note"]
+    # A copy with no model and no Mac behind it still says so.
+    plain = _app(tmp_path / "other", model_provider="host")
+    with TestClient(plain, base_url=LOCAL_ORIGIN) as c:
+        assert c.get("/api/podcasts").json()["can_write"] is False
+        assert c.post("/api/podcasts", json={"pick": "request", "request": "x"}).status_code == 409
+
+
+def test_source_writes_a_draft_that_arrived_from_the_phone(tmp_path: Path) -> None:
+    import asyncio
+
+    from vademecum import app as app_module
+    from vademecum.storage import podcasts as episodes
+
+    app = _app(tmp_path)
+    with TestClient(app, base_url=LOCAL_ORIGIN):
+        connection = connect(app.state.database_path)
+        try:
+            _page(connection)
+            draft = episodes.create_episode(connection, title="Lactate", entry_ids=[], request="Lactate in sepsis", auto_render=True)
+            connection.execute("UPDATE podcast_episodes SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ?", (draft.id,))
+            connection.commit()
+            fresh = episodes.create_episode(connection, title="Just asked here", entry_ids=[], request="x")
+            directory = tmp_path / "podcasts"
+            assert [e.id for e in episodes.drafts_to_write(connection, directory)] == [draft.id], "one just made here is left to its own writer"
+            episodes.set_progress(directory, draft.id, "writing")
+            assert episodes.drafts_to_write(connection, directory) == [], "nor one being written now"
+            episodes.clear_progress(directory, draft.id)
+        finally:
+            connection.close()
+        assert fresh.status == "draft"
+
+        workspace = next(iter(app.state.workspaces._open.values()))  # noqa: SLF001
+        workspace.turn_factory = Model()
+        real_sleep = asyncio.sleep
+
+        async def quick(_seconds: float) -> None:
+            await real_sleep(0)
+
+        async def run_once() -> str:
+            app_module.asyncio.sleep = quick
+            task = asyncio.create_task(app_module._voice_waiting(app, workspace.database_path, workspace.source_dir, workspace=workspace))
+            try:
+                for _ in range(2000):
+                    connection = connect(workspace.database_path)
+                    try:
+                        status = episodes.get_episode(connection, draft.id).status
+                    finally:
+                        connection.close()
+                    if status != "draft":
+                        return status
+                    await real_sleep(0.005)
+                return status
+            finally:
+                task.cancel()
+                app_module.asyncio.sleep = real_sleep
+
+        assert asyncio.run(run_once()) == "scripted"

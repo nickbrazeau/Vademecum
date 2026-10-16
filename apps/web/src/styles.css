@@ -1182,6 +1182,14 @@ details.card-details[open] > summary {
 .socratic-turn .body {
   margin: 0;
 }
+/* The topic list (feedback of 15 October): full width, large enough to read and tap. */
+.socratic-start-from select {
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.75rem 0.875rem;
+  font-size: 1.0625rem;
+  line-height: 1.4;
+}
 .podcast-episode {
   margin-bottom: 1rem;
 }
