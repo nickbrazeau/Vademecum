@@ -5,7 +5,7 @@
  */
 
 import type { MouseEvent } from 'react'
-import { openPageLater, openTutorLater } from '../lib/pageLink'
+import { openFlashcardsLater, openPageLater, openTutorLater, tutorHref, tutorRoute } from '../lib/pageLink'
 import type { RouteName } from '../lib/router'
 import type { KnowledgeState, LearnerModel, LearnerUnit } from '../lib/types'
 
@@ -31,9 +31,9 @@ function href(unit: LearnerUnit): string {
     case 'board':
       return `/tutor?mode=questions&page=${id}`
     case 'socratic':
-      return `/tutor?mode=socratic&page=${id}`
+      return `/experimental?mode=socratic&page=${id}`
     case 'flashcards':
-      return '/flashcards'
+      return '/tutor?mode=flashcards'
     default:
       return '/foundation'
   }
@@ -50,7 +50,7 @@ const OPTIONS: { kind: Option; label: string }[] = [
 
 function optionHref(entryId: string, kind: Option): string {
   const id = encodeURIComponent(entryId)
-  return kind === 'read' ? `/encyclopedia?page=${id}` : `/tutor?mode=${kind === 'board' ? 'questions' : 'socratic'}&page=${id}`
+  return kind === 'read' ? `/encyclopedia?page=${id}` : tutorHref(kind === 'board' ? 'questions' : 'socratic', entryId)
 }
 
 export function goTo(unit: LearnerUnit, kind: Option, onNavigate: (name: RouteName) => void): void {
@@ -59,8 +59,9 @@ export function goTo(unit: LearnerUnit, kind: Option, onNavigate: (name: RouteNa
     openPageLater(unit.entry_id)
     onNavigate('encyclopedia')
   } else {
-    openTutorLater({ mode: kind === 'board' ? 'questions' : 'socratic', entryId: unit.entry_id, title: unit.title })
-    onNavigate('tutor')
+    const mode = kind === 'board' ? 'questions' : 'socratic'
+    openTutorLater({ mode, entryId: unit.entry_id, title: unit.title })
+    onNavigate(tutorRoute(mode))
   }
 }
 
@@ -94,10 +95,12 @@ export function goToStep(unit: LearnerUnit, onNavigate: (name: RouteName) => voi
     openPageLater(entryId)
     onNavigate('encyclopedia')
   } else if ((unit.next.kind === 'board' || unit.next.kind === 'socratic') && entryId) {
-    openTutorLater({ mode: unit.next.kind === 'board' ? 'questions' : 'socratic', entryId, title: unit.title })
-    onNavigate('tutor')
+    const mode = unit.next.kind === 'board' ? 'questions' : 'socratic'
+    openTutorLater({ mode, entryId, title: unit.title })
+    onNavigate(tutorRoute(mode))
   } else if (unit.next.kind === 'flashcards') {
-    onNavigate('flashcards')
+    openFlashcardsLater()
+    onNavigate('tutor')
   } else {
     onNavigate('foundation')
   }

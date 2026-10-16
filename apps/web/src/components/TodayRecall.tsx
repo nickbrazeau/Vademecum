@@ -8,7 +8,7 @@
 import { useState } from 'react'
 import type { MouseEvent } from 'react'
 import { ApiError, api, asApiError } from '../lib/api'
-import { openPageLater } from '../lib/pageLink'
+import { openFlashcardsLater, openPageLater } from '../lib/pageLink'
 import type { RouteName } from '../lib/router'
 import type { TodayRecall as Recall } from '../lib/types'
 import { StateBadge, StepButton } from './StudyNext'
@@ -109,7 +109,7 @@ export function TodayRecall({
               ) : (
                 <p className="ok small" role="status">
                   {answered === 'good' ? `Saved. It comes back in ${recall.intervals.good || 'a while'}.` : 'Saved. It comes back shortly.'}{' '}
-                  <a href="/flashcards" onClick={go('flashcards')}>
+                  <a href="/tutor?mode=flashcards" onClick={(event) => { openFlashcardsLater(); go('tutor')(event) }}>
                     More flashcards
                   </a>
                 </p>

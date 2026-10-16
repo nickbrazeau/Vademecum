@@ -38,12 +38,46 @@ export interface TutorFocus {
 
 let pendingTutor: TutorFocus | null = null
 
+/** Where a mode lives (feedback of 16 October): the Socratic tutor on Experimental, the rest on the Tutor. */
+export function tutorRoute(mode: TutorFocus['mode']): 'tutor' | 'experimental' {
+  return mode === 'socratic' ? 'experimental' : 'tutor'
+}
+
+/** The address for a page in one mode. */
+export function tutorHref(mode: TutorFocus['mode'], entryId: string): string {
+  return `/${tutorRoute(mode)}?mode=${mode}&page=${encodeURIComponent(entryId)}`
+}
+
 export function openTutorLater(focus: TutorFocus): void {
   pendingTutor = focus
   try {
-    window.history.pushState(null, '', `/tutor?mode=${focus.mode}&page=${encodeURIComponent(focus.entryId)}`)
+    window.history.pushState(null, '', tutorHref(focus.mode, focus.entryId))
   } catch {
     /* a test document without history */
+  }
+}
+
+let pendingFlashcards = false
+
+/** The Tutor opened on its flashcards (feedback of 16 October). */
+export function openFlashcardsLater(): void {
+  pendingFlashcards = true
+  try {
+    window.history.pushState(null, '', '/tutor?mode=flashcards')
+  } catch {
+    /* a test document without history */
+  }
+}
+
+/** Whether the Tutor was asked to open on its flashcards: from a link, an old /flashcards address, or ?mode=flashcards. */
+export function takePendingFlashcards(): boolean {
+  const asked = pendingFlashcards
+  pendingFlashcards = false
+  if (asked) return true
+  try {
+    return window.location.pathname === '/flashcards' || new URLSearchParams(window.location.search).get('mode') === 'flashcards'
+  } catch {
+    return false
   }
 }
 

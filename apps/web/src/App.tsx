@@ -15,7 +15,8 @@ import { FIXED_ROUTES, ROUTES, isRouteName, useRoute } from './lib/router'
 import { Foundation } from './pages/Foundation'
 import { Notes } from './pages/Notes'
 import { Encyclopedia } from './pages/Encyclopedia'
-import { Flashcards } from './pages/Flashcards'
+import { Experimental } from './pages/Experimental'
+import { openFlashcardsLater } from './lib/pageLink'
 import { ImprovementMap } from './pages/ImprovementMap'
 import { Podcasts } from './pages/Podcasts'
 import { Settings } from './pages/Settings'
@@ -25,12 +26,12 @@ import { Tutor } from './pages/Tutor'
 const TITLES = {
   today: 'Today',
   tutor: 'Tutor',
-  flashcards: 'Flashcards',
   encyclopedia: 'Encyclopedia',
   foundation: 'Foundation',
   map: 'Improvement Map',
   podcasts: 'Podcast',
   notes: 'Notes',
+  experimental: 'Experimental',
   settings: 'Settings'
 } as const
 
@@ -157,7 +158,11 @@ export function App() {
     if (!compact) return undefined
     return onToolResult((result) => {
       const view = (result as { view?: unknown } | null)?.view
-      if (isRouteName(view)) navigate(view)
+      if (view === 'flashcards') {
+        // Flashcards live inside the Tutor now (feedback of 16 October).
+        openFlashcardsLater()
+        navigate('tutor')
+      } else if (isRouteName(view)) navigate(view)
     })
   }, [compact, navigate])
 
@@ -250,7 +255,7 @@ export function App() {
         {route === 'foundation' ? <Foundation /> : null}
         {route === 'map' ? <ImprovementMap reloadToken={reloadToken} onNavigate={navigate} /> : null}
         {route === 'encyclopedia' ? <Encyclopedia /> : null}
-        {route === 'flashcards' ? <Flashcards onNavigate={navigate} /> : null}
+        {route === 'experimental' ? <Experimental /> : null}
         {route === 'podcasts' ? <Podcasts onNavigate={navigate} /> : null}
         {route === 'notes' ? <Notes /> : null}
         {route === 'settings' ? <Settings onSaved={applyPreferences} showModel={!behindGateway && !compact && !hostMode} /> : null}

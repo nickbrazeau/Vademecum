@@ -4,10 +4,11 @@
  * rendered with chosen voices, and played.
  */
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Podcasts } from '../src/pages/Podcasts'
+import { Experimental } from '../src/pages/Experimental'
 import { Tutor } from '../src/pages/Tutor'
 
 const EMPTY_ASSESSMENT = { differential: '', treatment: '', knowledge_strengths: '', knowledge_gaps: [], summary: '' }
@@ -58,8 +59,7 @@ describe('the Socratic tutor on Source', () => {
       }
     })
     const user = userEvent.setup()
-    render(<Tutor />)
-    await user.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
+    render(<Experimental />)
     expect(await screen.findByText(/sends the page the session is about/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Start a session' }))
     expect(await screen.findByText(/What is on your differential/)).toBeInTheDocument()
@@ -97,8 +97,7 @@ describe('the Socratic tutor on Source', () => {
       'POST /api/socratic/soc_1/answer': { session: graded, note: '', gaps_filed: 0 }
     })
     const user = userEvent.setup()
-    render(<Tutor />)
-    await user.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
+    render(<Experimental />)
     const choose = await screen.findByLabelText('Topic')
     await user.selectOptions(choose, 'flag:flag_1')
     expect(screen.getByRole('link', { name: 'Open in ChatGPT' }).getAttribute('href')).toContain(encodeURIComponent('flag_id flag_1'))
@@ -128,8 +127,7 @@ describe('the Socratic tutor on Source', () => {
       'POST /api/socratic': { session: { ...OPENED, kind: 'guideline', opening_id: 'sop_1' }, note: '', gaps_filed: 0 }
     })
     const user = userEvent.setup()
-    render(<Tutor />)
-    await user.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
+    render(<Experimental />)
     const choose = await screen.findByLabelText('Topic')
     expect(choose).toHaveValue('open:sop_0')
     expect(screen.getByRole('group', { name: 'Guideline reviews' })).toBeInTheDocument()
@@ -150,8 +148,7 @@ describe('the Socratic tutor on Source', () => {
       '/api/tutor/next': { question: null, cycle: {}, empty_reason: 'none' },
       '/api/socratic': { open: null, recent: [], mode: 'host', can_answer_here: false, note: 'In this Vademecum the Socratic tutor runs in the conversation.', disclosure: '' }
     })
-    render(<Tutor />)
-    await userEvent.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
+    render(<Experimental />)
     expect(await screen.findByText(/runs in the conversation/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Start a session' })).not.toBeInTheDocument()
     // Launched from here into ChatGPT or Claude, with a prompt that names the tools (feedback of 5 October).
@@ -170,8 +167,7 @@ describe("the phone's tutor, answered by Source", () => {
       '/api/socratic': { open: null, recent: [], mode: 'host', can_answer_here: false, note: 'being woken', disclosure: '', relay: { available: true, live: false } }
     })
     const user = userEvent.setup()
-    render(<Tutor />)
-    await user.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
+    render(<Experimental />)
     // ChatGPT's own voice is the phone's way in (feedback of 7 October); the typed tutor is the Mac's alone.
     expect(await screen.findByRole('link', { name: 'Continue in ChatGPT' })).toHaveClass('primary')
     expect(screen.getByText(/ChatGPT’s own voice/)).toBeInTheDocument()
@@ -192,8 +188,7 @@ describe("the phone's tutor, answered by Source", () => {
       }
     })
     const user = userEvent.setup()
-    render(<Tutor />)
-    await user.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
+    render(<Experimental />)
     // Wait for the open session to replace the start screen, then the hand-off carries it on.
     expect(await screen.findByText(/carry on this same session/i)).toBeInTheDocument()
     const hrefs = screen.getAllByRole('link', { name: 'Continue in ChatGPT' }).map((link) => decodeURIComponent(link.getAttribute('href') ?? ''))
@@ -217,8 +212,7 @@ describe('a Socratic session held elsewhere', () => {
       'POST /api/socratic/import': { session: { ...PAST, id: 'soc_10', title: 'Chest pain', origin: 'pasted' }, gaps_filed: 1, note: '' }
     })
     const user = userEvent.setup()
-    render(<Tutor />)
-    await user.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
+    render(<Experimental />)
     expect(await screen.findByText(/· from ChatGPT/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Swollen calf' }))
     expect(await screen.findByText('DVT, cellulitis, a Baker cyst.')).toBeInTheDocument()
@@ -362,8 +356,7 @@ describe('the Podcast tab', () => {
       }
     })
     const user = userEvent.setup()
-    render(<Tutor />)
-    await user.click(await screen.findByRole('button', { name: /^Socratic tutor/ }))
+    render(<Experimental />)
     expect(await screen.findByText(/Carry this session on in ChatGPT’s own voice/)).toBeInTheDocument()
     const link = screen.getByRole('link', { name: 'Continue in ChatGPT' })
     expect(link).toHaveClass('primary')
@@ -386,8 +379,23 @@ describe('the Podcast tab', () => {
     expect(await screen.findByText(/On one page: Cirrhosis/)).toBeInTheDocument()
     expect(calls.some((call) => call.url === '/api/tutor/board/next' && call.method === 'GET')).toBe(true)
     expect(await screen.findByText(/no board questions ready yet/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Socratic tutor' }))
+    expect(screen.getByText(/under Experimental/)).toBeInTheDocument()
+    // The Socratic tutor on the same page opens on Experimental (feedback of 16 October).
+    cleanup()
+    openTutorLater({ mode: 'socratic', entryId: 'ency_9', title: 'Cirrhosis' })
+    render(<Experimental />)
+    expect(await screen.findByText(/On one page: Cirrhosis/)).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'Start a session' }))
     await waitFor(() => expect(calls.find((call) => call.method === 'POST' && call.url === '/api/socratic')?.body).toEqual({ entry_id: 'ency_9' }))
+  })
+})
+
+describe('the Tutor, with flashcards inside it (feedback of 16 October)', () => {
+  it('offers board questions and flashcards, and no Socratic tutor', async () => {
+    stub({ '/api/tutor/scorecard': {} })
+    render(<Tutor />)
+    expect(await screen.findByRole('button', { name: /^Board questions/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Flashcards/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Socratic tutor/ })).not.toBeInTheDocument()
   })
 })

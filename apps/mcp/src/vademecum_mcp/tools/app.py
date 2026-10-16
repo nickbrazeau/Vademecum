@@ -155,8 +155,8 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
     )
     async def open_vademecum(
         view: Annotated[
-            Literal["today", "tutor", "sources", "map", "encyclopedia", "flashcards", "podcasts", "construction"],
-            Field(description="Which page to open on: today (the cover sheet, with new cases), tutor, sources, map, encyclopedia, flashcards, podcasts, or construction (what is being built and held)."),
+            Literal["today", "tutor", "sources", "map", "encyclopedia", "flashcards", "podcasts", "construction", "experimental"],
+            Field(description="Which page to open on: today (the cover sheet, with new cases), tutor (board questions and flashcards), sources, map, encyclopedia, flashcards (inside the tutor), podcasts, construction (what is being built and held), or experimental (the Socratic tutor)."),
         ] = "today",
     ) -> dict[str, Any]:
         """Show the Vademecum dashboard inside this conversation, drawn by the

@@ -9,12 +9,12 @@ import { inChat } from './host'
 export type RouteName =
   | 'today'
   | 'tutor'
-  | 'flashcards'
   | 'encyclopedia'
   | 'map'
   | 'podcasts'
   | 'foundation'
   | 'notes'
+  | 'experimental'
   | 'settings'
 
 /**
@@ -25,11 +25,12 @@ export type RouteName =
 export const ROUTES: { name: RouteName; path: string; label: string }[] = [
   { name: 'today', path: '/', label: 'Today' },
   { name: 'tutor', path: '/tutor', label: 'Tutor' },
-  { name: 'flashcards', path: '/flashcards', label: 'Flashcards' },
   { name: 'encyclopedia', path: '/encyclopedia', label: 'Encyclopedia' },
   { name: 'map', path: '/map', label: 'Improvement Map' },
   { name: 'podcasts', path: '/podcasts', label: 'Podcast' },
   { name: 'notes', path: '/notes', label: 'Notes' },
+  // The Socratic tutor (feedback of 16 October).
+  { name: 'experimental', path: '/experimental', label: 'Experimental' },
   { name: 'foundation', path: '/foundation', label: 'Foundation' },
   { name: 'settings', path: '/settings', label: 'Settings' }
 ]
@@ -46,7 +47,9 @@ export const ALIASES: Record<string, RouteName> = {
   '/sources': 'foundation',
   '/construction': 'foundation',
   '/model': 'settings',
-  '/cases': 'settings'
+  '/cases': 'settings',
+  // Flashcards moved inside the Tutor (feedback of 16 October).
+  '/flashcards': 'tutor'
 }
 
 export function isRouteName(value: unknown): value is RouteName {

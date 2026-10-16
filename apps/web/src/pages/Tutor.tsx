@@ -21,7 +21,6 @@ import type { MouseEvent } from 'react'
 import { BoardTutor } from '../components/BoardTutor'
 import { PhiWarning } from '../components/PhiWarning'
 import { Scorecard } from '../components/Scorecard'
-import { SocraticTutor } from '../components/SocraticTutor'
 import { SupportBadge, SupportMeaning, TopicTags } from '../components/SupportBadge'
 import {
   GRADING_DISCLOSURE,
@@ -34,7 +33,8 @@ import type { RouteName } from '../lib/router'
 import { MAX_ANSWER_LENGTH } from '../lib/types'
 import type { Attempt, AttemptOutcome, Cycle, TutorNext, TutorQuestion } from '../lib/types'
 import { useLoad } from '../lib/useLoad'
-import { takePendingTutor } from '../lib/pageLink'
+import { takePendingFlashcards, takePendingTutor } from '../lib/pageLink'
+import { Flashcards } from './Flashcards'
 import type { TutorFocus } from '../lib/pageLink'
 import { Loading } from '../components/Loading'
 
@@ -145,8 +145,14 @@ function Reference({ question }: { question: TutorQuestion }) {
  */
 export function Tutor({ onNavigate }: { onNavigate?: (name: RouteName) => void }) {
   // Opened on one page from the Improvement Map (feedback of 6 October), or on everything.
-  const [focus, setFocus] = useState<TutorFocus | null>(() => takePendingTutor())
-  const [mode, setMode] = useState<'home' | 'questions' | 'socratic'>(() => focus?.mode ?? 'home')
+  // The Socratic tutor moved to Experimental, and flashcards in here (feedback of 16 October).
+  const [focus, setFocus] = useState<TutorFocus | null>(() => {
+    const asked = takePendingTutor()
+    return asked?.mode === 'questions' ? asked : null
+  })
+  const [mode, setMode] = useState<'home' | 'questions' | 'flashcards'>(() =>
+    focus ? 'questions' : takePendingFlashcards() ? 'flashcards' : 'home'
+  )
   const card = useLoad(() => api.scorecard(), [mode])
   // Board questions in the shuffled pass, or where the learner model says you need them most (ADR 0031).
   const [order, setOrder] = useState<'shuffled' | 'need'>('shuffled')
@@ -161,9 +167,9 @@ export function Tutor({ onNavigate }: { onNavigate?: (name: RouteName) => void }
               <strong>Board questions</strong>
               <span className="small">ABIM-style vignettes from your encyclopedia, checked on Source</span>
             </button>
-            <button type="button" className="button tutor-choice" onClick={() => setMode('socratic')}>
-              <strong>Socratic tutor</strong>
-              <span className="small">Open questions, by voice or text: the differential, treatment, knowledge</span>
+            <button type="button" className="button tutor-choice" onClick={() => setMode('flashcards')}>
+              <strong>Flashcards</strong>
+              <span className="small">One card at a time, spaced, weighted towards your gaps</span>
             </button>
           </div>
         </section>
@@ -179,8 +185,8 @@ export function Tutor({ onNavigate }: { onNavigate?: (name: RouteName) => void }
           <button type="button" className={`chip${mode === 'questions' ? ' on' : ''}`} onClick={() => setMode('questions')}>
             Board questions
           </button>
-          <button type="button" className={`chip${mode === 'socratic' ? ' on' : ''}`} onClick={() => setMode('socratic')}>
-            Socratic tutor
+          <button type="button" className={`chip${mode === 'flashcards' ? ' on' : ''}`} onClick={() => setMode('flashcards')}>
+            Flashcards
           </button>
         </div>
         <button type="button" className="button ghost small" onClick={() => setMode('home')}>
@@ -197,7 +203,7 @@ export function Tutor({ onNavigate }: { onNavigate?: (name: RouteName) => void }
           </button>
         </div>
       ) : null}
-      {focus ? (
+      {focus && mode === 'questions' ? (
         <p className="muted small tutor-focus" role="status">
           On one page{focus.title ? `: ${focus.title}` : ''}.{' '}
           <button type="button" className="link-button" onClick={() => setFocus(null)}>
@@ -205,8 +211,8 @@ export function Tutor({ onNavigate }: { onNavigate?: (name: RouteName) => void }
           </button>
         </p>
       ) : null}
-      {mode === 'socratic' ? (
-        <SocraticTutor key={focus?.entryId ?? 'all'} onNavigate={onNavigate} entryId={focus?.entryId} />
+      {mode === 'flashcards' ? (
+        <Flashcards onNavigate={onNavigate} />
       ) : (
         <Questions key={`${focus?.entryId ?? 'all'}-${order}`} onNavigate={onNavigate} entryId={focus?.entryId} need={order === 'need' && !focus} />
       )}
@@ -226,7 +232,7 @@ function Questions({ onNavigate, entryId, need = false }: { onNavigate?: (name: 
   if (entryId && !whole) {
     return (
       <section className="card">
-        <p className="muted">{reason || 'This page has no board questions ready yet.'} Try the Socratic tutor on it instead.</p>
+        <p className="muted">{reason || 'This page has no board questions ready yet.'} Try the Socratic tutor on it, under Experimental.</p>
       </section>
     )
   }

@@ -71,3 +71,12 @@ On the owner's data:
   - It now keeps the request as a draft.
   - Source, on its next sync, writes it within about a minute and voices it, under the same
     disclosure.
+
+## Follow-up, 16 October
+
+- **Experimental** is a tab of its own, and holds the Socratic tutor. Links to it from the
+  Improvement Map and from a suggested step land there.
+- The **Tutor** opens on two choices: Board questions and Flashcards.
+  - Flashcards are no longer a tab.
+  - A saved tab choice naming them means the Tutor.
+  - `/flashcards` opens the Tutor on its flashcards.

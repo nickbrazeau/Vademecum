@@ -131,7 +131,7 @@ def test_a_tab_added_after_the_owner_chose_is_shown(connection) -> None:
         (json.dumps({"visible_tabs": ["today", "tutor", "settings"], "known_tabs": ["today", "tutor", "flashcards", "encyclopedia", "map", "podcasts", "settings"]}),),
     )
     connection.commit()
-    assert preferences.get_preferences(connection)["visible_tabs"] == ["today", "tutor", "notes", "foundation", "settings"]
+    assert preferences.get_preferences(connection)["visible_tabs"] == ["today", "tutor", "notes", "experimental", "foundation", "settings"]
 
 
 def test_a_saved_choice_of_sources_or_construction_means_foundation(connection) -> None:
@@ -153,9 +153,10 @@ def test_preferences_over_the_api(tmp_path: Path) -> None:
     app = create_app(settings, transport_factory=refusing_factory())
     with TestClient(app, base_url=LOCAL_ORIGIN) as c:
         before = c.get("/api/preferences").json()
-        assert "flashcards" in before["visible_tabs"] and any(tab["name"] == "settings" and tab["fixed"] for tab in before["tabs"])
+        assert "experimental" in before["visible_tabs"] and any(tab["name"] == "settings" and tab["fixed"] for tab in before["tabs"])
+        # Flashcards are inside the Tutor now (feedback of 16 October): a choice naming them means the Tutor.
         after = c.put("/api/preferences", json={"visible_tabs": ["encyclopedia", "flashcards"]}).json()
-        assert after["visible_tabs"] == ["today", "flashcards", "encyclopedia", "settings"]
+        assert after["visible_tabs"] == ["today", "tutor", "encyclopedia", "settings"]
         assert c.get("/api/preferences").json()["visible_tabs"] == after["visible_tabs"]
 
 

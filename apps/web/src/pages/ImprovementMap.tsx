@@ -18,7 +18,7 @@ import { Unavailable } from '../components/Unavailable'
 import { ApiError, api, asApiError } from '../lib/api'
 import type { EncyclopediaEntry, Flag, KnowledgeState, LearnerModel, LearnerUnit, MapPage, MapPosition } from '../lib/types'
 import { useLoad } from '../lib/useLoad'
-import { openPageLater, openTutorLater } from '../lib/pageLink'
+import { openPageLater, openTutorLater, tutorHref, tutorRoute } from '../lib/pageLink'
 import type { RouteName } from '../lib/router'
 import { Loading } from '../components/Loading'
 
@@ -161,7 +161,7 @@ function TopicConnections({
     if (onNavigate === undefined) return
     event.preventDefault()
     openTutorLater({ mode, entryId: page.id, title: page.title })
-    onNavigate('tutor')
+    onNavigate(tutorRoute(mode))
   }
 
   return (
@@ -180,7 +180,7 @@ function TopicConnections({
           {own.slice(0, 2).map((page) => (
             <div key={page.id} className="actions tutor-mode">
               <span className="small">{page.title}:</span>
-              <a className="button small primary" href={`/tutor?mode=socratic&page=${encodeURIComponent(page.id)}`} onClick={tutor('socratic', page)}>
+              <a className="button small primary" href={tutorHref('socratic', page.id)} onClick={tutor('socratic', page)}>
                 Socratic tutor
               </a>
               <a className="button small" href={`/tutor?mode=questions&page=${encodeURIComponent(page.id)}`} onClick={tutor('questions', page)}>

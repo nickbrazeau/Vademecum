@@ -91,7 +91,9 @@ describe('the shell', () => {
     expect(nav).not.toHaveTextContent('Case Series')
     expect(nav).not.toHaveTextContent('Construction')
     expect(nav).toHaveTextContent('Encyclopedia')
-    expect(nav).toHaveTextContent('Flashcards')
+    // Flashcards are inside the Tutor; the Socratic tutor is on Experimental (feedback of 16 October).
+    expect(nav).not.toHaveTextContent('Flashcards')
+    expect(nav).toHaveTextContent('Experimental')
     expect(nav).toHaveTextContent('Settings')
   })
 

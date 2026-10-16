@@ -46,7 +46,7 @@ describe('Where to go next', () => {
     expect(screen.getByText(/Explaining why, out loud/)).toBeInTheDocument()
     expect(screen.getByText(/Board questions: 0 of 2 right\. 2 open flags\./)).toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: 'Talk it through' }))
-    expect(onNavigate).toHaveBeenCalledWith('tutor')
+    expect(onNavigate).toHaveBeenCalledWith('experimental')
     expect(window.location.search).toBe('?mode=socratic&page=ency_1')
   })
 
