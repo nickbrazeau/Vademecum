@@ -161,6 +161,14 @@ def accept_a_bank(connection, pile_id, database_path):
         connection, pile_id, database_path, turns, FakeProvider(articles=[article()])
     )
     assert outcome.status == "succeeded"
+    # Historical v1 questions are seeded directly: lite builds never create them.
+    point = learning.list_points(connection, pile_id=pile_id)[0]
+    qid, _ = learning.upsert_question(
+        connection, pile_id=pile_id, point_id=point.id, generation_id=point.generation_id,
+        draft=learning.DraftQuestion(prompt="Legacy question", reference_answer="By serial lactate measurement.", rubric="Mentions serial lactate.", anchors=point.citations),
+    )
+    learning.record_assessment(connection, qid, assessment="sound")
+    learning.release_question(connection, qid)
     assert len(learning.eligible_question_ids(connection)) == 1
     return outcome
 
@@ -251,7 +259,7 @@ class TestFailedRerunPreservesAcceptedMaterial:
             == "failed"
         )
 
-    def test_an_assessment_failure_fails_the_run_and_changes_nothing(
+    def test_a_synthesis_failure_fails_the_run_and_changes_nothing(
         self, prepared
     ) -> None:
         connection, pile_id, database_path = prepared
@@ -260,9 +268,7 @@ class TestFailedRerunPreservesAcceptedMaterial:
         before = snapshot(connection)
 
         turns = ScriptedTurns(
-            synthesis=[second_synthesis_reply()],
-            evidence=[EVIDENCE_SUPPORTS],
-            assessment=[BridgeUnavailable("process_exited")],
+            synthesis=[BridgeUnavailable("process_exited")],
         )
         outcome, _, _ = run_build(
             connection, pile_id, database_path, turns, FakeProvider(articles=[article()])

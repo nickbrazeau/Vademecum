@@ -70,7 +70,7 @@ def test_no_response_carries_a_filesystem_path(client: TestClient, data_dir: Pat
     paths = [
         "/api/health",
         "/api/today",
-        "/api/improvement-map",
+        "/api/encyclopedia",
         "/api/piles",
         "/api/flags",
     ]
@@ -109,7 +109,7 @@ def test_the_backend_process_opens_no_socket_of_its_own(
     pile = client.post("/api/piles", json={"title": "Sepsis", "tier": "mid"}).json()
     client.post(f"/api/piles/{pile['id']}/items", json={"title": "Lactate"})
     client.post("/api/flags", json={"text": "Unsure about vasopressors"})
-    for path in ("/api/health", "/api/today", "/api/improvement-map"):
+    for path in ("/api/health", "/api/today", "/api/encyclopedia"):
         assert client.get(path).status_code == 200
     assert client.post("/api/export").status_code == 201
 
@@ -195,8 +195,8 @@ def test_the_api_description_does_not_claim_it_reaches_no_network(
     description = client.get("/api/openapi.json").json()["info"]["description"].lower()
     assert "no outbound network request" not in description
     assert "nothing is sent" not in description
-    assert "no learning content" in description
-    assert "codex" in description
+    assert "source excerpts" in description
+    assert "assistant" in description
 
 
 def test_no_boundary_document_claims_nothing_is_transmitted() -> None:
@@ -227,10 +227,12 @@ def test_no_boundary_document_claims_nothing_is_transmitted() -> None:
 
 
 def test_the_boundary_documents_name_what_is_actually_sent() -> None:
-    for path in BOUNDARY_DOCUMENTS:
+    # Historical ADRs retain their original feature vocabulary; the current guide
+    # must describe the generation paths the lite product actually exposes.
+    for path in (REPO_ROOT / "docs" / "technical-overview.md",):
         lowered = path.read_text(encoding="utf-8").lower()
         assert "build learning material" in lowered, path.name
-        assert "grade" in lowered, path.name
+        assert "encyclopedia" in lowered and "podcast" in lowered, path.name
         assert "no api key" in lowered, path.name
 
 
@@ -295,9 +297,6 @@ def test_the_openapi_document_matches_the_documented_surface(client: TestClient)
         "/api/flags",
         "/api/flags/{flag_id}",
         "/api/today",
-        "/api/improvement-map",
-        "/api/improvement-map/topics/specialty",
-        "/api/improvement-map/positions",
         "/api/export",
         "/api/backup",
         "/api/backup/{filename}/verify",
@@ -319,14 +318,6 @@ def test_the_openapi_document_matches_the_documented_surface(client: TestClient)
         "/api/points",
         "/api/points/{point_id}",
         # Tutor.
-        "/api/tutor",
-        "/api/tutor/next",
-        "/api/tutor/advance",
-        "/api/tutor/grade",
-        "/api/tutor/grade/submit",
-        "/api/tutor/reveal",
-        "/api/tutor/self-assess",
-        "/api/tutor/history",
         # The public-literature watch.
         "/api/literature/topics",
         "/api/literature/topics/{topic_id}",
@@ -355,18 +346,10 @@ def test_the_openapi_document_matches_the_documented_surface(client: TestClient)
         # Filing flags under topics on the Mac's model connection (ADR 0021).
         "/api/flags/file",
         # Exam reports for the Improvement Map (ADR 0020).
-        "/api/improvement-map/reports",
-        "/api/improvement-map/reports/{report_id}",
-        "/api/improvement-map/reports/{report_id}/parse",
         # Builds on a timer (ADR 0018): a standing consent, read and set here.
         "/api/build/schedule",
         "/api/build/schedule/run",
         # The Case Series hub (ADR 0022): fixed public requests, a switch, a refresh.
-        "/api/cases",
-        "/api/cases/settings",
-        "/api/cases/feeds",
-        "/api/cases/feeds/{feed_id}",
-        "/api/cases/refresh",
         # The encyclopedia and the board bank (ADR 0023).
         "/api/encyclopedia",
         "/api/encyclopedia/page",
@@ -374,29 +357,11 @@ def test_the_openapi_document_matches_the_documented_surface(client: TestClient)
         "/api/encyclopedia/dissection",
         "/api/encyclopedia/dissection/stop",
         "/api/encyclopedia/{entry_id}",
-        "/api/tutor/board",
-        "/api/tutor/board/next",
-        "/api/tutor/board/answer",
-        "/api/tutor/board/advance",
-        "/api/tutor/board/history",
         # Flashcards and preferences (ADR 0024): local, no model turn.
-        "/api/flashcards",
-        "/api/flashcards/next",
-        "/api/flashcards/review",
         "/api/preferences",
         # The Socratic tutor and the podcast generator (ADR 0025).
-        "/api/socratic",
-        "/api/socratic/{session_id}",
-        "/api/socratic/{session_id}/material",
-        "/api/socratic/{session_id}/answer",
-        "/api/socratic/{session_id}/turn",
-        "/api/socratic/{session_id}/finish",
-        "/api/socratic/{session_id}/abandon",
         # Ending grades the session, under the same disclosure (feedback of 13 October).
-        "/api/socratic/{session_id}/end",
         # Topics ready in advance: listed, and written on the Mac under their own disclosure.
-        "/api/socratic/openings",
-        "/api/socratic/openings/refill",
         "/api/podcasts",
         "/api/podcasts/voices",
         "/api/podcasts/pronunciations",
@@ -406,22 +371,14 @@ def test_the_openapi_document_matches_the_documented_surface(client: TestClient)
         "/api/podcasts/{episode_id}/render",
         "/api/podcasts/{episode_id}/audio",
         "/api/podcasts/{episode_id}/listened",
-        "/api/socratic/import",
         "/api/encyclopedia/{entry_id}/reveal",
         "/api/encyclopedia/deleted",
         "/api/construction",
         "/api/encyclopedia/deleted/restore",
         "/api/sources/folder-drop",
         "/api/model/last-seen",
-        "/api/socratic/{session_id}/assess",
         # The feedback of 4 October (ADR 0026): local reads and writes, no model turn.
-        "/api/tutor/scorecard",
-        "/api/activity",
-        "/api/activity/page",
         "/api/encyclopedia/{entry_id}/edit",
-        "/api/cases/{entry_id}/acknowledge",
-        "/api/improvement-map/strengths",
-        "/api/learner",
         # Two Vademecums that sync (ADR 0015): served only with a peer token.
         "/api/sync/status",
         "/api/sync/seat",
@@ -429,10 +386,8 @@ def test_the_openapi_document_matches_the_documented_surface(client: TestClient)
         "/api/sync/apply",
         "/api/sync/podcast-audio",
         "/api/sync/podcast-audio/{episode_id}",
-        "/api/sync/relay/wait",
         "/api/sync/figures",
         "/api/sync/figures/{image_id}",
-        "/api/sync/relay/{request_id}",
         "/api/sync/file/{kind}/{name}",
     }
 
@@ -460,9 +415,6 @@ def test_the_only_transmitting_routes_are_the_two_explicit_actions() -> None:
         # Writing a podcast script and answering the Socratic tutor (ADR 0025): a
         # disclosure sits beside each, and each sends only what it names.
         "routes_podcasts.py",
-        "routes_reports.py",
-        "routes_socratic.py",
-        "routes_tutor.py",
     ], users
     # The build path reaches a turn through the BuildService, which is
     # constructed once in app.py and handed the same factory.

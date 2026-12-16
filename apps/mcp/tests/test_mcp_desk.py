@@ -146,7 +146,7 @@ async def test_the_desk_is_served_at_the_root_only_to_a_session(gateway) -> None
     shell = await browser.get("/")
     assert shell.status_code == 200 and "Vademecum desk" in shell.text
     assert shell.headers["cache-control"] == "no-store"
-    route = await browser.get("/tutor")
+    route = await browser.get("/encyclopedia")
     assert route.status_code == 200 and "Vademecum desk" in route.text
     asset = await web.get("/assets/main-abc123.js")
     assert asset.status_code == 200 and "immutable" in asset.headers["cache-control"]
@@ -301,7 +301,7 @@ async def test_the_owner_signs_in_with_the_passphrase_alone(seat) -> None:
     desk = await web.get("/", cookies={"vademecum_desk": cookie})
     assert desk.status_code == 200 and "Vademecum desk" in desk.text
     today = await web.get("/api/today", cookies={"vademecum_desk": cookie})
-    assert today.status_code == 200 and "recall" in today.json()
+    assert today.status_code == 200 and "encyclopedia" in today.json()
 
 
 async def test_sync_passes_through_the_gateway_on_the_peer_token_alone(seat) -> None:
@@ -323,3 +323,13 @@ def test_the_proxy_passes_byte_ranges_so_a_phone_can_play_audio() -> None:
     assert {"range", "if-range", "x-content-sha256"} <= set(FORWARDED_REQUEST_HEADERS)
     assert {"content-range", "accept-ranges"} <= set(FORWARDED_RESPONSE_HEADERS)
     assert "cookie" not in FORWARDED_REQUEST_HEADERS and "authorization" not in FORWARDED_REQUEST_HEADERS
+
+
+async def test_lite_gateway_refuses_retired_study_routes(gateway) -> None:
+    web, store = gateway
+    browser = await sign_up(web, store, "ada")
+    for path in ("tutor", "tutor/board/next", "flashcards", "socratic", "reports", "improvement-map", "learner", "activity", "cases"):
+        response = await browser.get(f"/api/{path}")
+        assert response.status_code == 404, path
+        assert response.json()["error"]["code"] == "not_found"
+        assert "lite" in response.json()["error"]["message"]

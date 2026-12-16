@@ -123,7 +123,7 @@ def test_the_app_wires_claude_mode_end_to_end(monkeypatch, tmp_path: Path) -> No
     cli.write_text("")
     replies = [
         ([], b'{"loggedIn": true}'),
-        ([], json.dumps({"is_error": False, "structured_output": SYNTHESIS}).encode()),
+        ([], json.dumps({"is_error": False, "structured_output": {**SYNTHESIS, "points": [{**point, "questions": []} for point in SYNTHESIS["points"]]}}).encode()),
         ([], json.dumps({"is_error": False, "structured_output": EVIDENCE}).encode()),
         ([], json.dumps({"is_error": False, "structured_output": ASSESSMENT}).encode()),
     ]

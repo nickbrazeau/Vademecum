@@ -227,164 +227,29 @@ def test_an_episode_from_my_improvement_areas_is_one_topic_a_gap_first(tmp_path:
 # --- graded at the end -------------------------------------------------------------------
 
 
-def test_ending_a_session_grades_it_and_a_gap_seen_again_is_still_open(tmp_path: Path) -> None:
-    app = _app(tmp_path)
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        model = Model()
-        _use(app, model)
-        connection = connect(app.state.database_path)
-        try:
-            page = _page(connection)
-            _page(connection, topic="Vasopressors", title="Vasopressor thresholds")
-            flag_store.create_flag(connection, text="From a Socratic session: Lactate clearance targets", topic="Lactate in sepsis")
-        finally:
-            connection.close()
-        empty = c.post("/api/socratic", json={"entry_id": page.id}).json()["session"]
-        assert c.post(f"/api/socratic/{empty['id']}/end").json()["session"]["status"] == "abandoned", "nothing answered, nothing to grade"
-
-        session = c.post("/api/socratic", json={"entry_id": page.id}).json()["session"]
-        c.post(f"/api/socratic/{session['id']}/answer", json={"answer": ""})
-        c.post(f"/api/socratic/{session['id']}/answer", json={"answer": "I would put sepsis first."})
-        ended = c.post(f"/api/socratic/{session['id']}/end").json()
-        assert ended["session"]["status"] == "done" and ended["session"]["assessed"] is True
-        assert any(kind == "turn" and prompts.SOCRATIC_FINISH in prompt for kind, prompt in model.prompts)
-        assessment = ended["session"]["assessment"]
-        assert assessment["gap_status"] == {"Vasopressor thresholds": "new", "Lactate clearance targets": "still_open"}
-        assert ended["gaps_filed"] == 1 and assessment["out_of"] == 4
-        flags = {flag["text"]: flag["topic"] for flag in c.get("/api/flags", params={"status": "open"}).json()}
-        assert flags["From a Socratic session: Vasopressor thresholds"] == "Vasopressors", "filed on the page it names"
 
 
-def test_a_session_replaced_by_a_new_one_is_kept_and_graded(tmp_path: Path) -> None:
-    app = _app(tmp_path)
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        model = Model()
-        _use(app, model)
-        connection = connect(app.state.database_path)
-        try:
-            page = _page(connection)
-        finally:
-            connection.close()
-        old = c.post("/api/socratic", json={"entry_id": page.id}).json()["session"]
-        c.post(f"/api/socratic/{old['id']}/turn", json={"question": "Differential?", "answer": "I would put sepsis first."})
-        c.post("/api/socratic", json={"entry_id": page.id})
-        graded = _wait(lambda: _assessed(c.get(f"/api/socratic/{old['id']}").json()["session"]))
-        assert graded["status"] == "done" and graded["title"] == "Lactate in sepsis", "it keeps its own page and title"
 
 
-def test_a_session_ended_on_a_copy_without_a_model_waits_for_assess(tmp_path: Path) -> None:
-    app = _app(tmp_path, model_provider="host")
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        connection = connect(app.state.database_path)
-        try:
-            page = _page(connection)
-        finally:
-            connection.close()
-        session = c.post("/api/socratic", json={"entry_id": page.id}).json()["session"]
-        c.post(f"/api/socratic/{session['id']}/turn", json={"question": "Differential?", "answer": "Sepsis."})
-        ended = c.post(f"/api/socratic/{session['id']}/end").json()["session"]
-        assert ended["status"] == "done" and ended["assessed"] is False
 
 
 # --- topics ready in advance ---------------------------------------------------------------
 
 
-def test_topics_are_prepared_from_the_gaps_and_start_at_once(tmp_path: Path) -> None:
-    app = _app(tmp_path)
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        model = Model()
-        _use(app, model)
-        connection = connect(app.state.database_path)
-        try:
-            page = _page(connection)
-            flag_store.create_flag(connection, text="Lactate clearance targets", topic="Lactate in sepsis")
-        finally:
-            connection.close()
-        overview = c.get("/api/socratic").json()
-        assert overview["openings"] == [] and overview["can_prepare"] is True and "Preparing topics sends" in overview["openings_disclosure"]
-        prepared = c.post("/api/socratic/openings").json()
-        assert prepared["written"] == 2, "a case and a guideline review; a duplicate and an unknown handle dropped"
-        kinds = {o["kind"]: o for o in prepared["openings"]}
-        assert set(kinds) == {"case", "guideline"} and kinds["case"]["entry_id"] == page.id and kinds["case"]["focus_flag_id"]
-        assert "THE GAP THE LEARNER FLAGGED: Lactate clearance targets" in model.prompts[-1][1]
-
-        asked = len(model.prompts)
-        started = c.post("/api/socratic", json={"opening_id": kinds["guideline"]["id"]}).json()["session"]
-        assert started["kind"] == "guideline" and started["focus"] == "Lactate clearance targets"
-        assert started["transcript"] == [{"role": "tutor", "text": kinds["guideline"]["opening"], "probe": "knowledge"}]
-        assert len(model.prompts) == asked, "no model turn to start"
-        assert [o["id"] for o in c.get("/api/socratic/openings").json()["openings"]] == [kinds["case"]["id"]], "a topic begun leaves the list"
-
-        # The next turn knows it is a guideline review; a chat host's first turn does not repeat the opening.
-        c.post(f"/api/socratic/{started['id']}/answer", json={"answer": "Thirty mL per kg."})
-        assert prompts.SOCRATIC_GUIDELINE in [prompt for kind, prompt in model.prompts if kind == "turn"][-1]
-        host = c.post("/api/socratic", json={"opening_id": kinds["case"]["id"]}).json()["session"]
-        recorded = c.post(f"/api/socratic/{host['id']}/turn", json={"question": "(asked aloud)", "answer": "Sepsis."}).json()["session"]
-        assert [t["role"] for t in recorded["transcript"]] == ["tutor", "learner"] and recorded["transcript"][0]["text"].startswith("A 70-year-old")
 
 
 def _openings_written(model: Model) -> int:
     return sum(1 for kind, _ in model.prompts if kind == "openings")
 
 
-def test_more_topics_are_written_after_a_session_only_once_the_owner_has_prepared_some(tmp_path: Path) -> None:
-    app = _app(tmp_path)
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        model = Model()
-        _use(app, model)
-        connection = connect(app.state.database_path)
-        try:
-            page = _page(connection)
-            _page(connection, topic="Asthma", title="Asthma")
-        finally:
-            connection.close()
-
-        def a_session_ends() -> None:
-            session = c.post("/api/socratic", json={"entry_id": page.id}).json()["session"]
-            c.post(f"/api/socratic/{session['id']}/answer", json={"answer": "Sepsis first."})
-            c.post(f"/api/socratic/{session['id']}/end")
-
-        a_session_ends()
-        time.sleep(0.3)
-        assert _openings_written(model) == 0 and c.get("/api/socratic").json()["refill"] is False, "nothing sent before the owner prepared topics"
-        assert c.post("/api/socratic/openings").json()["refill"] is True
-        a_session_ends()
-        assert _wait(lambda: _openings_written(model) == 2), "refilled in the background"
-        assert c.put("/api/socratic/openings/refill", json={"on": False}).json()["refill"] is False
-        a_session_ends()
-        time.sleep(0.3)
-        assert _openings_written(model) == 2, "stopped when the owner says so"
 
 
-def test_a_session_ended_but_not_graded_says_nothing_to_the_learner_model(tmp_path: Path) -> None:
-    app = _app(tmp_path, model_provider="host")
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        connection = connect(app.state.database_path)
-        try:
-            page = _page(connection)
-        finally:
-            connection.close()
-        session = c.post("/api/socratic", json={"entry_id": page.id}).json()["session"]
-        c.post(f"/api/socratic/{session['id']}/turn", json={"question": "Differential?", "answer": "Sepsis."})
-        c.post(f"/api/socratic/{session['id']}/end")
-        connection = connect(app.state.database_path)
-        try:
-            units = {unit["entry_id"]: unit for unit in learner.model(connection)["units"] if unit["entry_id"]}
-        finally:
-            connection.close()
-        assert page.id not in units or not any("Socratic" in line for line in units[page.id]["evidence"])
 
 
 def test_topics_are_the_macs_and_sync_to_the_phone() -> None:
     assert "socratic_openings" in SYNCED_TABLES and "socratic_openings" in DOMI_OWNED
 
 
-def test_topics_are_written_only_where_there_is_a_model(tmp_path: Path) -> None:
-    app = _app(tmp_path, model_provider="host")
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        assert c.get("/api/socratic").json()["can_prepare"] is False
-        refused = c.post("/api/socratic/openings")
-        assert refused.status_code == 409 and refused.json()["error"]["code"] == "needs_model"
 
 
 # --- an episode asked for on the phone (feedback of 15 October) ---------------------------

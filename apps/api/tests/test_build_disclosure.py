@@ -17,10 +17,11 @@ def test_preview_discloses_metadata_and_follow_up_checks(client: TestClient) -> 
     disclosure = " ".join(data["disclosure"]["bullets"]).lower()
     for term in (
         "filename", "source-confidence", "location", "claim", "context",
-        "abstract", "question", "reference answer", "rubric", "source passages",
-        "pubmed", "no learner answers",
+        "abstract", "pubmed", "learner answers are not sent to pubmed",
     ):
         assert term in disclosure, term
+    for retired_content in ("question", "reference answer", "rubric"):
+        assert retired_content not in disclosure
     assert "OpenAI" in data["disclosure"]["destination"]
     assert "ChatGPT" in data["disclosure"]["destination"]
     # A preview is local preparation, not consent to start a model turn.

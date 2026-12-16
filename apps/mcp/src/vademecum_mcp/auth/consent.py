@@ -197,7 +197,7 @@ def _form(
 <p>You are approving a connection from <strong>{name}</strong>. Afterwards it is sent back to
 <strong>{where}</strong>.</p>
 <p>A connected assistant can read your study material and learning points, record knowledge-gap
-flags, and start builds and grading on your behalf. Anything it reads becomes part of that
+flags, and generate encyclopedia pages and podcasts on your behalf. Anything it reads becomes part of that
 assistant's conversation with its provider. {pages.BOUNDARY}</p>
 {pages.notice(error)}
 {credentials}

@@ -6,7 +6,7 @@ name: CI
 
 on:
   push:
-    branches: [main, option2-webapp-in-chat]
+    branches: [main, option2-webapp-in-chat, vademecum-lite]
   pull_request:
 
 permissions:

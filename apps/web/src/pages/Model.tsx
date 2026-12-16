@@ -2,9 +2,9 @@
  * The model connection.
  *
  * This page explains, and lets you change, one thing: whether Codex on this Mac
- * is signed in to ChatGPT. It sends no prompt itself; the two places that do
- * are Build learning material in Sources and Grade in Tutor, and both disclose
- * what they will send before they send it.
+ * is signed in to ChatGPT. It sends no prompt itself; building learning material,
+ * compiling pages and generating podcasts disclose what they will send before
+ * they send it.
  *
  * Three rules shape the sign-in flow:
  *
@@ -165,11 +165,10 @@ function WhatIsSent() {
           offline page. Its sign-in and status controls do not send your notes or answers.
         </dd>
 
-        <dt>Build and Grade</dt>
+        <dt>Build, compile and podcast generation</dt>
         <dd>
           These separate actions send the selected study context disclosed on their pages to OpenAI
-          through your ChatGPT sign-in. Build includes source excerpts and follow-up evidence and
-          question checks; Grade sends one question, its reference answer and rubric, and your answer.
+          through your ChatGPT sign-in. Build includes source excerpts and follow-up evidence checks. Compilation uses the resulting learning points; podcast generation uses encyclopedia pages.
           Weekly literature checks, if you enable them, send only short public topic words to PubMed
           while the app is running.
         </dd>

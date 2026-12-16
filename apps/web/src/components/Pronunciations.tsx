@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, api, asApiError } from '../lib/api'
 import { useLoad } from '../lib/useLoad'
+import { inChat } from '../lib/host'
 
 export function Pronunciations() {
   const { result, reload } = useLoad(() => api.pronunciations(), [])
@@ -20,6 +21,7 @@ export function Pronunciations() {
   }, [])
 
   if (result.state !== 'ready' || !result.value.can_hear) return null
+  const canPreview = !inChat()
   const yours = result.value.yours
   // Spellings each episode's script supplied (feedback of 13 October); a word kept here wins.
   const learned = Object.entries(result.value.learned ?? {}).filter(([w]) => !(w in yours))
@@ -53,16 +55,16 @@ export function Pronunciations() {
       <h2 id="pronunciations-heading">How the podcast says medical words</h2>
       <p className="muted small">
         {result.value.built_in.length} medical words are said from a built-in list. Add a word it still gets wrong, with a spelling that sounds
-        right (for example “lye SIN oh pril”), and hear it before you keep it. New episodes use it; an episode already made can be voiced again.
+        right (for example “lye SIN oh pril”). New episodes use it; an episode already made can be voiced again.
       </p>
       {Object.keys(yours).length > 0 ? (
         <ul className="list small">
           {Object.entries(yours).map(([w, s]) => (
             <li key={w}>
               <strong>{w}</strong> <span className="muted">said “{s}”</span>{' '}
-              <button type="button" className="button ghost small" disabled={busy} onClick={() => void hear(w, s)}>
+              {canPreview ? <button type="button" className="button ghost small" disabled={busy} onClick={() => void hear(w, s)}>
                 Hear it
-              </button>
+              </button> : null}
               <button
                 type="button"
                 className="button ghost small"
@@ -86,9 +88,9 @@ export function Pronunciations() {
             {learned.map(([w, s]) => (
               <li key={w}>
                 <strong>{w}</strong> <span className="muted">said “{s}”</span>{' '}
-                <button type="button" className="button ghost small" disabled={busy} onClick={() => void hear(w, s)}>
+                {canPreview ? <button type="button" className="button ghost small" disabled={busy} onClick={() => void hear(w, s)}>
                   Hear it
-                </button>
+                </button> : null}
                 <button
                   type="button"
                   className="button ghost small"
@@ -114,9 +116,9 @@ export function Pronunciations() {
           <input type="text" value={said} maxLength={120} placeholder="fyoo ROH seh mide" onChange={(event) => setSaid(event.target.value)} />
         </label>
         <div className="actions">
-          <button type="button" className="button small" disabled={busy || !word.trim()} onClick={() => void hear(word.trim(), said.trim())}>
+          {canPreview ? <button type="button" className="button small" disabled={busy || !word.trim()} onClick={() => void hear(word.trim(), said.trim())}>
             Hear it
-          </button>
+          </button> : null}
           <button
             type="button"
             className="button primary small"

@@ -15,6 +15,7 @@ import type { RouteName } from '../lib/router'
 import { canSpeak, speak } from '../lib/speech'
 import type { EncyclopediaEntry, PodcastEpisode, PodcastVoice } from '../lib/types'
 import { useLoad } from '../lib/useLoad'
+import { inChat } from '../lib/host'
 import { Loading } from '../components/Loading'
 
 const STATUS_LABEL: Record<PodcastEpisode['status'], string> = {
@@ -148,7 +149,7 @@ function Script({ episode, speed, onFinished }: { episode: PodcastEpisode; speed
           </ul>
         </>
       ) : null}
-      {canSpeak() && episode.script.length > 0 && !episode.has_audio ? (
+      {canSpeak() && episode.script.length > 0 && (!episode.has_audio || inChat()) ? (
         <div className="actions">
           <button type="button" className="button" onClick={readAloud}>
             {reading ? 'Stop reading' : 'Read aloud in this browser'}
@@ -236,7 +237,7 @@ function EpisodeCard({
         <p className="muted small">Listened to. The audio was deleted to save space; the script, take-homes and sources stay.</p>
       ) : null}
       {episode.has_audio ? (
-        <Player episode={episode} speed={speed} onEnded={finished} />
+        inChat() ? <p className="muted small">Listen to the recorded audio in the browser dashboard. The script is available here.</p> : <Player episode={episode} speed={speed} onEnded={finished} />
       ) : episode.status === 'scripted' && !episode.archived && !episode.audio_elsewhere ? (
         <p className="muted small">Source is voicing this in natural voices; the player appears here when it is ready.</p>
       ) : null}
@@ -293,9 +294,9 @@ function EpisodeCard({
             {episode.archived ? 'Back to episodes' : 'Mark listened'}
           </button>
         ) : null}
-        <button type="button" className="button ghost small" disabled={busy} onClick={() => void act(() => api.deletePodcast(episode.id))}>
+        {inChat() ? null : <button type="button" className="button ghost small" disabled={busy} onClick={() => void act(() => api.deletePodcast(episode.id))}>
           Remove
-        </button>
+        </button>}
       </div>
       {failure ? (
         <p className="failure" role="alert">
@@ -429,7 +430,7 @@ export function Podcasts({ onNavigate }: { onNavigate?: (name: RouteName) => voi
             <fieldset className="podcast-pick">
               <legend>Pages for this episode</legend>
               <label className="tab-option">
-                <input type="radio" name="pick" checked={pick === 'improvement'} onChange={() => setPick('improvement')} /> From my improvement areas
+                <input type="radio" name="pick" checked={pick === 'improvement'} onChange={() => setPick('improvement')} /> From my flagged topics
               </label>
               <label className="tab-option">
                 <input type="radio" name="pick" checked={pick === 'today'} onChange={() => setPick('today')} /> Today’s page

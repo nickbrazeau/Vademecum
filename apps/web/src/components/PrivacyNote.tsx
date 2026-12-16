@@ -14,25 +14,23 @@ export function PrivacyNote() {
       <dl>
         <dt>On Source</dt>
         <dd>
-          Your piles, uploaded sources, notes, generated points and questions, answers and flags are
+          Your piles, uploaded sources, notes, generated learning points, pages, podcasts and flags are
           saved to a SQLite database and a data directory of your own. You can export it as readable
           JSON or copy it as a backup at any time.
         </dd>
 
         <dt>Sent to a model</dt>
         <dd>
-          <strong>Build and Grade require an explicit action.</strong> Each shows what it will send first.
+          <strong>Building, compilation and podcast generation require your consent.</strong> Each shows what it will send first.
           <ul>
             <li>
               <strong>Build learning material</strong> sends the selected source excerpts you are
               shown first, with filenames, confidence labels and locations, to OpenAI through Codex.
-              Follow-up evidence checks send generated claims and context with retrieved abstracts;
-              question checks send the question, reference answer and rubric with selected passages
-              and abstracts.
+              Follow-up evidence checks send generated claims and context with retrieved abstracts.
             </li>
             <li>
-              <strong>Grade</strong> sends only the question on screen, its reference answer and
-              rubric, and the answer you typed.
+              <strong>Compilation and podcasts</strong> send the learning points or encyclopedia pages
+              named in their disclosures.
             </li>
           </ul>
           Codex holds your ChatGPT sign-in and makes the request, so <strong>no API key is used</strong>.

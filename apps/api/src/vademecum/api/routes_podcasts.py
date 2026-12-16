@@ -98,20 +98,24 @@ RECENT_EPISODE_DAYS = 14
 
 
 def _improvement(connection: sqlite3.Connection) -> dict[str, Any] | None:
-    """One topic, gaps first (feedback of 13 October): the first in the learner's priorities
-    that no episode of the last two weeks has taken up. A flagged gap with no page of its own
-    is an episode on that gap."""
+    """Choose the newest open topic request not covered by a recent episode."""
     from datetime import datetime, timedelta, timezone
 
-    from ..storage.learner import priorities
+    from ..storage.flags import UNSORTED_TOPIC, list_flags
 
     since = (datetime.now(timezone.utc) - timedelta(days=RECENT_EPISODE_DAYS)).isoformat()
     recent = [e for e in store.list_episodes(connection, limit=100) if e.created_at >= since]
     taken = {entry_id for e in recent for entry_id in e.entry_ids} | {e.title.casefold() for e in recent} | {e.request.casefold() for e in recent if e.request}
-    for item in priorities(connection, limit=30):
-        if item["entry_id"] in taken or item["title"].casefold() in taken or (item["focus"] or "").casefold() in taken:
+    index = pages.current_page_index(connection)
+    for flag in list_flags(connection, status="open"):
+        topic = (flag.topic or flag.text).strip()
+        if not topic or topic.casefold() == UNSORTED_TOPIC or topic.casefold() in taken:
             continue
-        return item
+        matching = pages.pages_matching(index, topic, limit=1)
+        page = matching[0] if matching else None
+        if page is not None and (page["id"] in taken or page["title"].casefold() in taken):
+            continue
+        return {"entry_id": page["id"] if page else None, "title": page["title"] if page else topic, "focus": topic}
     return None
 
 

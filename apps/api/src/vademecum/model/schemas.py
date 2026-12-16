@@ -26,7 +26,7 @@ MAX_RUBRIC = 1200
 MAX_FEEDBACK = 1200
 
 MAX_POINTS_PER_BATCH = 12
-MAX_QUESTIONS_PER_POINT = 2
+MAX_QUESTIONS_PER_POINT = 0
 
 
 def _string(maximum: int) -> dict[str, Any]:

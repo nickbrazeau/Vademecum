@@ -154,8 +154,10 @@ def accepted(connection, pile_id, database_path):
         FakeArticle(pmid="111", title="Lactate targets", abstract=_abstract("Original")),
     )
     assert outcome.status == "succeeded"
-    assert len(learning.eligible_question_ids(connection)) == 1
-    return learning.list_points(connection, pile_id=pile_id)[0]
+    point = learning.list_points(connection, pile_id=pile_id)[0]
+    assert point.support == learning.EVIDENCE_SUPPORTED
+    assert learning.list_questions(connection, pile_id=pile_id) == []
+    return point
 
 
 def links(connection: sqlite3.Connection, point_id: str) -> list[sqlite3.Row]:
@@ -181,7 +183,7 @@ class TestRecoveryFromACorrection:
         clean = Article(pmid="222", title="Clean", abstract=_abstract("Clean"))
         assert clean.doi == ""  # actual provider default, not FakeArticle's None
         outcome, _, _ = build_with(connection, pile_id, database_path, clean)
-        assert outcome.status == "succeeded" and outcome.eligible == 1
+        assert outcome.status == "succeeded" and outcome.eligible == 0
         assert [e.pmid for e in learning.get_point(connection, point.id).evidence] == ["222"]
 
     @pytest.mark.parametrize("flag", ["corrected", "retracted", "is_notice"])
@@ -203,7 +205,7 @@ class TestRecoveryFromACorrection:
     ) -> None:
         connection, pile_id, database_path = prepared
         point = accepted(connection, pile_id, database_path)
-        question = learning.list_questions(connection, pile_id=pile_id)[0]
+        before_claim, before_detail = point.claim, point.detail
         before_links = [tuple(row) for row in links(connection, point.id)]
         source_store.reopen_coverage(connection, pile_id=pile_id)
         articles = [
@@ -218,16 +220,15 @@ class TestRecoveryFromACorrection:
             FakeProvider(articles=articles),
         )
         assert outcome.status == "failed"
-        current = learning.get_question(connection, question.id)
-        assert current.reference_answer == question.reference_answer
-        assert current.version == question.version
+        current = learning.get_point(connection, point.id)
+        assert current.claim == before_claim and current.detail == before_detail
         assert learning.get_point(connection, point.id).held
         assert learning.eligible_question_ids(connection) == []
         assert [tuple(row) for row in links(connection, point.id)] == before_links
         assert source_store.pile_coverage(connection, pile_id).chars_covered == 0
 
     @pytest.mark.parametrize("flag", ["corrected", "retracted", "is_notice"])
-    def test_disqualification_arriving_during_assessment_is_not_cleared_by_upsert(
+    def test_disqualification_arriving_during_evidence_is_not_cleared_by_upsert(
         self, prepared, flag
     ) -> None:
         from vademecum.model import schemas
@@ -238,10 +239,10 @@ class TestRecoveryFromACorrection:
         source_store.reopen_coverage(connection, pile_id=pile_id)
         before = [tuple(row) for row in links(connection, point.id)]
 
-        class CorrectDuringAssessment(ScriptedTurns):
+        class CorrectDuringEvidence(ScriptedTurns):
             async def run(self, **kwargs):
                 reply = await super().run(**kwargs)
-                if kwargs["output_schema"] is schemas.ASSESSMENT_SCHEMA:
+                if kwargs["output_schema"] is schemas.EVIDENCE_SCHEMA:
                     connection.execute(
                         f"UPDATE literature_records SET {flag} = 1 WHERE id = ?", (record_id,)
                     )
@@ -249,7 +250,7 @@ class TestRecoveryFromACorrection:
 
         outcome, _, _ = run_build(
             connection, pile_id, database_path,
-            CorrectDuringAssessment(
+            CorrectDuringEvidence(
                 synthesis=[synthesis_reply()], evidence=[EVIDENCE_SUPPORTS],
                 assessment=[ASSESSMENT_SOUND],
             ),
@@ -287,14 +288,14 @@ class TestRecoveryFromACorrection:
                 FakeArticle(pmid="222", title="Clean", abstract=_abstract("Clean")),
             ]),
         )
-        assert outcome.status == "succeeded" and outcome.eligible == 1
+        assert outcome.status == "succeeded" and outcome.eligible == 0
         assert [e.pmid for e in learning.get_point(connection, point.id).evidence] == ["222"]
         assert len(turns.prompts("evidence")) == 1
         assert len(links(connection, point.id)) == 2
         assert next(row for row in links(connection, point.id)
                     if row["record_id"] == old_record)["superseded_at"] is not None
 
-    def test_a_rerun_against_a_clean_paper_makes_the_claim_askable_again(
+    def test_a_rerun_against_a_clean_paper_restores_the_claims_support(
         self, prepared
     ) -> None:
         """The exact reproduction, end to end, in the direction that must work."""
@@ -325,7 +326,7 @@ class TestRecoveryFromACorrection:
         assert recovered.support == learning.EVIDENCE_SUPPORTED
         assert recovered.held is False
         assert recovered.review_state == "machine_reviewed"
-        assert len(learning.eligible_question_ids(connection)) == 1
+        assert learning.get_point(connection, point.id).support == learning.EVIDENCE_SUPPORTED
 
         # The current basis is the new paper; the corrected one survives as audit.
         assert [reference.pmid for reference in recovered.evidence] == ["222"]
@@ -353,7 +354,7 @@ class TestRecoveryFromACorrection:
             database_path,
             FakeArticle(pmid="333", title="Lactate again", abstract=_abstract("Third")),
         )
-        assert len(learning.eligible_question_ids(connection)) == 1
+        assert learning.get_point(connection, point.id).support == learning.EVIDENCE_SUPPORTED
 
     def test_the_new_basis_is_numbered_and_the_old_one_is_kept(
         self, prepared
@@ -397,7 +398,7 @@ class TestRecoveryFromACorrection:
             database_path,
             FakeArticle(pmid="222", title="Lactate revisited", abstract=_abstract("Newer")),
         )
-        assert len(learning.eligible_question_ids(connection)) == 1
+        assert learning.get_point(connection, point.id).support == learning.EVIDENCE_SUPPORTED
 
         current = learning.get_point(connection, point.id)
         connection.execute(
@@ -442,7 +443,7 @@ class TestFailurePreservesThePriorBasis:
             ).fetchone()["evidence_basis"]
             == basis_before
         )
-        assert len(learning.eligible_question_ids(connection)) == 1
+        assert learning.get_point(connection, point.id).support == learning.EVIDENCE_SUPPORTED
 
     def test_a_rerun_that_finds_nothing_does_not_discard_the_basis(
         self, prepared
@@ -460,7 +461,7 @@ class TestFailurePreservesThePriorBasis:
 
         assert outcome.status == "succeeded"
         assert [tuple(row) for row in links(connection, point.id)] == before
-        assert len(learning.eligible_question_ids(connection)) == 1
+        assert learning.get_point(connection, point.id).support == learning.EVIDENCE_SUPPORTED
 
     def test_history_survives_across_several_bases(self, prepared) -> None:
         connection, pile_id, database_path = prepared
@@ -477,7 +478,7 @@ class TestFailurePreservesThePriorBasis:
         assert len(history) == 4, "every basis is retained"
         live = [row for row in history if row["superseded_at"] is None]
         assert len(live) == 1
-        assert len(learning.eligible_question_ids(connection)) == 1
+        assert learning.get_point(connection, point.id).support == learning.EVIDENCE_SUPPORTED
 
 
 class TestAuditTrailIsReadable:
@@ -521,7 +522,7 @@ class TestAuditTrailIsReadable:
             database_path,
             FakeArticle(pmid="222", title="Lactate revisited", abstract=_abstract("Newer")),
         )
-        assert len(learning.eligible_question_ids(connection)) == 1
+        assert learning.get_point(connection, point.id).support == learning.EVIDENCE_SUPPORTED
 
         # The OLD paper is retracted long after it stopped being the basis.
         connection.execute(
@@ -531,4 +532,4 @@ class TestAuditTrailIsReadable:
             connection, old_record, reason="Retracted."
         )
         assert flagged == [], "a superseded paper flags nothing"
-        assert len(learning.eligible_question_ids(connection)) == 1
+        assert learning.get_point(connection, point.id).support == learning.EVIDENCE_SUPPORTED

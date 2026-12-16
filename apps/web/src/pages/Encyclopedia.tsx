@@ -39,9 +39,7 @@ export function CompileCard({ state, onChanged }: { state: EncyclopediaList; onC
       <p className="muted small">
         {state.counts.entries} page{state.counts.entries === 1 ? '' : 's'}
         {state.counts.stale > 0 ? ` · ${state.counts.stale} topic${state.counts.stale === 1 ? '' : 's'} waiting to be compiled or recompiled` : ' · every topic is current'}
-        {' · '}
-        {state.counts.questions_eligible} board question{state.counts.questions_eligible === 1 ? '' : 's'} ready
-        {state.counts.questions_held > 0 ? `, ${state.counts.questions_held} held` : ''}.
+
       </p>
       {state.can_compile ? (
         <>
@@ -49,7 +47,7 @@ export function CompileCard({ state, onChanged }: { state: EncyclopediaList; onC
           <p className="muted small">
             Pages are compiled after each scheduled build run as well.{' '}
             {last
-              ? `Last compile ${momentLabel(last.at)}: ${last.pages.compiled} page${last.pages.compiled === 1 ? '' : 's'} written, ${last.questions.written} question${last.questions.written === 1 ? '' : 's'} added${last.questions.held ? `, ${last.questions.held} held` : ''}${last.pages.failed ? `, ${last.pages.failed} topic${last.pages.failed === 1 ? '' : 's'} failed` : ''}.`
+              ? `Last compile ${momentLabel(last.at)}: ${last.pages.compiled} page${last.pages.compiled === 1 ? '' : 's'} written${last.pages.failed ? `, ${last.pages.failed} topic${last.pages.failed === 1 ? '' : 's'} failed` : ''}.`
               : 'Not compiled yet.'}
           </p>
           <p className="muted small">{reviewLine(state.review)}</p>
@@ -88,7 +86,7 @@ export function reviewLine(review: EncyclopediaReview): string {
 const PHASE_LABEL: Record<string, string> = {
   starting: 'starting',
   building: 'building the next batch',
-  compiling: 'compiling pages, reviewing the literature, writing questions',
+  compiling: 'compiling pages and reviewing the literature',
   waiting: 'waiting for a build already running',
   backing_off: 'paused after a failure; it will try again',
   complete: 'complete: the pile is built and every page is current. Still watching for new files.',
@@ -141,8 +139,7 @@ export function DissectionCard({ onChanged }: { onChanged: () => void }) {
               </p>
               <p className="muted small">
                 {state.batches_done} batch{state.batches_done === 1 ? '' : 'es'} built · {state.points_built} points ·{' '}
-                {state.pages_compiled} page{state.pages_compiled === 1 ? '' : 's'} compiled · {state.questions_written} question
-                {state.questions_written === 1 ? '' : 's'} written
+                {state.pages_compiled} page{state.pages_compiled === 1 ? '' : 's'} compiled
                 {state.coverage ? ` · ${state.coverage.percent}% of the pile’s text processed` : null}
                 {state.consent_at ? ` · consent given ${momentLabel(state.consent_at)}` : null}
               </p>
@@ -230,11 +227,10 @@ export function EditablePage({
     }
   }
 
-  // Delete, for good (feedback of 6 October): its questions, cards and file go too, and the
-  // encyclopedia does not write it again; it can be brought back from Construction.
+  // Deleting a page also removes its file; it can be restored from Foundation.
   const remove = async () => {
     const sure = window.confirm(
-      `Delete “${page.title}”? Its board questions, flashcards and Markdown file go too, and it is not written again. Your learning points and sources stay, and you can bring it back from Foundation.`
+      `Delete “${page.title}”? Its Markdown file goes too, and it is not written again. Your learning points and sources stay, and you can bring it back from Foundation.`
     )
     if (!sure) return
     setBusy(true)

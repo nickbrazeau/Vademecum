@@ -94,40 +94,6 @@ def test_pages_mirror_to_markdown_and_a_file_edit_comes_back(connection, tmp_pat
     assert "my note" not in path.read_text(), "reverting the edit puts the compiled page back in the file"
 
 
-def test_the_api_edits_a_page_marks_reviews_lists_new_cases_and_says_where_flags_are_filed(tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False, model_provider="host")
-    app = create_app(settings, transport_factory=refusing_factory())
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        from vademecum.db import connect
-        from vademecum.storage import cases
-
-        connection = connect(app.state.database_path)
-        try:
-            entry = pages.upsert_entry(connection, topic="t", title="T", specialty_id=None, summary="", sections=[], point_ids=[], points_hash_value="h")
-            cases.record_items(connection, [{"series": "cps", "external_id": "1", "title": "Episode 1", "url": "https://clinicalproblemsolving.com/1/", "published_on": date.today().isoformat(), "text": "notes"}])
-            case_id = connection.execute("SELECT id FROM case_entries").fetchone()["id"]
-            cases.set_synthesised(connection, case_id, one_liner="A case.", points=[], think_first=["Why?"], specialty_id=None)
-        finally:
-            connection.close()
-
-        edited = c.put(f"/api/encyclopedia/{entry.id}", json={"body_md": "# T\n\nMy own words."}).json()
-        assert edited["edited"] is True and edited["markdown"].startswith("# T") and "My own words." in edited["body_md"]
-        reverted = c.delete(f"/api/encyclopedia/{entry.id}/edit").json()
-        assert reverted["edited"] is False
-
-        board = c.post("/api/activity/page", json={"entry_id": entry.id}).json()
-        assert board["today"]["page"] == 1 and board["days_in_a_row"] == 1
-        assert c.get("/api/today").json()["dashboard"]["today_total"] == 1
-        assert c.get("/api/tutor/scorecard").json()["dashboard"]["today_total"] == 1
-
-        today = c.get("/api/today").json()
-        assert [case["title"] for case in today["new_cases"]] == ["Episode 1"]
-        assert c.post(f"/api/cases/{case_id}/acknowledge").json()["acknowledged"] is True
-        assert c.get("/api/today").json()["new_cases"] == []
-
-        mapped = c.get("/api/improvement-map").json()
-        assert mapped["can_file_flags"] is False and "filed under topics by Source" in mapped["filing_note"]
-        assert c.get("/api/improvement-map/strengths").json() == {"specialties": [], "topic_count": 0}
 
 
 def test_figures_from_the_owners_sources_are_placed_by_page_and_never_drawn(connection, tmp_path: Path) -> None:
@@ -195,4 +161,4 @@ def test_the_owners_daily_goal_says_when_today_is_enough(connection) -> None:
     preferences.set_daily_goal(connection, 3)
     board = activity.dashboard(connection, today=today)
     assert board["goal_met"] is True and board["remaining_today"] == 0
-    assert preferences.set_daily_goal(connection, 0)["daily_goal"] == 1, "bounded"
+    assert (preferences.set_daily_goal(connection, 0), preferences.daily_goal(connection))[1] == 1, "bounded"

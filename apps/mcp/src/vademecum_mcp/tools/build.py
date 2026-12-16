@@ -42,8 +42,8 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
             str, Field(min_length=64, max_length=64, description="From the same build_preview.")
         ],
     ) -> dict[str, Any]:
-        """Start a build of the previewed excerpts into learning points and
-        questions. Only call this after the owner has read the preview and said
+        """Start a build of the previewed excerpts into source-backed learning points for
+        encyclopedia pages. Only call this after the owner has read the preview and said
         yes. Short public topic words go from Vademecum to PubMed to look for
         evidence. If the reply's `pending` list is non-empty, this workspace
         runs in host mode and YOU are the model: do the first pending turn as
@@ -96,9 +96,9 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
 
     @mcp.tool(annotations=READ)
     async def build_status(pile_id: PileId) -> dict[str, Any]:
-        """The latest build run for a pile (stage, outcome, counts of points and
-        questions produced or held), whether one is running now, the pile's
-        coverage, and a summary of the whole learning bank."""
+        """The latest build run for a pile (stage, outcome, counts of points
+        produced or held), whether one is running now, the pile's
+        coverage, and a summary of the source-backed learning points."""
         return await call(api.get(f"/api/piles/{pile_id}/build/status"))
 
     @mcp.tool(annotations=WRITE)

@@ -1,5 +1,5 @@
 /**
- * The shell: a header, five sections, and flag capture that is always one
+ * The shell: a header, six sections, and flag capture that is always one
  * action away.
  */
 
@@ -15,25 +15,9 @@ import { FIXED_ROUTES, ROUTES, isRouteName, useRoute } from './lib/router'
 import { Foundation } from './pages/Foundation'
 import { Notes } from './pages/Notes'
 import { Encyclopedia } from './pages/Encyclopedia'
-import { Experimental } from './pages/Experimental'
-import { openFlashcardsLater } from './lib/pageLink'
-import { ImprovementMap } from './pages/ImprovementMap'
 import { Podcasts } from './pages/Podcasts'
 import { Settings } from './pages/Settings'
 import { Today } from './pages/Today'
-import { Tutor } from './pages/Tutor'
-
-const TITLES = {
-  today: 'Today',
-  tutor: 'Tutor',
-  encyclopedia: 'Encyclopedia',
-  foundation: 'Foundation',
-  map: 'Improvement Map',
-  podcasts: 'Podcast',
-  notes: 'Notes',
-  experimental: 'Experimental',
-  settings: 'Settings'
-} as const
 
 /** The tabs in the owner's order; a tab the order does not name keeps its catalogue place. */
 export function inOrder<T extends { name: string }>(routes: T[], order: string[]): T[] {
@@ -153,16 +137,12 @@ export function App() {
   }, [])
 
   // Inside a conversation, the tool that opened the dashboard may say which
-  // page: open_vademecum(view="tutor") lands on the Tutor.
+  // page: open_vademecum(view="encyclopedia") opens the Encyclopedia.
   useEffect(() => {
     if (!compact) return undefined
     return onToolResult((result) => {
       const view = (result as { view?: unknown } | null)?.view
-      if (view === 'flashcards') {
-        // Flashcards live inside the Tutor now (feedback of 16 October).
-        openFlashcardsLater()
-        navigate('tutor')
-      } else if (isRouteName(view)) navigate(view)
+      if (isRouteName(view)) navigate(view)
     })
   }, [compact, navigate])
 
@@ -204,7 +184,7 @@ export function App() {
         <div className="header-row">
           <h1 className="brand">
             <Mark />
-            <span>Vademecum</span>
+            <span>Vademecum lite</span>
           </h1>
           {/* Beside Flag a gap, on Source only: sources are added where the source folder is
               (feedback of 12 October). Not shown until the shell knows which copy this is. */}
@@ -249,13 +229,10 @@ export function App() {
       </header>
 
       <main id="main">
-        <h2 className="visually-hidden">{TITLES[route]}</h2>
+        <h2 className="visually-hidden">{ROUTES.find((entry) => entry.name === route)?.label ?? 'Today'}</h2>
         {route === 'today' ? <Today reloadToken={reloadToken} onNavigate={navigate} /> : null}
-        {route === 'tutor' ? <Tutor onNavigate={navigate} /> : null}
         {route === 'foundation' ? <Foundation /> : null}
-        {route === 'map' ? <ImprovementMap reloadToken={reloadToken} onNavigate={navigate} /> : null}
         {route === 'encyclopedia' ? <Encyclopedia /> : null}
-        {route === 'experimental' ? <Experimental /> : null}
         {route === 'podcasts' ? <Podcasts onNavigate={navigate} /> : null}
         {route === 'notes' ? <Notes /> : null}
         {route === 'settings' ? <Settings onSaved={applyPreferences} showModel={!behindGateway && !compact && !hostMode} /> : null}
@@ -263,7 +240,7 @@ export function App() {
 
       <footer className="footer">
         <p className="muted small">
-          A personal tutor and learning workspace, augmented by AI. Educational only — not a substitute
+          A personal encyclopedia and podcast workspace. Educational only — not a substitute
           for clinical judgment.
         </p>
       </footer>

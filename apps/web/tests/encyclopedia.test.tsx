@@ -91,7 +91,7 @@ describe('the dissection agent card', () => {
     await waitFor(() => expect(start).toBeEnabled())
     await userEvent.click(start)
     expect(await screen.findByText(/Working through/)).toBeInTheDocument()
-    expect(screen.getByText(/3 batches built · 31 points · 4 pages compiled · 9 questions written/)).toBeInTheDocument()
+    expect(screen.getByText(/3 batches built · 31 points · 4 pages compiled/)).toBeInTheDocument()
     expect(calls.find((call) => call.method === 'POST' && call.url === '/api/encyclopedia/dissection')?.body).toEqual({ pile_id: 'all' })
     expect(screen.getByRole('button', { name: 'Stop the agent' })).toBeInTheDocument()
   })
@@ -107,9 +107,10 @@ describe('Today', () => {
     render(<Today reloadToken={0} />)
     expect(await screen.findByRole('heading', { name: /a page to review/i })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Lactate in sepsis' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Another page' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
     expect(await screen.findByRole('heading', { name: 'Noradrenaline in shock' })).toBeInTheDocument()
     expect(calls.some((call) => call.url.includes('/api/encyclopedia/page?random=true'))).toBe(true)
+    expect(calls.some((call) => call.url.startsWith('/api/activity'))).toBe(false)
   })
 
   it('says where pages come from when there are none', async () => {

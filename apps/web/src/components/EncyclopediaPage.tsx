@@ -57,7 +57,6 @@ export function EncyclopediaPage({ page, compact = false }: { page: Encyclopedia
       <p className="muted small">
         Compiled from {page.point_count} learning point{page.point_count === 1 ? '' : 's'} in your sources
         {page.version > 1 ? ` · rewritten ${page.version - 1} time${page.version === 2 ? '' : 's'}` : null}
-        {page.question_count > 0 ? ` · ${page.question_count} board question${page.question_count === 1 ? '' : 's'}` : null}
       </p>
       {page.edited ? (
         <>

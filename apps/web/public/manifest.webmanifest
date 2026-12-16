@@ -1,6 +1,6 @@
 {
-  "name": "Vademecum",
-  "short_name": "Vademecum",
+  "name": "Vademecum lite",
+  "short_name": "Vademecum lite",
   "description": "A private clinical-learning workspace that runs on your own Mac.",
   "start_url": "/",
   "scope": "/",

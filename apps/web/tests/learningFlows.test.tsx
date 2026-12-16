@@ -115,7 +115,7 @@ describe('deliberate source intake and Build consent', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /Study methods/ })).toHaveTextContent('1 files · 1 notes'))
     await user.click(await screen.findByRole('button', { name: 'Build learning material' }))
     await user.click(await screen.findByRole('button', { name: 'Send this batch to the model' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: /Study methods/ })).toHaveTextContent('1 files · 1 notes · 1 points · 2 questions · fully processed'))
+    await waitFor(() => expect(screen.getByRole('button', { name: /Study methods/ })).toHaveTextContent('1 files · 1 notes · 1 points · fully processed'))
     expect(calls.filter((call) => call.path === '/api/piles' && call.method === 'GET').length).toBeGreaterThanOrEqual(4)
   })
   it('shows exact ranges and follow-up transmissions before sending the acknowledged selection', async () => {
@@ -129,10 +129,10 @@ describe('deliberate source intake and Build consent', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Build learning material' }))
     expect(await screen.findByText(/Paragraph 1, characters 11–20/)).toBeVisible()
-    expect(screen.getByText(/follow-up evidence and question checks also send/i)).toBeVisible()
+    expect(screen.getByText(/follow-up evidence checks also send/i)).toBeVisible()
     expect(calls.every((call) => call.method === 'GET')).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Send this batch to the model' }))
-    await screen.findByText(/not eligible for Tutor/)
+    await screen.findByText(/held back for review/)
     expect(calls.filter((call) => call.method === 'POST')).toEqual([
       { path: '/api/piles/p1/build', method: 'POST', body: JSON.stringify({ batch_id: 'b1', selection_hash: 'abc' }) }
     ])

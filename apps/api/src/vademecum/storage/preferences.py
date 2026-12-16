@@ -18,14 +18,10 @@ KEY = "preferences"
 
 TABS: tuple[dict[str, Any], ...] = (
     {"name": "today", "label": "Today", "fixed": True},
-    {"name": "tutor", "label": "Tutor", "fixed": False},
     {"name": "encyclopedia", "label": "Encyclopedia", "fixed": False},
-    {"name": "map", "label": "Improvement Map", "fixed": False},
     {"name": "podcasts", "label": "Podcast", "fixed": False},
     # The owner's own notebooks (ADR 0032, feedback of 10 October).
     {"name": "notes", "label": "Notes", "fixed": False},
-    # The Socratic tutor, on a tab of its own; flashcards moved inside the Tutor (feedback of 16 October).
-    {"name": "experimental", "label": "Experimental", "fixed": False},
     # Sources and Construction became one page, Foundation (feedback of 10 October).
     {"name": "foundation", "label": "Foundation", "fixed": False},
     {"name": "settings", "label": "Settings", "fixed": True},
@@ -33,7 +29,7 @@ TABS: tuple[dict[str, Any], ...] = (
 TAB_NAMES = tuple(tab["name"] for tab in TABS)
 FIXED = tuple(tab["name"] for tab in TABS if tab["fixed"])
 # Tabs that were merged or renamed: a saved choice naming the old one means the new.
-RENAMED = {"sources": "foundation", "construction": "foundation", "flashcards": "tutor"}
+RENAMED = {"sources": "foundation", "construction": "foundation"}
 
 
 def _renamed(names: Any) -> list[str] | None:
@@ -149,7 +145,6 @@ def get_preferences(connection: sqlite3.Connection) -> dict[str, Any]:
         "visible_tabs": visible,
         "order": order,
         "tabs": [dict(by_name[name]) for name in order],
-        "daily_goal": daily_goal(connection),
         "podcast_speed": podcast_speed(connection),
     }
 

@@ -66,75 +66,8 @@ def _page(connection, topic="sepsis lactate"):
     return pages.upsert_entry(connection, topic=topic, title="Lactate in sepsis", specialty_id=None, summary="Lactate above 2 mmol/L marks hypoperfusion.", sections=[], point_ids=[], points_hash_value="h")
 
 
-def test_a_session_on_the_mac_asks_answers_assesses_and_files_the_gaps(tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False)
-    app = create_app(settings, transport_factory=refusing_factory())
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        from vademecum.db import connect
-
-        turns = DialogueTurns()
-        for workspace in app.state.workspaces._open.values():  # noqa: SLF001
-            workspace.turn_factory = turns
-        assert c.post("/api/socratic", json={}).status_code == 409, "no page yet"
-        connection = connect(app.state.database_path)
-        try:
-            _page(connection)
-        finally:
-            connection.close()
-        overview = c.get("/api/socratic").json()
-        assert overview["can_answer_here"] is True and "once per exchange" in overview["disclosure"]
-
-        started = c.post("/api/socratic", json={}).json()
-        session = started["session"]
-        assert session["status"] == "open" and session["title"] == "Lactate in sepsis" and session["mode"] == "codex"
-
-        opened = c.post(f"/api/socratic/{session['id']}/answer", json={"answer": ""}).json()["session"]
-        assert opened["transcript"][-1]["role"] == "tutor" and "differential" in opened["transcript"][-1]["text"].lower()
-        assert "THE DIALOGUE SO FAR" in turns.prompts[0] and "just beginning" in turns.prompts[0]
-        assert "FURTHER CONTEXT:" in turns.prompts[0], "grounding beyond the page rides with every turn"
-
-        second = c.post(f"/api/socratic/{session['id']}/answer", json={"answer": "Sepsis, then cardiogenic and haemorrhagic shock."}).json()["session"]
-        assert [t["role"] for t in second["transcript"]] == ["tutor", "learner", "tutor"] and second["exchanges"] == 1
-        assert "LEARNER: Sepsis" in turns.prompts[1]
-
-        done = c.post(f"/api/socratic/{session['id']}/answer", json={"answer": "Thirty mL per kg of crystalloid, then noradrenaline."}).json()
-        assert done["session"]["status"] == "done" and done["gaps_filed"] == 2
-        assert done["session"]["assessment"]["knowledge_gaps"] == ["Vasopressor thresholds", "Lactate clearance targets"]
-        flags = c.get("/api/flags", params={"status": "open"}).json()
-        texts = {flag["text"]: flag["topic"] for flag in flags}
-        assert texts["From a Socratic session: Vasopressor thresholds"] == "sepsis lactate"
-        assert c.post(f"/api/socratic/{session['id']}/answer", json={"answer": "more"}).json()["note"] == "This session has ended."
-        assert c.get("/api/socratic").json()["open"] is None and len(c.get("/api/socratic").json()["recent"]) == 1
 
 
-def test_a_chat_host_records_the_dialogue_and_the_assessment(tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False, model_provider="host")
-    app = create_app(settings, transport_factory=refusing_factory())
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        from vademecum.db import connect
-
-        connection = connect(app.state.database_path)
-        try:
-            _page(connection)
-        finally:
-            connection.close()
-        overview = c.get("/api/socratic").json()
-        assert overview["can_answer_here"] is False and "ChatGPT or Claude" in overview["note"]
-        session = c.post("/api/socratic", json={}).json()["session"]
-        assert session["mode"] == "host"
-        material = c.get(f"/api/socratic/{session['id']}/material").json()
-        assert "Socratic tutor" in material["rules"] and "TITLE: Lactate in sepsis" in material["page"] and material["max_exchanges"] == 12
-        assert "web search" in material["how"] and "context" in material
-        assert c.post(f"/api/socratic/{session['id']}/answer", json={"answer": "x"}).status_code == 409
-        turned = c.post(f"/api/socratic/{session['id']}/turn", json={"question": "What is on your differential?", "answer": "Sepsis.", "probe": "differential"}).json()
-        assert turned["session"]["exchanges"] == 1 and turned["remaining"] == 11
-        finished = c.post(
-            f"/api/socratic/{session['id']}/finish",
-            json={"assessment": {"differential": "Narrow.", "treatment": "", "knowledge_strengths": "", "knowledge_gaps": ["Shock physiology"], "summary": "Short session.", "score": 99}},
-        ).json()
-        assert finished["session"]["status"] == "done" and finished["gaps_filed"] == 1
-        assert "score" not in finished["session"]["assessment"], "no field for a verdict beyond words"
-        assert c.post(f"/api/socratic/{session['id']}/turn", json={"question": "q", "answer": "a"}).status_code == 409
 
 
 def test_a_script_is_checked_and_rendered_line_by_line() -> None:
@@ -256,39 +189,6 @@ def test_the_new_tables_sync_and_export() -> None:
 
 
 
-def test_a_session_held_elsewhere_is_brought_in(tmp_path) -> None:
-    """ADR 0026: ChatGPT's voice mode keeps its conversation to itself. The assistant
-    saves it afterwards with its assessment, or the owner pastes the transcript and
-    the Mac's own connection names and assesses it."""
-    from fastapi.testclient import TestClient
-
-    from conftest import LOCAL_ORIGIN, refusing_factory
-    from vademecum.app import create_app
-    from vademecum.config import Settings
-    from vademecum.model.socratic import parse_transcript
-
-    pasted = "ChatGPT said: A 60-year-old has a swollen calf. What is on your differential?\nYou said: DVT, cellulitis,\na ruptured Baker cyst.\nChatGPT: Good. How would you test?\nYou: Wells score, then a D-dimer or ultrasound."
-    turns = parse_transcript(pasted)
-    assert [t["role"] for t in turns] == ["tutor", "learner", "tutor", "learner"]
-    assert turns[1]["text"] == "DVT, cellulitis, a ruptured Baker cyst."
-    assert [t["role"] for t in parse_transcript("Question one?\n\nMy answer.\n\nNext?")] == ["tutor", "learner", "tutor"]
-
-    settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False)
-    app = create_app(settings, transport_factory=refusing_factory())
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        saved = c.post("/api/socratic/import", json={
-            "origin": "chatgpt", "title": "Swollen calf", "topic": "Deep venous thrombosis",
-            "transcript": [{"role": "tutor", "text": "Differential?"}, {"role": "learner", "text": "DVT first."}],
-            "assessment": {"differential": "Sound.", "treatment": "Not discussed.", "knowledge_strengths": "", "knowledge_gaps": ["Wells score thresholds"], "summary": "Good start."},
-        })
-        assert saved.status_code == 201, saved.text
-        body = saved.json()
-        assert body["session"]["assessed"] and body["session"]["origin"] == "chatgpt" and body["gaps_filed"] == 1
-        overview = c.get("/api/socratic").json()
-        assert overview["recent"][0]["transcript"][1]["text"] == "DVT first."
-        assert any(f["text"].endswith("Wells score thresholds") for f in c.get("/api/flags").json())
-        # A paste where no model can assess it here: kept, and marked for the Mac.
-        assert c.post("/api/socratic/import", json={"text": "ChatGPT: Hi?"}).status_code == 409
 
 
 def test_a_copy_without_the_audio_file_offers_no_player(tmp_path) -> None:

@@ -42,7 +42,7 @@ UNREACHABLE = (
     "Start it there with ./scripts/dev.sh and try again."
 )
 TIMED_OUT = (
-    "Vademecum on Source did not answer in time. If a build or a grading turn "
+    "Vademecum on Source did not answer in time. If a generation turn "
     "was in progress it may still complete; check its status before retrying."
 )
 UNEXPECTED = "Vademecum on Source answered in a way this tool could not use."

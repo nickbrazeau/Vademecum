@@ -123,7 +123,7 @@ def build(client: TestClient, pile_id: str) -> dict:
 
 
 class TestTheWholeFlow:
-    def test_upload_preview_build_tutor_grade(
+    def test_upload_preview_build_points(
         self, client: TestClient, turns: ScriptedTurns, provider: FakeProvider
     ) -> None:
         pile = client.post(
@@ -177,67 +177,13 @@ class TestTheWholeFlow:
         assert point["evidence"][0]["pmid"] == "30012345"
         assert point["evidence_grade"] == "abstract_only"
 
-        # --- Tutor ----------------------------------------------------------
-        overview = client.get("/api/tutor").json()
-        assert overview["eligible"] == 1
-        assert "Grade" in overview["disclosure"]["headline"] or overview["disclosure"][
-            "bullets"
-        ]
-
-        first = client.get("/api/tutor/next").json()
-        question = first["question"]
-        assert question is not None
-        assert "reference_answer" not in question, "the answer is not shown up front"
-        assert first["cycle"]["remaining"] == 1
-
-        # Refreshing keeps the same question rather than burning one.
-        again = client.get("/api/tutor/next").json()
-        assert again["question"]["id"] == question["id"]
-
-        # --- grade ----------------------------------------------------------
-        graded = client.post(
-            "/api/tutor/grade",
-            json={"question_id": question["id"], "answer": "Serial lactate."},
-        )
-        assert graded.status_code == 200, graded.text
-        result = graded.json()
-        assert result["attempt"]["outcome"] == "partially_correct"
-        assert result["attempt"]["graded_by"] == "model"
-        assert result["question"]["reference_answer"]
-        # The learner's own answer is not echoed back in the attempt.
-        assert "answer" not in result["attempt"]
-
-        # Exactly what was transmitted, and nothing else.
-        grading_prompt = turns.prompts("grading")[0]
-        assert "Serial lactate." in grading_prompt
-        assert question["prompt"] in grading_prompt
-        assert "lecture.txt" not in grading_prompt
-
-        # --- history and Today ---------------------------------------------
-        history = client.get("/api/tutor/history").json()
-        assert len(history) == 1
-        assert history[0]["asked_prompt"] == question["prompt"]
-
+        # Lite keeps source-backed points for pages without building a question bank.
+        assert status["run"]["question_count"] == 0
+        assert turns.prompts("assessment") == []
         today = client.get("/api/today").json()
-        assert "recall" in today
-        assert today["tutor"]["eligible"] == 1
+        assert "tutor" not in today and "recall" not in today
         assert today["sources"]["usable"] == 1
 
-    def test_advance_does_not_repeat_until_the_cycle_is_exhausted(
-        self, client: TestClient, turns: ScriptedTurns
-    ) -> None:
-        pile = client.post("/api/piles", json={"title": "Sepsis", "tier": "mid"}).json()
-        upload(client, pile["id"], "lecture.txt", LECTURE.encode())
-        build(client, pile["id"])
-
-        first = client.get("/api/tutor/next").json()["question"]
-        advanced = client.post(
-            "/api/tutor/advance", json={"question_id": first["id"]}
-        ).json()
-        # Only one eligible question exists, so the cycle redraws rather than
-        # claiming there is nothing to ask.
-        assert advanced["question"] is not None
-        assert advanced["cycle"]["cycle_number"] >= 1
 
     def test_a_stale_preview_is_refused_with_a_reason(self, client: TestClient) -> None:
         pile = client.post("/api/piles", json={"title": "Sepsis", "tier": "mid"}).json()
@@ -256,88 +202,9 @@ class TestTheWholeFlow:
         assert refused.status_code == 409
         assert refused.json()["error"]["code"] == "selection_changed"
 
-    def test_excluding_a_source_removes_its_questions_from_tutor(
-        self, client: TestClient
-    ) -> None:
-        pile = client.post("/api/piles", json={"title": "Sepsis", "tier": "mid"}).json()
-        uploaded = upload(client, pile["id"], "lecture.txt", LECTURE.encode())
-        source_id = uploaded.json()["results"][0]["source"]["id"]
-        build(client, pile["id"])
-        question = client.get("/api/tutor/next").json()["question"]
-        assert question is not None
 
-        client.patch(f"/api/sources/{source_id}", json={"excluded": True})
 
-        empty = client.get("/api/tutor/next").json()
-        assert empty["question"] is None
-        assert empty["empty_reason"]
-        # And grading it now is refused rather than recorded.
-        graded = client.post(
-            "/api/tutor/grade",
-            json={"question_id": question["id"], "answer": "Serial lactate."},
-        )
-        assert graded.status_code == 200
-        assert graded.json()["refused"] == "not_eligible"
-        assert graded.json()["attempt"] is None
-        assert client.get("/api/tutor/history").json() == []
 
-    def test_a_patient_specific_answer_gets_the_educational_boundary(
-        self, client: TestClient, turns: ScriptedTurns
-    ) -> None:
-        pile = client.post("/api/piles", json={"title": "Sepsis", "tier": "mid"}).json()
-        upload(client, pile["id"], "lecture.txt", LECTURE.encode())
-        build(client, pile["id"])
-        question = client.get("/api/tutor/next").json()["question"]
-
-        graded = client.post(
-            "/api/tutor/grade",
-            json={
-                "question_id": question["id"],
-                "answer": "My patient is in shock now, should I give noradrenaline?",
-            },
-        )
-        assert graded.status_code == 200
-        body = graded.json()
-        assert body["refused"] == "patient_specific"
-        assert "educational" in body["message"].lower()
-        assert body["attempt"] is None
-        # Nothing was sent for it.
-        assert turns.prompts("grading") == []
-
-    def test_self_assessment_is_recorded_as_self_assessed(
-        self, client: TestClient
-    ) -> None:
-        pile = client.post("/api/piles", json={"title": "Sepsis", "tier": "mid"}).json()
-        upload(client, pile["id"], "lecture.txt", LECTURE.encode())
-        build(client, pile["id"])
-        question = client.get("/api/tutor/next").json()["question"]
-
-        recorded = client.post(
-            "/api/tutor/self-assess",
-            json={
-                "question_id": question["id"],
-                "answer": "Serial lactate.",
-                "outcome": "correct",
-            },
-        ).json()
-        assert recorded["attempt"]["outcome"] == "self_assessed"
-        assert recorded["attempt"]["graded_by"] == "self"
-        assert "did not grade" in recorded["attempt"]["uncertainty"].lower()
-
-    def test_reveal_shows_the_reference_without_transmitting(
-        self, client: TestClient, turns: ScriptedTurns
-    ) -> None:
-        pile = client.post("/api/piles", json={"title": "Sepsis", "tier": "mid"}).json()
-        upload(client, pile["id"], "lecture.txt", LECTURE.encode())
-        build(client, pile["id"])
-        question = client.get("/api/tutor/next").json()["question"]
-
-        revealed = client.post(
-            "/api/tutor/reveal", json={"question_id": question["id"]}
-        ).json()
-        assert revealed["question"]["reference_answer"]
-        assert revealed["question"]["anchors"][0]["display_name"] == "lecture.txt"
-        assert turns.prompts("grading") == []
 
 
 class TestUploadHandling:

@@ -415,10 +415,8 @@ def _disclosure(batch: store.Batch, mode: str = "codex") -> dict:
             "label and page, slide or section location shown in the preview.",
             "Nothing else from these files, and nothing from any other pile.",
             "Follow-up model checks within this build send each generated claim "
-            "and its context alongside a retrieved abstract; question checks send "
-            "the generated question, reference answer and rubric alongside the "
-            "selected source passages and retrieved abstracts. No learner answers "
-            "or unrelated notes are included.",
+            "and its context alongside a retrieved abstract. "
+            "No unrelated notes are included.",
             "Short public topic words derived during this build may be sent to "
             "PubMed to look for supporting literature; public PubMed record "
             "identifiers are sent to retrieve and refresh papers. Source excerpts, filenames "
@@ -498,7 +496,7 @@ def build_status(
         "run": None if run is None else run.as_dict(),
         "running": service.is_running(pile_id),
         "coverage": store.pile_coverage(connection, pile_id).as_dict(),
-        "bank": learning.bank_summary(connection),
+        "bank": {key: value for key, value in learning.bank_summary(connection).items() if not key.startswith("questions_")},
         "mode": mode,
         # True while the run is parked on work only the learner's ChatGPT can
         # do. The desk shows this rather than a spinner that never stops.

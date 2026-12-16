@@ -15,9 +15,7 @@ import pytest
 from mcp import Client
 from tests.mcp_support import (
     API_ORIGIN,
-    ASSESSMENT,
     EVIDENCE,
-    GRADE,
     LECTURE,
     SYNTHESIS,
     call,
@@ -33,7 +31,7 @@ from vademecum_mcp.server import create_server  # noqa: E402
 
 pytestmark = pytest.mark.anyio
 
-REPLIES = {"synthesis": SYNTHESIS, "evidence": EVIDENCE, "assessment": ASSESSMENT}
+REPLIES = {"synthesis": SYNTHESIS, "evidence": EVIDENCE}
 
 
 @pytest.fixture
@@ -96,22 +94,10 @@ async def test_the_assistant_does_the_model_work(host_client: Client, provider: 
     points = await call(host_client, "list_learning_points", {})
     assert points["items"][0]["support"] == "evidence_supported"
 
-    # Grading: the assistant grades, the server records.
-    question = (await call(host_client, "tutor_next_question", {}))["question"]
-    asked = await call(host_client, "tutor_grade", {"question_id": question["id"], "answer": "Serial lactate."})
-    assert asked["attempt"] is None
-    assert asked["pending"]["kind"] == "grading"
-    assert "Serial lactate." in asked["pending"]["material"]
-    recorded = await call(
-        host_client, "tutor_record_grade", {"turn_id": asked["pending"]["turn_id"], "result": GRADE}
-    )
-    assert recorded["attempt"]["outcome"] == "partially_correct"
-    assert recorded["attempt"]["graded_by"] == "model"
-    history = await call(host_client, "tutor_history", {})
-    assert history["count"] == 1
-
+    assert done["run"]["question_count"] == 0
+    assert "assessment" not in REPLIES
     status = await call(host_client, "get_model_status", {})
-    assert status["state"] == "signed_out", "the Codex bridge is not what grades here"
+    assert status["state"] == "signed_out"
 
 
 async def test_a_bad_submission_is_a_readable_refusal_and_the_turn_stays(host_client: Client) -> None:

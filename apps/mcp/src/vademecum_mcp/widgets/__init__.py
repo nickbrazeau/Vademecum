@@ -1,18 +1,7 @@
-"""What a host can draw inline: the dashboard, and the Tutor question card.
+"""The Vademecum lite dashboard as a self-contained MCP App.
 
-Each is one self-contained HTML document -- inline style, inline script, no
-external asset, no network of its own -- registered as an MCP resource with
-the MCP Apps mime type and linked from the tools whose results it draws. The
-host renders it in a sandboxed frame and hands it the tool's structured
-content. The Tutor card is a view of that content and nothing else; the
-dashboard (ADR 0014) is the web app itself, which loads what it shows through
-the app_request tool. The cover sheet (get_today) and open_vademecum are both
-drawn by the dashboard, so opening Vademecum means seeing it.
-
-What a card may do: show the result, ask for the reference answer, move to the
-next question. What it may not do: grade, build, or reach anything the tools
-do not already return. The learner's answer is typed in the conversation, as
-before, because grading is the assistant's act, not the card's.
+The app loads its encyclopedia, podcasts and source library only through the
+app_request allowlist; its sandbox makes no network requests of its own.
 """
 
 from __future__ import annotations
@@ -38,20 +27,14 @@ def _version(name: str) -> str:
     return hashlib.sha256(data).hexdigest()[:10]
 
 
-TUTOR_URI = f"ui://vademecum/tutor-{_version('tutor.html')}.html"
 # The whole web app, built into one document (ADR 0014; apps/web `build:app`).
 APP_URI = f"ui://vademecum/app-{_version('app.html')}.html"
 # Addresses a host may still hold from before: the fixed names, and any earlier build.
-LEGACY_TUTOR_URI = "ui://vademecum/tutor.html"
 LEGACY_APP_URI = "ui://vademecum/app.html"
 
-TUTOR_DESCRIPTION = (
-    "One Tutor question with where the cycle stands; after grading, the reference "
-    "answer and the feedback. The learner answers in the conversation."
-)
 APP_DESCRIPTION = (
-    "The Vademecum dashboard: Today, the source library, the Tutor and the Improvement "
-    "Map, as the web app shows them. Reads and writes through the app_request tool only."
+    "Vademecum lite: encyclopedia pages, podcast episodes, notes and sources. "
+    "Reads and writes through the app_request tool only."
 )
 
 
@@ -92,16 +75,6 @@ def tool_meta(uri: str, *, invoking: str, invoked: str, callable_from_card: bool
 
 def register(mcp: MCPServer, *, domain: str | None = None) -> None:
     @mcp.resource(
-        TUTOR_URI,
-        name="Tutor card",
-        description=TUTOR_DESCRIPTION,
-        mime_type=MIME_TYPE,
-        meta=_resource_meta(domain, TUTOR_DESCRIPTION),
-    )
-    def tutor_card() -> str:
-        return _read("tutor.html")
-
-    @mcp.resource(
         APP_URI,
         name="Vademecum dashboard",
         description=APP_DESCRIPTION,
@@ -122,13 +95,3 @@ def register(mcp: MCPServer, *, domain: str | None = None) -> None:
                   mime_type=MIME_TYPE, meta=_resource_meta(domain, APP_DESCRIPTION))
     def app_document_any(version: str) -> str:
         return _read("app.html")
-
-    @mcp.resource(LEGACY_TUTOR_URI, name="Tutor card (earlier address)", description=TUTOR_DESCRIPTION, mime_type=MIME_TYPE,
-                  meta=_resource_meta(domain, TUTOR_DESCRIPTION))
-    def tutor_card_legacy() -> str:
-        return _read("tutor.html")
-
-    @mcp.resource("ui://vademecum/tutor-{version}.html", name="Tutor card (any build)", description=TUTOR_DESCRIPTION,
-                  mime_type=MIME_TYPE, meta=_resource_meta(domain, TUTOR_DESCRIPTION))
-    def tutor_card_any(version: str) -> str:
-        return _read("tutor.html")

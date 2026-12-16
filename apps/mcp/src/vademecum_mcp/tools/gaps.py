@@ -31,7 +31,7 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
                 description=(
                     "A short topic to file it under: two to five words, a condition, a drug, a test or a "
                     "decision. Always give one -- infer it from what the owner said -- unless they said "
-                    "not to; an unfiled flag is a dot on the map with no name."
+                    "not to; a topic helps find matching pages and podcast material."
                 ),
             ),
         ] = None,

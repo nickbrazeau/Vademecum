@@ -83,18 +83,18 @@ describe.skipIf(!existsSync(DOCUMENT))('the in-chat document', () => {
     expect(document.body.textContent).toContain('Educational only')
     // No Model section inside a conversation, and nothing but app_request was called.
     const nav = [...document.querySelectorAll('nav a')].map((a) => a.textContent)
-    expect(nav).toEqual(['Today', 'Tutor', 'Encyclopedia', 'Improvement Map', 'Podcast', 'Notes', 'Experimental', 'Foundation', 'Settings'])
+    expect(nav).toEqual(['Today', 'Encyclopedia', 'Podcast', 'Notes', 'Foundation', 'Settings'])
     for (const call of requested) expect(call.path.startsWith('/api/')).toBe(true)
 
-    // The tool that opened it says which page: the Tutor, here.
+    // The tool that opened it says which page: the Encyclopedia, here.
     window.dispatchEvent(
       new MessageEvent('message', {
-        data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { app: 'vademecum', view: 'tutor' } } },
+        data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { app: 'vademecum', view: 'encyclopedia' } } },
         source: window.parent
       })
     )
     await vi.waitFor(() =>
-      expect(document.querySelector('nav a[aria-current="page"]')?.textContent).toBe('Tutor')
+      expect(document.querySelector('nav a[aria-current="page"]')?.textContent).toBe('Encyclopedia')
     )
     vi.unstubAllGlobals()
   })

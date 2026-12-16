@@ -55,52 +55,8 @@ def _app(tmp_path: Path):
     return create_app(settings, transport_factory=refusing_factory())
 
 
-def test_a_chat_host_finishes_with_a_rubric_that_is_checked_and_totalled(tmp_path: Path) -> None:
-    app = _app(tmp_path)
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        from vademecum.db import connect
-
-        connection = connect(app.state.database_path)
-        try:
-            _page(connection)
-        finally:
-            connection.close()
-        session = c.post("/api/socratic", json={}).json()["session"]
-        c.post(f"/api/socratic/{session['id']}/turn", json={"question": "Differential?", "answer": "Sepsis, then pancreatitis.", "probe": "differential"})
-        done = c.post(
-            f"/api/socratic/{session['id']}/finish",
-            json={
-                "assessment": {
-                    "differential": "Narrow.", "treatment": "", "knowledge_strengths": "", "knowledge_gaps": [], "summary": "Short.",
-                    "rubric": [{"domain": "differential", "score": 3, "evidence": "Sepsis, then pancreatitis", "full_credit": "Add adrenal crisis.", "reason": "Two of three."}],
-                    "overall": "10/10",
-                }
-            },
-        ).json()["session"]["assessment"]
-        assert done["points"] == 3 and done["out_of"] == 4 and "overall" not in done, "the model's own total is dropped"
-        assert done["rubric"][0]["evidence"] == "Sepsis, then pancreatitis"
 
 
-def test_a_session_can_be_about_a_gap_the_learner_flagged(tmp_path: Path) -> None:
-    app = _app(tmp_path)
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        from vademecum.db import connect
-
-        connection = connect(app.state.database_path)
-        try:
-            page = _page(connection, topic="Lactate in sepsis")
-        finally:
-            connection.close()
-        flag = c.post("/api/flags", json={"text": "Not sure when lactate clearance changes management", "topic": "Lactate in sepsis"}).json()
-        started = c.post("/api/socratic", json={"flag_id": flag["id"]}).json()["session"]
-        assert started["focus_flag_id"] == flag["id"] and started["focus"].startswith("Not sure when lactate")
-        assert started["title"].startswith("Gap: ") and started["entry_id"] == page.id, "grounded on the page on its topic"
-        material = c.get(f"/api/socratic/{started['id']}/material").json()
-        assert material["focus"] == flag["text"] and "flagged" in material["rules"]
-
-        loose = c.post("/api/flags", json={"text": "What does a positive Coombs mean in a newborn?"}).json()
-        unfiled = c.post("/api/socratic", json={"flag_id": loose["id"]}).json()["session"]
-        assert unfiled["entry_id"] is None and unfiled["focus"].startswith("What does a positive Coombs"), "a gap with no page still makes a session"
 
 
 def test_the_tutor_is_told_the_gap_in_the_learners_words() -> None:

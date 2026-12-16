@@ -179,29 +179,6 @@ def test_a_fading_page_brings_its_flashcards_forward(connection) -> None:
     assert steered > plain and any("Fading" in reason for reason in reasons)
 
 
-def test_the_route_and_the_board_focus(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(pages, "eligible_board_ids", lambda c: [r["id"] for r in c.execute("SELECT id FROM board_questions")])
-    settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False)
-    with TestClient(create_app(settings, transport_factory=refusing_factory()), base_url=LOCAL_ORIGIN) as client:
-        from vademecum.db import connect
-
-        connection = connect(settings.database_path)
-        try:
-            weak, _ = _page(connection, "blastomycosis", questions=2)
-            other, _ = _page(connection, "candidemia")
-            _flag(connection, "blastomycosis")
-        finally:
-            connection.close()
-        model = client.get("/api/learner").json()
-        assert model["plan"][0]["entry_id"] == weak.id
-        assert {"plan", "units", "states", "by_name", "by_entry"} <= set(model)
-        first = client.get("/api/tutor/board/next", params={"focus": "need"}).json()
-        assert first["question"]["entry_id"] == weak.id
-        after = client.post("/api/tutor/board/advance", json={"question_id": first["question"]["id"], "focus": "need"}).json()
-        assert after["question"]["entry_id"] == other.id, "interleaved: the next page, not the same one again"
-        body = client.get("/api/learner").text.lower()
-        for forbidden in ("streak", "due count", "review queue", "items due", "overdue"):
-            assert forbidden not in body
 
 
 def test_need_moves_across_pages_rather_than_alternating_two(connection, eligible_everything) -> None:

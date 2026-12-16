@@ -35,7 +35,7 @@ class FilingTurns(ReportTurns):
         return Runner()
 
 
-def test_unfiled_flags_get_topics_and_the_map_draws_them(tmp_path: Path) -> None:
+def test_unfiled_flags_get_topics_for_generation(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False)
     app = create_app(settings, transport_factory=refusing_factory())
     with TestClient(app, base_url=LOCAL_ORIGIN) as c:
@@ -52,11 +52,11 @@ def test_unfiled_flags_get_topics_and_the_map_draws_them(tmp_path: Path) -> None
         for workspace in app.state.workspaces._open.values():  # noqa: SLF001
             workspace.turn_factory = turns
 
-        assert c.get("/api/improvement-map").json()["unfiled_flag_count"] == 2
+        assert sum(not flag["topic"] for flag in c.get("/api/flags").json()) == 2
         started = c.post("/api/flags/file")
         assert started.status_code == 202, started.text
         for _ in range(100):
-            if c.get("/api/improvement-map").json()["unfiled_flag_count"] == 0:
+            if all(flag["topic"] for flag in c.get("/api/flags").json()):
                 break
             time.sleep(0.05)
         flags = {f["id"]: f for f in c.get("/api/flags").json()}
@@ -64,9 +64,6 @@ def test_unfiled_flags_get_topics_and_the_map_draws_them(tmp_path: Path) -> None
         assert flags[b["id"]]["topic"] == "unsorted link"
         assert flags[kept["id"]]["topic"] == "Beta-lactam allergy", "an already filed flag is not sent"
         assert f"[{kept['id']}]" not in turns.prompts[0] and "===== BEGIN USER MATERIAL" in turns.prompts[0]
-        topics = {t["topic"]: t for t in c.get("/api/improvement-map").json()["topics"]}
-        assert topics["Hepatorenal syndrome"]["specialty"]["id"] == "nephrology"
-        assert "unsorted link" not in topics, "a link nothing could be told about is not a place on the map"
 
 
 def test_host_mode_refuses_to_file(tmp_path: Path) -> None:

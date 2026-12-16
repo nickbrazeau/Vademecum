@@ -1,49 +1,47 @@
 # 4. On your phone, and in ChatGPT or Claude
 
-The Mac does the reading and building. The phone needs a copy that stays awake while the Mac
-sleeps.
+The Mac reads sources and generates pages, scripts and audio. An optional cloud copy lets you
+read and listen while the Mac sleeps.
 
 ## The always-awake copy (optional)
 
-`deploy/cloudflare` is the same Vademecum in one Cloudflare container. Its records are saved to
-storage every five minutes. It syncs with the Mac: what is made from your files flows up, and
-what you do on the phone flows back. It has no model and no key of its own.
+`deploy/cloudflare` runs the same edition in a Cloudflare container. Its records are saved to
+storage every five minutes. It syncs with the Mac: material generated from your files flows
+up, and notes and listening activity flow back. It has no model API credential of its own.
 
-Deploying it needs your own Cloudflare account. The whole procedure is in
-[deploy/cloudflare/README.md](../../deploy/cloudflare/README.md). Once it is running, connect the
-Mac:
+Deploying it needs your own Cloudflare account. Follow
+[deploy/cloudflare/README.md](../../deploy/cloudflare/README.md), then connect the Mac:
 
 ```sh
 ./scripts/mcp.sh setup sync https://vademecum-seat.<you>.workers.dev
 ```
 
+Deploy the lite branch to make a cloud copy run lite. Changing a local Git branch does not
+update an already running cloud deployment.
+
 ## The web app on the phone
 
 Open the copy's address in Safari, sign in with your passphrase, then choose **Share → Add to
-Home Screen**. When a newer version has been deployed, the app reloads itself the next time you
-come back to it, as long as you have nothing typed.
+Home Screen**. When a newer version has been deployed, the app reloads when you return to it,
+as long as you have nothing typed.
 
-## ChatGPT and Claude, including voice
+## ChatGPT and Claude
 
-Add the copy's MCP address, `https://<address>/mcp`, as a connector:
+Connect the copy's MCP address, `https://<address>/mcp`, using your assistant's connector
+settings. Approve the connection with the passphrase. For example, ask:
 
-- **ChatGPT:** Settings → Apps & Connectors → developer mode → add the MCP server, then approve
-  it with the passphrase.
-- **Claude:** Settings → Connectors → add a custom connector with the same address.
+> Find my Vademecum encyclopedia page about heart failure.
 
-Then, in a chat or in voice mode, say:
+> Create a Vademecum podcast about the approach to hyponatraemia.
 
-> Start a Socratic session on heart failure in Vademecum.
-
-The assistant is the tutor. Each exchange is saved to Vademecum as you go, and the gaps it names
-become flags. You'll find the session in the web app under **Tutor → Socratic tutor**.
-
-If the assistant says it cannot see Vademecum's Socratic tools, its connector is out of date.
-Refresh it in the connector's settings, or remove and re-add it.
+The assistant can read your sources and pages and use the retained generation tools. Tool
+results enter that assistant conversation under the service's own terms. If it offers old
+study tools after an upgrade, refresh its connector tool list.
 
 ## While the Mac is asleep
 
-On the phone you can still use everything already built: Today, flashcards, board questions,
-the encyclopedia, flags, and podcast episodes already voiced. New material waits until the Mac
-wakes, reads it and builds from it. The phone's own Socratic tutor uses the Mac's model when
-the Mac is awake. When it is asleep, the app hands you to ChatGPT or Claude instead.
+Read encyclopedia pages and notes and listen to podcast episodes already voiced. Generation
+that needs the Mac waits until it wakes. A connected chat assistant can still do the supported
+host-driven work through its own conversation.
+
+Next: [From encyclopedia pages to a podcast](05-page-to-podcast.md).

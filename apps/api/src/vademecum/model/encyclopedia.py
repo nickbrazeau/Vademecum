@@ -1,12 +1,7 @@
-"""Compiling pages and writing board questions (ADR 0023): two checked model turns.
+"""Compile cited encyclopedia pages on the Mac's signed-in assistant connection.
 
-A page is compiled from one topic's learning points, handed to the model as
-numbered handles; what comes back is kept only where every paragraph maps
-its handles to real points, so nothing on a page is unsourced. A board
-question is written from a page; the correct answer must cite the page's
-points, the five options must be distinct, and a stem that leans on "the
-text" is held. Both run on the Mac's own model connection (codex or claude
-mode), after scheduled builds and on "Compile now".
+Legacy question and card helpers remain for reading historical records; lite
+refreshes compile pages only and never invoke those generation paths.
 """
 
 from __future__ import annotations
@@ -30,7 +25,7 @@ from . import prompts, schemas
 logger = logging.getLogger("vademecum.encyclopedia")
 
 WAITING = (
-    "Pages and board questions are written on Source's own model connection (codex or claude "
+    "Pages are written on Source's own model connection (codex or claude "
     "mode). This Vademecum shows what has been compiled."
 )
 MAX_COMPILES_PER_RUN = 12
@@ -504,7 +499,7 @@ async def refresh(
     database_path: Path, turn_factory: Any, *, reason: str = "requested", provider: Any = None
 ) -> dict[str, Any]:
     """Gather pages into subjects, review the encyclopedia when the week's review is due,
-    compile what is stale, then write questions and cards where a page has too few.
+    and compile stale pages. Lite does not write questions or flashcards.
     Recorded for Today."""
     from . import review, subjects
 
@@ -521,19 +516,15 @@ async def refresh(
         logger.warning("encyclopedia_review_error error=%s", type(exc).__name__)
         reviewed = {"skipped": True}
     compiled = await compile_pending(database_path, turn_factory, provider=provider)
-    generated = await generate_pending(database_path, turn_factory)
-    cards = await generate_cards_pending(database_path, turn_factory)
-    report = {"at": utc_now(), "reason": reason, "pages": compiled, "questions": generated, "cards": cards, "review": reviewed}
+    report = {"at": utc_now(), "reason": reason, "pages": compiled, "review": reviewed}
     connection = connect(database_path)
     try:
         store.record_refresh(connection, report)
     finally:
         connection.close()
     logger.info(
-        "encyclopedia_refresh reason=%s compiled=%d questions=%d held=%d",
+        "encyclopedia_refresh reason=%s compiled=%d",
         reason,
         compiled["compiled"],
-        generated["written"],
-        generated["held"],
     )
     return report

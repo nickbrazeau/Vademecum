@@ -6,6 +6,7 @@
 import { useState } from 'react'
 import { ApiError, api, asApiError } from '../lib/api'
 import type { WrittenFile } from '../lib/types'
+import { inChat } from '../lib/host'
 
 export function LocalData() {
   const [written, setWritten] = useState<{ what: string; file: WrittenFile } | null>(null)
@@ -32,7 +33,7 @@ export function LocalData() {
         An export is readable JSON you can open in any editor. A backup is a consistent copy of the
         database. Both are written into your data directory on Source.
       </p>
-      <div className="actions">
+      {inChat() ? <p className="muted small">Open the browser dashboard to export your data or make a backup.</p> : <div className="actions">
         <button
           type="button"
           className="button"
@@ -49,7 +50,7 @@ export function LocalData() {
         >
           Back up the database
         </button>
-      </div>
+      </div>}
       {written ? (
         <p className="ok" role="status">
           {written.what} written: <code>{written.file.directory}/{written.file.filename}</code>

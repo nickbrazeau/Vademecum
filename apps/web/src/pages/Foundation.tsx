@@ -13,6 +13,7 @@ import { Loading } from '../components/Loading'
 import { LocalData } from '../components/LocalData'
 import { Unavailable } from '../components/Unavailable'
 import { api } from '../lib/api'
+import { inChat } from '../lib/host'
 import { useLoad } from '../lib/useLoad'
 import { CompileCard, DissectionCard } from './Encyclopedia'
 import { Piles } from './Sources'
@@ -22,7 +23,7 @@ export function Foundation() {
   const pages = useLoad(() => api.encyclopediaList(), [token])
   const sheet = useLoad(() => api.today(), [token])
   const changed = () => setToken((value) => value + 1)
-  const onTheMac = pages.result.state === 'ready' && pages.result.value.can_compile
+  const onTheMac = !inChat() && pages.result.state === 'ready' && pages.result.value.can_compile
 
   return (
     <div className="stack">
@@ -40,13 +41,12 @@ export function Foundation() {
         {sheet.result.state === 'failed' ? <Unavailable error={sheet.result.error} onRetry={sheet.reload} /> : null}
         {sheet.result.state === 'ready' ? (
           <>
-            {sheet.result.value.held.points === 0 && sheet.result.value.held.questions === 0 ? (
+            {sheet.result.value.held.points === 0 ? (
               <p className="muted">Nothing is being held back.</p>
             ) : (
               <>
                 <p className="body">
-                  {sheet.result.value.held.points} points and {sheet.result.value.held.questions} questions are held back and are not
-                  being shown or asked.
+                  {sheet.result.value.held.points} learning points are held back pending review.
                 </p>
                 {sheet.result.value.held.reasons.length > 0 ? (
                   <ul className="list small">
@@ -62,10 +62,6 @@ export function Foundation() {
                 </p>
               </>
             )}
-            <p className="muted small">
-              {sheet.result.value.encyclopedia.questions_eligible} board question
-              {sheet.result.value.encyclopedia.questions_eligible === 1 ? '' : 's'} ready, {sheet.result.value.encyclopedia.questions_held} held.
-            </p>
           </>
         ) : null}
       </section>

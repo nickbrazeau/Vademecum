@@ -2,8 +2,7 @@
 
 Given a pile -- a textbook, say -- the agent builds batch after batch exactly as
 the Build button would, and every few batches compiles the encyclopedia from
-what was built: pages for the new topics, a literature review per page, board
-questions per page. It does not stop on a failure: a failed turn, a timed-out
+what was built: pages for the new topics and a literature review per page. It does not stop on a failure: a failed turn, a timed-out
 run or an unreachable provider is recorded, waited out with a growing pause,
 and tried again. When the pile is fully built and every page is current it
 says so and keeps watching, so a file added to the pile later is taken up
@@ -87,6 +86,7 @@ class Dissector:
 
     def describe(self, connection) -> dict[str, Any]:
         state = store.get_dissection(connection) or {"status": "idle"}
+        state.pop("questions_written", None)
         pile_title = ""
         pile_coverage: dict[str, Any] | None = None
         pile_id = state.get("pile_id")
@@ -107,7 +107,7 @@ class Dissector:
             "running": self.is_running,
             "can_run": self.can_run,
             "blocked_reason": "" if self.can_run else NEEDS_MODEL,
-            "encyclopedia": store.entry_counts(connection),
+            "encyclopedia": {key: value for key, value in store.entry_counts(connection).items() if not key.startswith("questions_")},
         }
 
     # --- control -------------------------------------------------------------------
@@ -129,7 +129,6 @@ class Dissector:
                 "batches_done": 0 if fresh else int(current.get("batches_done") or 0),
                 "points_built": 0 if fresh else int(current.get("points_built") or 0),
                 "pages_compiled": 0 if fresh else int(current.get("pages_compiled") or 0),
-                "questions_written": 0 if fresh else int(current.get("questions_written") or 0),
                 "failures": 0,
                 "last_error": "",
                 "last_activity_at": utc_now(),
@@ -245,11 +244,8 @@ class Dissector:
                     self._update(phase="compiling")
                     report = await self._refresh(reason="dissection")  # type: ignore[misc]
                     pages = report.get("pages", {}) if isinstance(report, dict) else {}
-                    questions = report.get("questions", {}) if isinstance(report, dict) else {}
-                    cards = report.get("cards", {}) if isinstance(report, dict) else {}
                     self._update(
                         pages_compiled=int(self._state_value("pages_compiled")) + int(pages.get("compiled", 0) or 0),
-                        questions_written=int(self._state_value("questions_written")) + int(questions.get("written", 0) or 0),
                     )
                     if int(pages.get("failed", 0) or 0) and not int(pages.get("compiled", 0) or 0):
                         failures += 1
@@ -258,13 +254,12 @@ class Dissector:
                     failures = 0
                     if built["outcome"] == "nothing":
                         produced = (
-                            int(pages.get("compiled", 0) or 0) + int(questions.get("written", 0) or 0) + int(cards.get("written", 0) or 0)
+                            int(pages.get("compiled", 0) or 0)
                         )
                         if int(pages.get("remaining", 0) or 0) == 0 and produced == 0:
                             # Nothing left to build, nothing left to compile, and the last
-                            # pass wrote nothing new: done, and watching. A page whose
-                            # questions keep coming back as duplicates is tried again on
-                            # the next watch, not in a tight loop.
+                            # pass wrote nothing new: done, and watching. A later source
+                            # change wakes the next build rather than keeping a tight loop.
                             state = self._update(phase="complete", completed_at=self._state_value("completed_at") or utc_now())
                             logger.info("dissection_complete batches=%s pages=%s", state.get("batches_done"), state.get("pages_compiled"))
                             await self._pause(self._idle_seconds)

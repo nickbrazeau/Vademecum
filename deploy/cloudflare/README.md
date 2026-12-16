@@ -1,4 +1,4 @@
-# Foris: Vademecum's always-awake copy on Cloudflare
+# Foris: Vademecum lite's always-awake copy on Cloudflare
 
 (First called "Foris"; the deploy folder, the Worker's address and the secret names keep that word. The Mac is "Domi".)
 
@@ -7,6 +7,10 @@ snapshotted to an R2 bucket so they survive the container being replaced
 ([ADR 0017](../../docs/adr/0017-the-seat-on-cloudflare.md)). The Mac stays the **Domi** and syncs
 with it ([ADR 0015](../../docs/adr/0015-two-vademecums-that-sync.md)); the phone reaches the
 dashboard and the assistants' tools through it.
+
+Deploy from `vademecum-lite` to run the encyclopedia-and-podcast edition. The Git bookmarks
+do not replace an existing deployment. Lite preserves stored records, but does not expose
+the question bank, flashcards or tutors.
 
 What is here:
 
@@ -103,7 +107,7 @@ HTTPS client trusts the system keychain, so a workplace proxy is no obstacle her
 
 or set `VADEMECUM_SYNC_PEER_URL` and `VADEMECUM_SYNC_TOKEN` by hand. From then on the Mac
 syncs every five minutes while Vademecum runs, and `python -m vademecum sync` runs one round
-now. The first round carries the whole bank up.
+now. The first round carries the existing workspace up.
 
 ## Connect the phone
 

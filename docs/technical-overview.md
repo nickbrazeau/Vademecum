@@ -1,4 +1,9 @@
-# Vademecum — technical overview
+# Vademecum version 1 — historical technical overview
+
+This document describes the full version-1 product preserved by `vademecum-v1`. For the
+current lite edition, see [ADR 0040](adr/0040-vademecum-lite.md), [README](../README.md) and
+[AGENTS.md](../AGENTS.md). Tutor, question-bank, flashcard, grading and learner-map sections
+below are historical and are not active lite features.
 
 A private clinical-learning workspace that runs on your own Mac. It holds the material you learn
 from, the gaps you notice while working, and a plain description of where those gaps are.

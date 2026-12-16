@@ -47,28 +47,13 @@ SYNTHESIS = {
             "topics": ["septic shock"],
             "citations": [{"excerpt_id": "E1", "quote": QUOTE}],
             "unclear": False,
-            "questions": [
-                {
-                    "prompt": "How is resuscitation guided in septic shock?",
-                    "reference_answer": "By serial lactate measurement.",
-                    "rubric": "Mentions serial lactate measurement.",
-                    "citations": [{"excerpt_id": "E1", "quote": QUOTE}],
-                }
-            ],
+            "questions": [],
         }
     ],
     "search_topics": ["septic shock"],
 }
 EVIDENCE = {"relation": "supports", "quote": QUOTE, "reasoning": "The abstract states it."}
-ASSESSMENT = {"verdict": "sound", "problems": [], "notes": ""}
-GRADE = {
-    "outcome": "partially_correct",
-    "feedback": "You named the measurement but not the interval.",
-    "strengths": "Correctly identified serial lactate.",
-    "missing_or_unsafe": "No mention of the two-hour window.",
-    "improved_answer": "Serial lactate measurement, reassessed at two hours.",
-    "uncertainty": "",
-}
+
 
 
 async def call(client: Client, name: str, arguments: dict | None = None) -> dict:

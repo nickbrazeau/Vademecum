@@ -1,63 +1,41 @@
-# 3. A day with Vademecum: ten minutes at a time
+# 3. A day with Vademecum lite: read and listen
 
-Vademecum is built for the gaps in a clinical day. Nothing counts down and nothing is owed. Each
-of these is useful on its own in a few minutes.
+Vademecum lite turns trusted sources into an encyclopedia and podcasts. Each of these fits
+into a few minutes of a clinical day.
 
-## On rounds: flag it
+## On rounds: capture the topic
 
-A question comes up and there is no time to chase it. Press **Flag a gap** (`⌘K` on the Mac),
-write a line ("When do I stop anticoagulation before an LP?"), and save it (`⌘S`). The flag
-goes on the Improvement Map and is weighed when Vademecum chooses what to show you next.
+Press **Flag a gap** (`⌘K` on the Mac), write a line about a general learning topic, and save it
+(`⌘S`). Keep patient identifiers out of the flag. You can ask for an encyclopedia page or
+podcast about that topic later.
 
-## Between patients: Today
+## Between patients: read a page
 
-**Today** opens on:
+Open **Today** to see encyclopedia updates and new literature from the topics you watch.
+Open a page to read its explanation and inspect the learning points and source passages it
+cites. **Encyclopedia** lets you browse by subject and compile new pages from built material.
 
-- **one thing to recall**: a flashcard from the topic that needs it most. Think of the
-  answer, show it, then say how it went. Below it is the suggested next step for that topic;
-- one encyclopedia page to review;
-- new literature from the topics you watch;
-- new teaching cases from the series you follow.
+## Add the material you trust
 
-Each section opens and closes. **I reviewed this page** moves on to the next page.
+Use **Add source**, or drop files into the source folder. **Foundation** shows extraction
+warnings, what is waiting to be built and how much of each source has been covered. Preview
+and confirm a manual build, or enable background building after reading its consent notice.
 
-## Five minutes: flashcards
+The assistant extracts cited learning points, checks evidence, then compiles pages.
 
-**Flashcards** shows a card's front. Think of the answer, then reveal the back, which cites
-the page it came from. Answer **Again** or **Got it**:
+## On the drive home: listen
 
-- **Got it** brings the card back in a day, then three days, then longer each time.
-- **Again** brings it back in ten minutes.
-
-Cards that are due come first, then up to twenty new cards a day. Topics you flagged or got
-wrong are weighted up.
-
-## Ten minutes: board questions
-
-**Tutor** asks questions in the ABIM format: a vignette, five options, one best answer. Your
-answer is checked on the Mac against the key, and the explanation cites the page. The order is
-shuffled and nothing repeats until you have seen every question.
-
-## On the drive home: talk it through
-
-The **Socratic tutor** asks open questions about one page: the differential, the treatment
-options, the knowledge underneath. It doesn't give you the answer. When you finish, it names
-the gaps it heard, and each gap becomes a flag.
-
-Use it by voice from ChatGPT or Claude on the phone (see the [next tutorial](04-phone-and-assistants.md)),
-or typed in the web app.
-
-## Or listen: the podcast
-
-**Podcast** writes a two-host episode from your own pages, and the Mac voices it. Ask for one
-in your own words ("the approach to hyponatraemia") and watch the progress bar. Play it at up
-to 2× speed. Once you have listened, an episode goes to the archive and its audio is deleted.
-Up to ten unheard episodes are kept, and they play on the phone too.
+**Podcasts** writes a two-host episode from your own encyclopedia pages, and the Mac voices
+it on-device. Ask for one in your own words, such as "the approach to hyponatraemia", and
+follow the progress bar. Play it at up to 2× speed. Once you have listened, an episode goes
+to the archive and its audio is deleted. Up to ten unheard episodes are kept, and they play
+on the phone through your optional cloud copy.
 
 ## Anytime: write it down
 
-**Notes** holds your own notebooks: one for a rotation, a subject, or questions you keep coming
-back to. Notes can sit inside notes, and you write them in Markdown. They are the same on the Mac and
-the phone. On the Mac each is also a Markdown file under `notes/` in your source folder, so you can
-edit it in any editor. Mark a note **Use as a source** and it is built into pages, questions and cards
-like any other file.
+**Notes** holds Markdown notebooks for a rotation or a subject. Notes can sit inside notes
+and follow you between the Mac and phone. On the Mac, each is also a Markdown file under
+`notes/` in your source folder. Mark a note **Use as a source** to build it into encyclopedia
+pages like any other file.
+
+Next: [On your phone, and in ChatGPT or Claude](04-phone-and-assistants.md).

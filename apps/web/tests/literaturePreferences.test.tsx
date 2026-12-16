@@ -23,7 +23,7 @@ function stubApi() {
       const path = String(url).split('?')[0] ?? ''
       let reply: unknown = {}
       if (path === '/api/literature/settings') reply = method === 'PUT' ? { ...SETTINGS, ...body } : SETTINGS
-      else if (path === '/api/improvement-map') reply = MAP
+      else if (path === '/api/encyclopedia') reply = MAP
       else if (path === '/api/literature/topics') {
         if (method === 'POST') topics.push({ id: `t${topics.length + 1}`, label: body.label, query: body.query, enabled: true, consecutive_failures: 0 })
         reply = method === 'POST' ? topics[topics.length - 1] : topics

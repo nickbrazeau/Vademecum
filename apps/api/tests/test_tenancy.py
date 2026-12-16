@@ -93,7 +93,7 @@ def seed_a(client: TestClient) -> dict:
 
 
 def test_no_token_means_nothing_is_read(multi: TestClient) -> None:
-    for path in ("/api/piles", "/api/today", "/api/flags", "/api/tutor", "/api/workspace"):
+    for path in ("/api/piles", "/api/today", "/api/flags", "/api/encyclopedia", "/api/podcasts", "/api/workspace"):
         response = multi.get(path)
         assert response.status_code == 401, path
         assert response.json()["error"]["code"] == "unauthenticated"
@@ -147,7 +147,8 @@ def test_a_learner_sees_only_their_own_records(multi: TestClient) -> None:
     assert multi.get("/api/flags", headers=B).json() == []
     assert multi.get("/api/points", headers=B).json() == []
     assert multi.get("/api/today", headers=B).json()["open_flag_count"] == 0
-    assert multi.get("/api/tutor", headers=B).json()["eligible"] == 0
+    assert multi.get("/api/encyclopedia", headers=B).json()["entries"] == []
+    assert multi.get("/api/podcasts", headers=B).json()["episodes"] == []
 
     # Every id A holds is nothing to B.
     assert multi.get(f"/api/piles/{mine['pile']['id']}", headers=B).status_code == 404

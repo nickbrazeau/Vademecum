@@ -142,9 +142,7 @@ class TestEligibility:
         assert point.support == learning.SOURCE_SUPPORTED
         assert point.claim == CLAIM  # kept and visible, not discarded
         assert learning.eligible_question_ids(connection) == []
-        question = learning.list_questions(connection, pile_id=pile_id)[0]
-        assert question.status == "held"
-        assert "published literature" in question.hold_reason
+        assert learning.list_questions(connection, pile_id=pile_id) == []
 
     def test_evidence_plus_assessment_is_what_makes_a_question_askable(
         self, prepared
@@ -160,37 +158,14 @@ class TestEligibility:
         )
         outcome, _, _ = run_build(connection, pile_id, database_path, turns, provider)
 
-        assert outcome.eligible == 1
+        assert outcome.eligible == 0 and outcome.questions == 0
         point = learning.list_points(connection, pile_id=pile_id)[0]
         assert point.support == learning.EVIDENCE_SUPPORTED
         # We only retrieved an abstract, so that is all we may claim to have read.
         assert point.evidence_grade == learning.GRADE_ABSTRACT
-        assert len(learning.eligible_question_ids(connection)) == 1
-
-    def test_an_unsound_assessment_holds_the_question_despite_good_evidence(
-        self, prepared
-    ) -> None:
-        connection, pile_id, database_path = prepared
-        turns = ScriptedTurns(
-            synthesis=[synthesis_reply()],
-            evidence=[EVIDENCE_SUPPORTS],
-            assessment=[
-                {
-                    "verdict": "unsound",
-                    "problems": ["answer_not_in_passage"],
-                    "notes": "The reference answer adds a threshold the passage omits.",
-                }
-            ],
-        )
-        provider = FakeProvider(
-            articles=[FakeArticle(pmid="111", title="Lactate", abstract=ABSTRACT)]
-        )
-        run_build(connection, pile_id, database_path, turns, provider)
-
         assert learning.eligible_question_ids(connection) == []
-        question = learning.list_questions(connection, pile_id=pile_id)[0]
-        assert question.assessment == "unsound"
-        assert "threshold" in question.hold_reason
+        assert turns.prompts("assessment") == []
+
 
     def test_evidence_supports_needs_a_real_quote_not_an_empty_one(
         self, prepared
@@ -337,22 +312,6 @@ class TestTransmissionIsBoundedByConsent:
         assert learning.list_points(connection, pile_id=pile.id) == []
         connection.close()
 
-    def test_assessment_sees_only_the_excerpt_and_the_evidence(self, prepared) -> None:
-        connection, pile_id, database_path = prepared
-        turns = ScriptedTurns(
-            synthesis=[synthesis_reply()],
-            evidence=[EVIDENCE_SUPPORTS],
-            assessment=[ASSESSMENT_SOUND],
-        )
-        provider = FakeProvider(
-            articles=[FakeArticle(pmid="111", title="Lactate", abstract=ABSTRACT)]
-        )
-        run_build(connection, pile_id, database_path, turns, provider)
-
-        prompt = turns.prompts("assessment")[0]
-        assert QUOTE in prompt  # the consented excerpt
-        assert "PUBLISHED RECORD TEXT" in prompt  # and the evidence
-        assert EVIDENCE_QUOTE in prompt
 
     def test_a_stale_selection_is_refused(self, prepared) -> None:
         connection, pile_id, _ = prepared
@@ -387,7 +346,7 @@ class TestAtomicity:
         before = learning.list_points(connection, pile_id=pile_id)[0]
         eligible_before = learning.eligible_question_ids(connection)
         coverage_before = source_store.pile_coverage(connection, pile_id).as_dict()
-        assert eligible_before
+        assert before.support == learning.EVIDENCE_SUPPORTED
 
         # Add more material so a second batch exists, then fail its turn.
         source_store.store_upload(
@@ -430,16 +389,16 @@ class TestAtomicity:
         )
 
         # Blow up after the point is written but before the batch commits.
-        original = learning.release_question
+        original = source_store.commit_batch
 
         def explode(*args, **kwargs):
             raise RuntimeError("commit interrupted")
 
-        monkeypatch.setattr(learning, "release_question", explode)
+        monkeypatch.setattr(source_store, "commit_batch", explode)
         outcome, _, batch_id = run_build(
             connection, pile_id, database_path, turns, provider
         )
-        monkeypatch.setattr(learning, "release_question", original)
+        monkeypatch.setattr(source_store, "commit_batch", original)
 
         assert outcome.status == "failed"
         # Nothing partial survived, and coverage did not move.

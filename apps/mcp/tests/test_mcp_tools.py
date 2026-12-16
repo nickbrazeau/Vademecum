@@ -1,4 +1,4 @@
-"""The tool surface, and the whole flow through it: note -> build -> Tutor -> grade."""
+"""The tool surface, and the whole flow through it: source -> build -> encyclopedia learning points."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from tests.mcp_support import LECTURE, QUOTE, call, call_expecting_error
 from fake_model import ScriptedTurns
 from mcp import Client
 
-from vademecum.appserver.errors import BridgeUnavailable
 
 pytestmark = pytest.mark.anyio
 
@@ -18,8 +17,6 @@ pytestmark = pytest.mark.anyio
 # backs up.
 EXPECTED_TOOLS = {
     "get_today",
-    "get_improvement_map",
-    "study_next",
     "notes_search",
     "note_read",
     "note_write",
@@ -58,30 +55,12 @@ EXPECTED_TOOLS = {
     "build_schedule",
     "build_now",
     "get_model_status",
-    "tutor_overview",
-    "tutor_next_question",
-    "tutor_reveal",
-    "tutor_grade",
-    "tutor_record_grade",
-    "tutor_self_assess",
-    "tutor_advance",
-    "tutor_history",
     "encyclopedia_page",
     "encyclopedia_list",
     "encyclopedia_read",
-    "board_next_question",
-    "board_answer",
-    "board_advance",
-    "flashcard_next",
-    "flashcard_review",
     "dissect_status",
     "dissect_start",
     "dissect_stop",
-    "socratic_start",
-    "socratic_topics",
-    "socratic_turn",
-    "socratic_finish",
-    "socratic_save",
     "podcast_list",
     "podcast_read",
     "podcast_create",
@@ -93,7 +72,7 @@ EXPECTED_TOOLS = {
 }
 
 # The tools that transmit content beyond the Mac, and only those, say so.
-TRANSMITTING = {"build_start", "build_now", "tutor_grade", "literature_check", "dissect_start", "podcast_create"}
+TRANSMITTING = {"build_start", "build_now", "literature_check", "dissect_start", "podcast_create"}
 
 
 async def wait_for_build(client: Client, pile_id: str) -> dict:
@@ -158,21 +137,16 @@ async def test_the_instructions_carry_the_boundaries(api) -> None:
     assert "explicit yes" in INSTRUCTIONS
 
 
-async def test_note_build_tutor_grade_through_the_tools(
+async def test_note_build_learning_points_through_the_tools(
     mcp_client: Client, turns: ScriptedTurns, provider
 ) -> None:
     pile, preview = await seed_bank(mcp_client)
-
-    # The preview said exactly what would be sent, and where.
     assert preview["excerpt_count"] == 1
     assert preview["excerpts"][0]["display_name"] == "Lecture.md"
     assert QUOTE in preview["excerpts"][0]["text"]
     assert "OpenAI" in preview["disclosure"]["destination"]
     assert len(preview["selection_hash"]) == 64
-
-    # Only short public topic words reached the provider.
     assert provider.queries == ['"septic shock"']
-
     points = await call(mcp_client, "list_learning_points", {})
     assert points["count"] == 1
     point = points["items"][0]
@@ -180,45 +154,11 @@ async def test_note_build_tutor_grade_through_the_tools(
     assert "not clinically validated" in point["support_meaning"]
     full = await call(mcp_client, "get_learning_point", {"point_id": point["id"]})
     assert full["citations"][0]["display_name"] == "Lecture.md"
-
-    overview = await call(mcp_client, "tutor_overview", {})
-    assert overview["eligible"] == 1
-    assert "disclosure" in overview
-
-    first = await call(mcp_client, "tutor_next_question", {})
-    question = first["question"]
-    assert question is not None
-    assert "reference_answer" not in question, "the reference is not shown up front"
-    again = await call(mcp_client, "tutor_next_question", {})
-    assert again["question"]["id"] == question["id"], "idempotent until advanced"
-
-    revealed = await call(mcp_client, "tutor_reveal", {"question_id": question["id"]})
-    assert revealed["question"]["reference_answer"] == "By serial lactate measurement."
-
-    graded = await call(
-        mcp_client, "tutor_grade", {"question_id": question["id"], "answer": "Serial lactate."}
-    )
-    assert graded["attempt"]["outcome"] == "partially_correct"
-    assert graded["attempt"]["graded_by"] == "model"
-    assert "answer" not in graded["attempt"], "the typed answer is not echoed back"
-    assert graded["question"]["reference_answer"]
-
-    # Exactly what was transmitted for the grade, and nothing else.
-    prompt = turns.prompts("grading")[0]
-    assert "Serial lactate." in prompt
-    assert question["prompt"] in prompt
-    assert "Lecture.md" not in prompt
-
-    history = await call(mcp_client, "tutor_history", {"limit": 5})
-    assert history["count"] == 1
-    assert history["items"][0]["asked_prompt"] == question["prompt"]
-
-    advanced = await call(mcp_client, "tutor_advance", {"question_id": question["id"]})
-    assert "cycle" in advanced
-
+    assert turns.prompts("assessment") == []
+    assert turns.prompts("grading") == []
     today = await call(mcp_client, "get_today", {})
-    assert today["tutor"]["answered_total"] == 1
-    assert "recall" in today
+    assert "encyclopedia" in today
+    assert not {"recall", "tutor", "dashboard"}.intersection(today)
 
 
 async def test_a_stale_preview_is_refused_in_plain_language(mcp_client: Client) -> None:
@@ -265,33 +205,6 @@ async def test_flags_round_trip(mcp_client: Client) -> None:
     updated = await call(mcp_client, "update_flag", {"flag_id": flag["id"], "status": "addressed"})
     assert updated["status"] == "addressed"
     assert updated["addressed_at"]
-    gaps = await call(mcp_client, "get_improvement_map", {})
-    assert gaps["topics"][0]["topic"] == "septic shock"
-    assert gaps["topics"][0]["addressed_flags"] == 1
-
-
-async def test_grading_unavailable_offers_self_assessment(
-    mcp_client: Client, turns: ScriptedTurns
-) -> None:
-    await seed_bank(mcp_client)
-    question = (await call(mcp_client, "tutor_next_question", {}))["question"]
-    turns.grading = [BridgeUnavailable("codex_not_found")]
-
-    result = await call(
-        mcp_client, "tutor_grade", {"question_id": question["id"], "answer": "Lactate."}
-    )
-    assert result["graded"] is False
-    assert result["self_assess_available"] is True
-    assert result["unavailable"]
-    assert result["question"]["reference_answer"], "the reference is revealed so they can judge"
-
-    recorded = await call(
-        mcp_client,
-        "tutor_self_assess",
-        {"question_id": question["id"], "answer": "Lactate.", "outcome": "partially_correct"},
-    )
-    assert recorded["attempt"]["graded_by"] == "self"
-    assert recorded["attempt"]["outcome"] == "self_assessed"
 
 
 async def test_reading_a_source_pages_through_its_segments(mcp_client: Client) -> None:
@@ -344,38 +257,10 @@ async def test_model_status_carries_no_account_identifier(mcp_client: Client) ->
     assert "@" not in str(status)
 
 
-async def test_a_session_begun_on_the_phone_is_carried_on_in_the_conversation(mcp_client: Client, api_app) -> None:
-    """Feedback of 6 October: with the Mac asleep, the phone hands an open session to
-    ChatGPT or Claude, which carries it on rather than opening a new one."""
-    from vademecum.db import connect
-    from vademecum.storage import encyclopedia as pages
-
-    connection = connect(api_app.state.database_path)
-    try:
-        pages.upsert_entry(connection, topic="sepsis", title="Sepsis", specialty_id=None, summary="Lactate matters.", sections=[], point_ids=[], points_hash_value="1")
-    finally:
-        connection.close()
-    begun = await call(mcp_client, "socratic_start", {})
-    session_id = begun["session"]["id"]
-    await call(mcp_client, "socratic_turn", {"session_id": session_id, "question": "Differential?", "answer": "Septic shock."})
-    carried = await call(mcp_client, "socratic_start", {"session_id": session_id})
-    assert carried["session"]["id"] == session_id and carried["session"]["status"] == "open"
-    assert [t["text"] for t in carried["transcript"]] == ["Differential?", "Septic shock."]
-    assert "Carry on" in carried["note"]
-    await call(mcp_client, "socratic_turn", {"session_id": session_id, "question": "Next step?", "answer": "Fluids."})
-    sessions = await call(mcp_client, "socratic_start", {"session_id": session_id})
-    assert sessions["session"]["exchanges"] == 2, "the same session, not a new one"
-
-
-async def test_study_next_suggests_the_flagged_topic_without_a_target(mcp_client: Client) -> None:
-    """ADR 0031: the learner model's plan reaches the assistant, voice included."""
-    await call(mcp_client, "flag_knowledge_gap", {"text": "Unsure when to start albumin", "topic": "hepatorenal syndrome"})
-    found = await call(mcp_client, "study_next", {})
-    first = found["plan"][0]
-    assert first["topic"] == "hepatorenal syndrome" and first["next"]["kind"] == "add_source"
-    assert {state["state"] for state in found["states"]} == {"untried", "forming", "fading", "holding"}
-    shuffled = await call(mcp_client, "board_next_question", {"where": "need"})
-    assert shuffled["question"] is None or "stem" in shuffled["question"]
+async def test_lite_cannot_invoke_retired_study_tools(mcp_client: Client) -> None:
+    for name in ("tutor_next_question", "tutor_grade", "board_next_question", "flashcard_next", "socratic_start", "study_next", "get_improvement_map"):
+        result = await mcp_client.call_tool(name, {})
+        assert result.is_error, name
 
 
 async def test_the_assistant_files_a_note_and_finds_it_again(mcp_client: Client) -> None:

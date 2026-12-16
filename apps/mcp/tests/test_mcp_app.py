@@ -47,8 +47,11 @@ async def test_open_vademecum_is_drawn_by_the_app(mcp_client: Client) -> None:
     assert tool.annotations.read_only_hint is True
     result = await call(mcp_client, "open_vademecum", {})
     assert result["app"] == "vademecum" and result["view"] == "today"
-    assert (await call(mcp_client, "open_vademecum", {"view": "map"}))["view"] == "map"
-    assert (await mcp_client.call_tool("open_vademecum", {"view": "settings"})).is_error
+    assert (await call(mcp_client, "open_vademecum", {"view": "podcasts"}))["view"] == "podcasts"
+    for view in ("tutor", "map", "flashcards", "experimental"):
+        assert (await mcp_client.call_tool("open_vademecum", {"view": view})).is_error
+    assert (await call(mcp_client, "open_vademecum", {"view": "settings"}))["view"] == "settings"
+    assert (await call(mcp_client, "open_vademecum", {"view": "sources"}))["view"] == "foundation"
     assert "Call this first" in tool.description
 
 
@@ -57,6 +60,27 @@ async def test_a_prompt_opens_the_dashboard(mcp_client: Client) -> None:
     assert "open_vademecum" in prompts
     got = await mcp_client.get_prompt("open_vademecum", {})
     assert "open_vademecum" in got.messages[0].content.text
+
+
+async def test_retained_lite_panels_can_read_through_the_inline_app(mcp_client: Client) -> None:
+    for path in (
+        "/api/construction", "/api/build/schedule", "/api/model/last-seen",
+        "/api/podcasts/pronunciations", "/api/encyclopedia/deleted",
+    ):
+        result = await call(mcp_client, "app_request", {"method": "GET", "path": path})
+        assert result["ok"] is True, (path, result)
+
+    for method, path in (
+        ("PUT", "/api/build/schedule"),
+        ("POST", "/api/build/schedule/run"),
+        ("GET", "/api/literature/updates/next?exclude=upd_one"),
+        ("PUT", "/api/literature/updates/upd_one/rating"),
+        ("PUT", "/api/encyclopedia/enc_one"),
+        ("POST", "/api/encyclopedia/deleted/restore"),
+        ("PUT", "/api/podcasts/pronunciations"),
+        ("POST", "/api/podcasts/pod_one/listened"),
+    ):
+        assert allowed(method, path), (method, path)
 
 
 async def test_app_request_reaches_the_dashboard_routes_and_only_those(mcp_client: Client) -> None:
@@ -69,7 +93,8 @@ async def test_app_request_reaches_the_dashboard_routes_and_only_those(mcp_clien
 
     today = await call(mcp_client, "app_request", {"method": "GET", "path": "/api/today"})
     assert today["ok"] is True and today["status"] == 200
-    assert "recall" in today["body"]
+    assert "encyclopedia" in today["body"]
+    assert "recall" not in today["body"]
 
     sources = await call(mcp_client, "app_request", {"method": "GET", "path": f"/api/piles/{pile['id']}/sources"})
     assert sources["ok"] and sources["body"][0]["display_name"] == "Lecture.md"
@@ -88,6 +113,11 @@ async def test_app_request_reaches_the_dashboard_routes_and_only_those(mcp_clien
 
     # Not on the list: removal, retirement, export, backup, sign-in, the workspace.
     for method, path in (
+        ("GET", "/api/tutor"),
+        ("GET", "/api/flashcards"),
+        ("POST", "/api/socratic"),
+        ("GET", "/api/learner"),
+        ("GET", "/api/improvement-map"),
         ("GET", "/api/export"),
         ("POST", "/api/export"),
         ("POST", "/api/backup"),

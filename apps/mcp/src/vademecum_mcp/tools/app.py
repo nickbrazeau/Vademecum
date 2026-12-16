@@ -5,10 +5,11 @@ is drawn by the app resource, so the host shows the dashboard in the chat.
 ``app_request`` is for the app: the frame it runs in has no network, so each
 request the React code would have made to the API becomes one call to this
 tool, which forwards it to the API on loopback -- but only for the routes
-listed here. The list is the boundary: nothing that removes, retires, exports,
-backs up, uploads a file, or signs in to ChatGPT is on it. Those are done in
+listed here. The list excludes direct deletion, retirement, exports,
+backups, file uploads and ChatGPT sign-in. Those are done in
 the browser dashboard, through the source folder, or by the assistant's own
-tools, each with its own confirmation. The tool is marked as callable from the
+tools, each with its own confirmation. Podcast listening completion follows
+the existing archive/audio-retention rules. The tool is marked as callable from the
 app, not by the model; a host that honours that never offers it to the model,
 and a host that does not gets a tool that reaches nothing the model's own
 tools do not already reach.
@@ -37,9 +38,10 @@ QUERY = r"(\?[A-Za-z0-9_=&%.+-]{0,200})?"
 ALLOWED: tuple[tuple[str, str], ...] = (
     ("GET", r"/api/health"),
     ("GET", r"/api/today"),
-    ("GET", r"/api/improvement-map"),
-    ("PUT", r"/api/improvement-map/topics/specialty"),
-    ("PUT", r"/api/improvement-map/positions"),
+    ("GET", r"/api/construction"),
+    ("GET", r"/api/build/schedule"),
+    ("PUT", r"/api/build/schedule"),
+    ("POST", r"/api/build/schedule/run"),
     ("GET", r"/api/piles"),
     ("POST", r"/api/piles"),
     ("PATCH", rf"/api/piles/{ID}"),
@@ -57,80 +59,51 @@ ALLOWED: tuple[tuple[str, str], ...] = (
     ("POST", rf"/api/piles/{ID}/recheck"),
     ("GET", rf"/api/points{QUERY}"),
     ("GET", rf"/api/points/{ID}/schematics"),
-    ("GET", r"/api/tutor"),
-    ("GET", r"/api/tutor/next"),
-    ("POST", r"/api/tutor/advance"),
-    ("POST", r"/api/tutor/grade"),
-    ("POST", r"/api/tutor/reveal"),
-    ("POST", r"/api/tutor/self-assess"),
-    ("GET", rf"/api/tutor/history{QUERY}"),
     ("GET", r"/api/literature/topics"),
     ("POST", r"/api/literature/topics"),
     ("PATCH", rf"/api/literature/topics/{ID}"),
     ("GET", r"/api/literature/suggestions"),
     ("POST", r"/api/literature/check"),
     ("GET", rf"/api/literature/updates{QUERY}"),
+    ("GET", rf"/api/literature/updates/next{QUERY}"),
     ("PATCH", rf"/api/literature/updates/{ID}"),
+    ("PUT", rf"/api/literature/updates/{ID}/rating"),
     ("GET", r"/api/literature/settings"),
     ("PUT", r"/api/literature/settings"),
     ("GET", rf"/api/flags{QUERY}"),
     ("POST", r"/api/flags"),
     ("PATCH", rf"/api/flags/{ID}"),
     ("GET", r"/api/model/status"),
-    # The Case Series hub (ADR 0022).
-    ("GET", rf"/api/cases{QUERY}"),
-    ("GET", r"/api/cases/settings"),
-    ("PUT", r"/api/cases/settings"),
-    ("POST", r"/api/cases/refresh"),
-    # The encyclopedia and the board bank (ADR 0023).
+    ("GET", r"/api/model/last-seen"),
+    # Encyclopedia generation and browsing.
     ("GET", rf"/api/encyclopedia{QUERY}"),
     ("GET", rf"/api/encyclopedia/page{QUERY}"),
     ("GET", rf"/api/encyclopedia/{ID}"),
+    ("PUT", rf"/api/encyclopedia/{ID}"),
+    ("GET", r"/api/encyclopedia/deleted"),
+    ("POST", r"/api/encyclopedia/deleted/restore"),
     ("POST", r"/api/encyclopedia/compile"),
     ("GET", r"/api/encyclopedia/dissection"),
     ("POST", r"/api/encyclopedia/dissection"),
     ("POST", r"/api/encyclopedia/dissection/stop"),
-    ("GET", r"/api/tutor/board"),
-    ("GET", rf"/api/tutor/board/next{QUERY}"),
-    ("POST", r"/api/tutor/board/answer"),
-    ("POST", r"/api/tutor/board/advance"),
-    ("GET", rf"/api/tutor/board/history{QUERY}"),
-    # Flashcards and preferences (ADR 0024).
-    ("GET", r"/api/flashcards"),
-    ("GET", rf"/api/flashcards/next{QUERY}"),
-    ("POST", r"/api/flashcards/review"),
     ("GET", r"/api/preferences"),
     ("PUT", r"/api/preferences"),
-    # The feedback of 4 October (ADR 0026).
-    ("GET", r"/api/tutor/scorecard"),
-    ("GET", r"/api/activity"),
-    ("POST", r"/api/activity/page"),
-    ("GET", r"/api/improvement-map/strengths"),
-    # The learner model (ADR 0031).
-    ("GET", r"/api/learner"),
     # Notes (ADR 0032): read, write and move one's own notes; deleting stays in the web app.
     ("GET", r"/api/notes"),
     ("GET", rf"/api/notes/search{QUERY}"),
     ("GET", rf"/api/notes/{ID}"),
     ("POST", r"/api/notes"),
     ("PATCH", rf"/api/notes/{ID}"),
-    ("POST", rf"/api/cases/{ID}/acknowledge"),
-    # The Socratic tutor and the podcast (ADR 0025).
-    ("GET", r"/api/socratic"),
-    ("POST", r"/api/socratic"),
-    ("GET", rf"/api/socratic/{ID}"),
-    ("POST", rf"/api/socratic/{ID}/answer"),
-    ("POST", rf"/api/socratic/{ID}/abandon"),
-    # Topics ready in advance, and ending a session with its grade (feedback of 13 October).
-    ("GET", r"/api/socratic/openings"),
-    ("POST", r"/api/socratic/openings"),
-    ("POST", rf"/api/socratic/{ID}/end"),
+    # Podcast generation and listening.
     ("GET", r"/api/podcasts"),
     ("GET", r"/api/podcasts/voices"),
+    ("GET", r"/api/podcasts/pronunciations"),
+    ("PUT", r"/api/podcasts/pronunciations"),
     ("POST", r"/api/podcasts"),
     ("GET", rf"/api/podcasts/{ID}"),
     ("POST", rf"/api/podcasts/{ID}/script"),
     ("POST", rf"/api/podcasts/{ID}/render"),
+    ("POST", rf"/api/podcasts/{ID}/listened"),
 )
 _COMPILED = [(method, re.compile(pattern + r"\Z")) for method, pattern in ALLOWED]
 
@@ -155,23 +128,19 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
     )
     async def open_vademecum(
         view: Annotated[
-            Literal["today", "tutor", "sources", "map", "encyclopedia", "flashcards", "podcasts", "construction", "experimental"],
-            Field(description="Which page to open on: today (the cover sheet, with new cases), tutor (board questions and flashcards), sources, map, encyclopedia, flashcards (inside the tutor), podcasts, construction (what is being built and held), or experimental (the Socratic tutor)."),
+            Literal["today", "encyclopedia", "podcasts", "notes", "foundation", "settings", "sources", "construction"],
+            Field(description="Which page to open: today, encyclopedia, podcasts, notes, foundation (sources and builds), or settings."),
         ] = "today",
     ) -> dict[str, Any]:
-        """Show the Vademecum dashboard inside this conversation, drawn by the
-        host: Today, the source library, the Tutor, the Improvement Map as a
-        graph, and the Case Series hub (NEJM Case Records and Clinical
-        Problem-Solving, the Clinical Problem Solvers and The Curbsiders, with
-        links to the originals and teaching points). Call this first whenever
-        the owner opens Vademecum, starts a session, or asks to see Vademecum,
-        the dashboard, the web app, their sources, the Tutor, the map or the
-        case series; pick the view that matches. If the host
-        cannot draw it, open_dashboard opens the same thing in their browser.
-        Everything the dashboard shows comes from Source."""
+        """Show Vademecum lite inside this conversation: the encyclopedia,
+        podcasts, notes, source library and build progress. Call this first
+        when the owner opens Vademecum or asks to browse their pages, episodes
+        or sources; pick the matching view. If the host cannot draw it,
+        open_dashboard opens the same app in their browser. Everything shown
+        comes from Source."""
         return {
             "app": "vademecum",
-            "view": view,
+            "view": "foundation" if view in {"sources", "construction"} else view,
             "note": "The dashboard is drawn by the host. If nothing appears, offer open_dashboard.",
         }
 

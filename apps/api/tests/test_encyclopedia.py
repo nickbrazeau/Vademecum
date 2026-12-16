@@ -188,7 +188,7 @@ def _wait(client: TestClient, predicate, *, timeout: float = 15.0):
     raise AssertionError("the compile did not get there in time")
 
 
-def test_a_build_feeds_a_page_which_feeds_board_questions(tmp_path: Path) -> None:
+def test_a_build_feeds_a_cited_page_without_questions(tmp_path: Path) -> None:
     turns = CompileTurns(pages=[_page_for(["p1"])], boards=[_board_for(["p1"])], synthesis=[TWO_POINTS], evidence=[EVIDENCE], assessment=[ASSESSMENT])
     provider = FakeProvider(
         articles=[
@@ -223,9 +223,9 @@ def test_a_build_feeds_a_page_which_feeds_board_questions(tmp_path: Path) -> Non
 
         started = c.post("/api/encyclopedia/compile")
         assert started.status_code == 202, started.text
-        done = _wait(c, lambda p: p["counts"]["entries"] >= 1 and p["counts"]["questions_eligible"] >= 1 and not p["running"])
+        done = _wait(c, lambda p: p["counts"]["entries"] >= 1 and not p["running"])
         entry = done["entries"][0]
-        assert entry["title"] == "Lactate in sepsis" and entry["point_count"] >= 1 and entry["question_count"] >= 1
+        assert entry["title"] == "Lactate in sepsis" and entry["point_count"] >= 1 and "question_count" not in entry
         assert done["counts"]["stale"] == 0, "a compiled page is current for its points"
 
         full = c.get(f"/api/encyclopedia/{entry['id']}").json()
@@ -237,7 +237,7 @@ def test_a_build_feeds_a_page_which_feeds_board_questions(tmp_path: Path) -> Non
         assert "RECENT LITERATURE" in turns.prompts[0] and "[r1] Lactate targets" in turns.prompts[0]
         assert "Lactate letter" not in turns.prompts[0], "a record with no abstract is listed under the page, not handed over"
         assert "LEARNING POINTS, each with its id" in turns.prompts[0]
-        assert "THE PAGE:" in turns.prompts[1] and "OTHER CONTEXT" in turns.prompts[1]
+        assert len(turns.prompts) == 1, "lite compiles pages without question/card turns"
 
         today = c.get("/api/today").json()
         assert today["page"]["id"] == entry["id"] and today["page"]["citations"]
@@ -245,29 +245,12 @@ def test_a_build_feeds_a_page_which_feeds_board_questions(tmp_path: Path) -> Non
         another = c.get("/api/encyclopedia/page", params={"random": "true"}).json()
         assert another["page"]["id"] == entry["id"], "one page: another page is the same page"
 
-        nxt = c.get("/api/tutor/board/next").json()
-        question = nxt["question"]
-        assert question is not None and len(question["options"]) == 5 and "answer_index" not in question and "explanation" not in question
-        assert nxt["cycle"]["total"] == 1 and nxt["cycle"]["remaining"] == 1
-        assert c.get("/api/tutor/board/next").json()["question"]["id"] == question["id"], "idempotent until advance"
-
-        wrong = c.post("/api/tutor/board/answer", json={"question_id": question["id"], "choice": 1}).json()
-        assert wrong["attempt"]["correct"] is False and wrong["question"]["answer_letter"] == "A"
-        assert "hypoperfusion" in wrong["question"]["explanation"] and wrong["citations"][0]["sources"]
-        right = c.post("/api/tutor/board/answer", json={"question_id": question["id"], "choice": 0}).json()
-        assert right["attempt"]["correct"] is True
-        overview = c.get("/api/tutor/board").json()
-        assert overview["answered_total"] == 2 and overview["answered_correct"] == 1 and overview["eligible"] == 1
-
-        advanced = c.post("/api/tutor/board/advance", json={"question_id": question["id"]}).json()
-        assert advanced["cycle"]["cycle_number"] == 2, "one question: advancing starts the next pass"
-        history = c.get("/api/tutor/board/history").json()
-        assert len(history) == 2 and history[0]["topic"]
-
-        # Holding a cited point takes the question with it, at once.
-        c.post(f"/api/piles/{pile['id']}/recheck")
-        again = c.get("/api/encyclopedia").json()
-        assert again["counts"]["entries"] == 1
+        connection = __import__("vademecum.db", fromlist=["connect"]).connect(app.state.database_path)
+        try:
+            assert connection.execute("SELECT COUNT(*) FROM board_questions").fetchone()[0] == 0
+            assert connection.execute("SELECT COUNT(*) FROM flashcards").fetchone()[0] == 0
+        finally:
+            connection.close()
 
 
 def _dissection(client: TestClient):
@@ -310,7 +293,7 @@ def test_the_dissection_agent_works_a_pile_through_to_complete_and_survives_a_fa
         assert state["batches_done"] >= 1 and state["points_built"] >= 1 and state["pages_compiled"] >= 1
         assert state["coverage"]["complete"] is True, "the pile was built to the end"
         assert state["encyclopedia"]["entries"] >= 1 and state["encyclopedia"]["stale"] == 0
-        assert c.get("/api/tutor/board/next").json()["question"] is not None
+        assert "questions_written" not in state
 
         # A file added later is taken up without being asked: the agent is still watching.
         assert upload(c, pile["id"], "chapter-two.txt", (LECTURE + "\n\nNoradrenaline is titrated to a mean arterial pressure of 65 mm Hg.").encode()).status_code == 201

@@ -1,7 +1,7 @@
 """The "Build learning material" pipeline: one batch, staged then committed once.
 
 Stages: claim the consented ranges, synthesise, stage drafts, verify against
-retrieved literature, assess each question, then write everything in a single
+retrieved literature, then write the learning points in a single
 transaction together with the coverage advance.
 
 Two properties the ordering exists for:
@@ -61,17 +61,8 @@ class BuildOutcome:
 
 
 @dataclass
-class _StagedQuestion:
-    draft: learning.DraftQuestion
-    # The exact consented slices this question was built from. Only these are
-    # ever transmitted again during assessment.
-    passages: tuple[str, ...]
-
-
-@dataclass
 class _StagedPoint:
     draft: learning.DraftPoint
-    questions: list[_StagedQuestion]
     topics: tuple[str, ...]
     passages: tuple[str, ...]
 
@@ -184,17 +175,12 @@ class BuildRunner:
         evidence = await self._gather_evidence(staged, search_topics)
         self._check_cancelled()
 
-        self._stage_note(run_id, "assessing questions")
-        assessments = await self._assess(staged, evidence)
-        self._check_cancelled()
-
         return self._commit(
             pile_id=pile_id,
             run_id=run_id,
             batch_id=batch_id,
             staged=staged,
             evidence=evidence,
-            assessments=assessments,
             search_topics=search_topics,
         )
 
@@ -362,53 +348,6 @@ class BuildRunner:
         finally:
             connection.close()
 
-    async def _assess(
-        self,
-        staged: list[_StagedPoint],
-        evidence: dict[int, list[dict[str, Any]]],
-    ) -> dict[tuple[int, int], dict[str, Any]]:
-        """Assess each question against BOTH its source slices and its evidence.
-
-        Assessing against the source alone lets a question whose claim is
-        externally supported carry additional, unsupported clinical content in
-        its reference answer. The assessment therefore sees the verified record
-        text as well, and a question with no supporting evidence is not assessed
-        at all -- it cannot become eligible, so a turn spent on it buys nothing.
-        """
-        results: dict[tuple[int, int], dict[str, Any]] = {}
-        for point_index, point in enumerate(staged):
-            supporting = [
-                entry
-                for entry in evidence.get(point_index, [])
-                if entry["relation"] == "supports"
-            ]
-            if not supporting:
-                continue
-            evidence_texts = [entry["text"] for entry in supporting]
-            for question_index, question in enumerate(point.questions):
-                self._check_cancelled()
-                if not question.passages:
-                    continue
-                runner = self._turn_factory()
-                # Also propagated. An assessment that never ran is not the same
-                # as one that returned "unsound", and treating it as merely
-                # "held" would let a failed rerun overwrite an accepted question
-                # with a held one.
-                reply = await runner.run(
-                    instructions=prompts.BASE_INSTRUCTIONS,
-                    developer_instructions=prompts.ASSESSMENT_DEVELOPER,
-                    prompt=prompts.assessment_prompt(
-                        question=question.draft.prompt,
-                        reference_answer=question.draft.reference_answer,
-                        rubric=question.draft.rubric,
-                        passages=list(question.passages),
-                        evidence=evidence_texts,
-                    ),
-                    output_schema=schemas.ASSESSMENT_SCHEMA,
-                )
-                results[(point_index, question_index)] = reply.payload
-        return results
-
     # --- commit -------------------------------------------------------------
 
     def _commit(
@@ -419,7 +358,6 @@ class BuildRunner:
         batch_id: str,
         staged: list[_StagedPoint],
         evidence: dict[int, list[dict[str, Any]]],
-        assessments: dict[tuple[int, int], dict[str, Any]],
         search_topics: tuple[str, ...],
     ) -> BuildOutcome:
         """Write everything that survived, and the coverage, in one transaction."""
@@ -499,45 +437,6 @@ class BuildRunner:
                         connection, point_id, model_uncertain=point.draft.model_uncertain
                     )
 
-                    for question_index, question in enumerate(point.questions):
-                        question_id, _ = learning.upsert_question(
-                            connection,
-                            pile_id=pile_id,
-                            point_id=point_id,
-                            generation_id=run_id,
-                            draft=question.draft,
-                        )
-                        verdict = assessments.get((index, question_index))
-                        if verdict is not None:
-                            learning.record_assessment(
-                                connection,
-                                question_id,
-                                assessment=verdict.get("verdict", "unassessed"),
-                                notes=verdict.get("notes", ""),
-                            )
-                        elif rebased:
-                            # New basis, no verdict for this question: the old
-                            # assessment was about evidence that is no longer
-                            # current, so it cannot stand.
-                            learning.record_assessment(
-                                connection,
-                                question_id,
-                                assessment="unassessed",
-                                notes=(
-                                    "The evidence behind this claim was replaced and "
-                                    "the question has not been assessed against it yet."
-                                ),
-                            )
-                        # Otherwise the stored assessment is left exactly as it
-                        # was: a rerun that found nothing new must not demote a
-                        # question that was already sound.
-                        released = learning.release_question(connection, question_id)
-                        written_questions += 1
-                        if released.status == "eligible":
-                            eligible += 1
-                        else:
-                            held += 1
-
                 # Coverage advances here and nowhere else, inside the same
                 # transaction as the material it produced.
                 sources.commit_batch(connection, batch_id)
@@ -596,27 +495,10 @@ def _stage(
             citations=citations,
             model_uncertain=bool(raw.get("unclear")),
         )
-        questions: list[_StagedQuestion] = []
-        for raw_question in raw.get("questions", []):
-            anchors, anchor_passages = _citations(
-                raw_question.get("citations", []), handles
-            )
-            if not anchors or not raw_question.get("reference_answer", "").strip():
-                continue
-            questions.append(
-                _StagedQuestion(
-                    draft=learning.DraftQuestion(
-                        prompt=raw_question["prompt"].strip(),
-                        reference_answer=raw_question["reference_answer"].strip(),
-                        rubric=raw_question.get("rubric", "").strip(),
-                        anchors=anchors,
-                    ),
-                    passages=anchor_passages,
-                )
-            )
+        # Lite never stages questions, including unexpected legacy/model payloads.
         staged.append(
             _StagedPoint(
-                draft=point, questions=questions, topics=topics, passages=passages
+                draft=point, topics=topics, passages=passages
             )
         )
 

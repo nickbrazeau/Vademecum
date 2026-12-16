@@ -1,5 +1,5 @@
 /**
- * Seven views and a browser history entry each. A router library would be more
+ * Six views and a browser history entry each. A router library would be more
  * code than this and would not do anything else this app needs.
  */
 
@@ -19,18 +19,13 @@ export type RouteName =
 
 /**
  * The tabs, in the owner's order (ADR 0026): Foundation second to last, Settings
- * last. The Model page lives inside Settings, and the Case Series reaches
- * Today when a new case is published, so neither is a tab of its own.
+ * last. The model connection and literature settings live inside Settings.
  */
 export const ROUTES: { name: RouteName; path: string; label: string }[] = [
   { name: 'today', path: '/', label: 'Today' },
-  { name: 'tutor', path: '/tutor', label: 'Tutor' },
   { name: 'encyclopedia', path: '/encyclopedia', label: 'Encyclopedia' },
-  { name: 'map', path: '/map', label: 'Improvement Map' },
   { name: 'podcasts', path: '/podcasts', label: 'Podcast' },
   { name: 'notes', path: '/notes', label: 'Notes' },
-  // The Socratic tutor (feedback of 16 October).
-  { name: 'experimental', path: '/experimental', label: 'Experimental' },
   { name: 'foundation', path: '/foundation', label: 'Foundation' },
   { name: 'settings', path: '/settings', label: 'Settings' }
 ]
@@ -47,9 +42,7 @@ export const ALIASES: Record<string, RouteName> = {
   '/sources': 'foundation',
   '/construction': 'foundation',
   '/model': 'settings',
-  '/cases': 'settings',
-  // Flashcards moved inside the Tutor (feedback of 16 October).
-  '/flashcards': 'tutor'
+  '/cases': 'settings'
 }
 
 export function isRouteName(value: unknown): value is RouteName {

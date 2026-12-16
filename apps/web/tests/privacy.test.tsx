@@ -20,18 +20,18 @@ describe('the privacy note', () => {
     }
   })
 
-  it('discloses explicit Build and Grade transmission including follow-up evidence checks', () => {
+  it('discloses explicit generation transmission including follow-up evidence checks', () => {
     render(<PrivacyNote />)
     const section = screen.getByRole('region', { name: /where this is stored/i })
     // A connection to Codex now exists and is used. What has not changed is
     // that no learning content goes through it, and the copy has to keep the
     // two apart rather than rounding both down to "nothing".
     expect(section).toHaveTextContent(
-      /Build and Grade require an explicit action/i
+      /Building, compilation and podcast generation require your consent/i
     )
     expect(section).toHaveTextContent(/filenames, confidence labels and locations/i)
     expect(section).toHaveTextContent(/generated claims and context with retrieved abstracts/i)
-    expect(section).toHaveTextContent(/reference answer and rubric with selected passages and abstracts/i)
+    expect(section).toHaveTextContent(/learning points or encyclopedia pages named in their disclosures/i)
     expect(section).toHaveTextContent(/no API key is used/i)
   })
 

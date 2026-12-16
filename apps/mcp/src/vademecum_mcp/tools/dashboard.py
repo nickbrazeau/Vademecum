@@ -2,7 +2,7 @@
 
 The API serves the built web app at its own loopback address. This tool
 opens it in the learner's default browser, on Source, so the dashboard the
-web app is -- Today, the sources, the Tutor, the Improvement Map's graph --
+web app is -- Today, the encyclopedia, podcasts and sources --
 is a sentence away from the chat. Nothing is served anywhere new and nothing
 leaves the machine: the browser talks to 127.0.0.1 exactly as the assistant
 does.
@@ -36,11 +36,9 @@ def register(mcp: MCPServer, api: ApiClient, settings: McpSettings | None) -> No
     @mcp.tool(annotations=READ)
     async def open_dashboard() -> dict[str, Any]:
         """Open the Vademecum web app -- the dashboard -- in the owner's browser
-        on Source: Today, the source library, the Tutor, the Improvement Map
-        as a graph, and the model status. Use it when the owner wants to see
+        on Source: Today, the encyclopedia, podcasts, notes, sources and settings. Use it when the owner wants to see
         or browse rather than be told, or asks for the dashboard, the web app
-        or the map. The page is served from this machine only. Building and
-        grading still happen here, in the conversation."""
+        or their encyclopedia. The page is served from this machine only. Source builds can also be run here, in the conversation."""
         if hosted:
             return {
                 "opened": False,

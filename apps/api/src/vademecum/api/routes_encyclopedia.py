@@ -1,17 +1,11 @@
-"""The encyclopedia and the board bank (ADR 0023).
-
-Pages are read here, a page of the day is chosen here, and "Compile now"
-starts the two model turns in the background. The board routes mirror the
-Tutor's cycle; answering a choice is local to this machine, so nothing is
-transmitted on this path and no disclosure is needed before the button.
-"""
+"""Read, compile, edit and mirror the lite encyclopedia's cited pages."""
 
 from __future__ import annotations
 
 import asyncio
 import sqlite3
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, status
 from pydantic import Field
@@ -19,7 +13,6 @@ from pydantic import Field
 from ..model.dissection import NEEDS_MODEL
 from ..model.encyclopedia import WAITING
 from ..storage import encyclopedia as store
-from ..storage import learner
 from ..storage import map as map_store
 from ..storage.sources import ConflictError
 from .deps import get_connection, get_model_mode, get_settings_dep
@@ -27,14 +20,12 @@ from .routes_sources import CLAUDE_DESTINATION, CODEX_DESTINATION
 from .schemas import RecordId, Strict
 
 router = APIRouter(prefix="/encyclopedia", tags=["encyclopedia"])
-board_router = APIRouter(prefix="/tutor/board", tags=["board"])
 
 COMPILE_DISCLOSURE = (
     "Compiling sends, per topic, the learning points already built from your sources -- their "
     "claims, details, support labels and source names -- once, to Source's own model connection "
-    "(Codex or Claude, on your sign-in; no API key), to write the page. Writing questions sends the "
-    "page, its points, and as context the case-series teaching points in its specialty and your "
-    "open flags on the topic. The weekly review sends each page's title, summary and section "
+    "(Codex or Claude, on your sign-in; no API key), to write the page. "
+    "The weekly review sends each page's title, summary and section "
     "headings, to merge pages and write pages again. Nothing else; no source file is sent."
 )
 
@@ -43,26 +34,12 @@ class CompileIn(Strict):
     pass
 
 
-class BoardAdvance(Strict):
-    question_id: RecordId
-    # Within one page's questions (Tutor mode from the Improvement Map), not the pass.
-    entry_id: RecordId | None = None
-    # "need": the page the learner model says needs it most (ADR 0031), not the pass.
-    focus: Literal["need"] | None = None
-
-
-class BoardAnswer(Strict):
-    question_id: RecordId
-    choice: Annotated[int, Field(ge=0, le=4)]
-
-
 DISSECTION_DISCLOSURE = (
     "Dissecting a pile is a standing consent: until you stop it, the agent sends batch after batch "
     "of the pile's excerpts -- their text, filenames, confidence labels and locations -- and the "
     "follow-up checks' claims with retrieved abstracts, as Build does, without a further prompt; "
     "then, per topic, the points built, to write each page, with one public PubMed search of the "
-    "topic's words for its literature review; then each page and its points, to write board "
-    "questions. In codex mode: " + CODEX_DESTINATION + " In claude mode: " + CLAUDE_DESTINATION
+    "topic's words for its literature review. In codex mode: " + CODEX_DESTINATION + " In claude mode: " + CLAUDE_DESTINATION
     + " The topic's words go to PubMed."
 )
 
@@ -105,14 +82,18 @@ def _page_payload(connection: sqlite3.Connection, entry: store.Entry) -> dict[st
     data["file_path"] = page_files.file_of(connection, entry.id)
     data["citations"] = store.cited_points(connection, list(entry.point_ids))
     data["literature"] = store.records_for_entry(connection, entry.id)
-    data["questions"] = [q.as_dict() for q in store.questions_for_entry(connection, entry.id) if q.status == "eligible"]
+    data.pop("question_count", None)
     return data
+
+
+def _counts(connection: sqlite3.Connection) -> dict[str, Any]:
+    return {key: value for key, value in store.entry_counts(connection).items() if not key.startswith("questions_")}
 
 
 def _state(request: Request, connection: sqlite3.Connection, mode: str) -> dict[str, Any]:
     task = getattr(request.app.state, "encyclopedia_task", None)
     return {
-        "counts": store.entry_counts(connection),
+        "counts": _counts(connection),
         "can_compile": mode in ("codex", "claude"),
         # Edit and delete work everywhere; away from the Mac they are applied there at its next sync.
         "can_edit": True,
@@ -133,7 +114,8 @@ def list_entries(
 ) -> dict[str, Any]:
     return {
         # The table of contents: every page, titles and counts only (feedback of 12 October).
-        "entries": store.contents(connection, q=(q or "").strip()[:100] or None),
+        "entries": [{key: value for key, value in entry.items() if key != "question_count"}
+                    for entry in store.contents(connection, q=(q or "").strip()[:100] or None)],
         # The subjects the pages are shelved under, in the map's own order.
         "specialties": [entry.as_dict() for entry in map_store.list_specialties(connection)],
         **_state(request, connection, mode),
@@ -148,7 +130,7 @@ def page(
 ) -> dict[str, Any]:
     """The page of the day; with random=true, another page, chosen now."""
     entry = store.random_page(connection, not_id=not_id) if random else store.page_of_the_day(connection)
-    counts = store.entry_counts(connection)
+    counts = _counts(connection)
     return {"page": None if entry is None else _page_payload(connection, entry), "counts": counts, "message": "" if entry else store.NO_PAGES}
 
 
@@ -158,7 +140,7 @@ async def compile_now(
     connection: sqlite3.Connection = Depends(get_connection),
     mode: str = Depends(get_model_mode),
 ) -> dict[str, Any]:
-    """Compile stale topics and write questions where a page has too few, in the background."""
+    """Compile stale encyclopedia topics in the background."""
     runner = getattr(request.app.state, "encyclopedia_runner", None)
     if mode not in ("codex", "claude") or runner is None:
         raise ConflictError("needs_model", WAITING)
@@ -247,7 +229,7 @@ def _away(request: Request) -> bool:
 
 @router.delete("/{entry_id}")
 def delete_page(entry_id: str, request: Request, connection: sqlite3.Connection = Depends(get_connection), mode: str = Depends(get_model_mode)) -> dict[str, Any]:
-    """Delete a page, its questions, cards and Markdown file, and never write it again
+    """Delete a page, its dependent records and Markdown file, and never write it again
     (feedback of 6 October). On the Mac, whose copy is the page's; the deletion reaches
     the phone at the next sync. Learning points and sources stay."""
     from ..storage import page_files
@@ -302,58 +284,3 @@ def revert_entry(
     page_files.set_edit(connection, entry_id, "")
     _sync_files(request)
     return _page_payload(connection, store.get_entry(connection, entry_id))
-
-
-# --- the board bank ------------------------------------------------------------------
-
-
-@board_router.get("")
-def board_overview(connection: sqlite3.Connection = Depends(get_connection)) -> dict[str, Any]:
-    return store.board_overview(connection)
-
-
-@board_router.get("/next")
-def board_next(
-    entry_id: str | None = None,
-    focus: Literal["need"] | None = None,
-    connection: sqlite3.Connection = Depends(get_connection),
-) -> dict[str, Any]:
-    """The question to ask now, without its key. Idempotent, so a refresh keeps your place.
-    With entry_id, one page's questions instead of the shuffled pass; with focus=need, the
-    page the learner model says needs it most (ADR 0031)."""
-    if not entry_id and focus == "need":
-        entry_id = learner.most_needed_entry(connection, kind="board")
-    if entry_id:
-        return store.next_for_page(connection, entry_id).as_dict()
-    return store.next_question(connection).as_dict()
-
-
-@board_router.post("/answer")
-def board_answer(payload: BoardAnswer, connection: sqlite3.Connection = Depends(get_connection)) -> dict[str, Any]:
-    """Check a choice against the key. Local: nothing leaves this machine."""
-    question = store.get_question(connection, payload.question_id)
-    if question.id not in set(store.eligible_board_ids(connection)):
-        raise ConflictError("not_eligible", "This question is no longer eligible; a point it cites was held or its page was rewritten.")
-    attempt = store.record_attempt(connection, question, payload.choice)
-    return {
-        "attempt": attempt.as_dict(),
-        "question": question.as_dict(include_answer=True),
-        "citations": store.cited_points(connection, list(question.point_ids)),
-    }
-
-
-@board_router.post("/advance")
-def board_advance(payload: BoardAdvance, connection: sqlite3.Connection = Depends(get_connection)) -> dict[str, Any]:
-    asked = store.get_question(connection, payload.question_id)
-    if payload.focus == "need" and not payload.entry_id:
-        entry_id = learner.most_needed_entry(connection, kind="board", not_entry=asked.entry_id)
-        if entry_id:
-            return store.next_for_page(connection, entry_id, not_id=payload.question_id).as_dict()
-    if payload.entry_id:
-        return store.next_for_page(connection, payload.entry_id, not_id=payload.question_id).as_dict()
-    return store.advance_question(connection, payload.question_id).as_dict()
-
-
-@board_router.get("/history")
-def board_history(limit: int = 20, connection: sqlite3.Connection = Depends(get_connection)) -> list[dict[str, Any]]:
-    return store.recent_attempts(connection, limit=max(1, min(int(limit), 200)))

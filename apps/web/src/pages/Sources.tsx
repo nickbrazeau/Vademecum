@@ -1,7 +1,7 @@
 /**
  * Sources: the library everything else is built from.
  *
- * This is the intake, not the study surface — Today and Tutor are where the
+ * This is the intake, not the study surface — The Encyclopedia and podcasts are where the
  * material is actually used. Piles are grouped by tier confidence, which is
  * how much you trust the material and nothing else.
  */
@@ -247,8 +247,7 @@ function PilePanel({ pile, onChanged }: { pile: Pile; onChanged: () => void }) {
     setFailure(null)
     const held = [
       [pile.source_count, 'file'],
-      [pile.point_count, 'learning point'],
-      [pile.question_count, 'question']
+      [pile.point_count, 'learning point']
     ]
       .filter(([count]) => Number(count) > 0)
       .map(([count, label]) => `${count} ${label}${count === 1 ? '' : 's'}`)
@@ -420,7 +419,7 @@ export function Piles({ reloadToken = 0 }: { reloadToken?: number } = {}) {
                             <span className="title">{pile.title}</span>
                             <span className="row-meta">
                               {pile.source_count} files · {pile.item_count} notes ·{' '}
-                              {pile.point_count} points · {pile.question_count} questions ·{' '}
+                              {pile.point_count} points ·{' '}
                               {coverageLabel(pile.coverage)}
                             </span>
                           </span>

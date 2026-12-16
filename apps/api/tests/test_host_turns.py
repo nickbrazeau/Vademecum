@@ -16,6 +16,8 @@ from fastapi.testclient import TestClient
 from conftest import LOCAL_ORIGIN, refusing_factory
 from fake_model import FakeArticle, FakeProvider
 from test_end_to_end import ASSESSMENT, EVIDENCE, GRADE, LECTURE, QUOTE, SYNTHESIS, ABSTRACT
+SYNTHESIS = {**SYNTHESIS, "points": [{**point, "questions": []} for point in SYNTHESIS["points"]]}
+
 from vademecum.app import create_app
 from vademecum.config import Settings
 from vademecum.model import prompts, schemas
@@ -94,15 +96,6 @@ def test_health_says_this_process_runs_no_model(host: TestClient) -> None:
     assert health["model_calls_configured"] is False
 
 
-def test_the_disclosures_name_chatgpt_not_codex(host: TestClient) -> None:
-    pile_id, _ = seed(host)
-    preview = host.get(f"/api/piles/{pile_id}/build/preview").json()
-    assert "your own ChatGPT" in preview["disclosure"]["destination"]
-    assert "no API key" in preview["disclosure"]["destination"]
-    assert "Codex" not in preview["disclosure"]["destination"]
-    overview = host.get("/api/tutor").json()
-    assert overview["mode"] == "host"
-    assert "Codex" not in overview["disclosure"]["destination"]
 
 
 def test_a_build_is_a_sequence_of_pending_turns(host: TestClient, provider: FakeProvider) -> None:
@@ -138,10 +131,7 @@ def test_a_build_is_a_sequence_of_pending_turns(host: TestClient, provider: Fake
     assert provider.queries == ['"septic shock"'], "PubMed was asked by the server, not by ChatGPT"
 
     after_evidence = submit(host, pile_id, after_synthesis["next"]["turn_id"], EVIDENCE).json()
-    assert after_evidence["next"]["kind"] == "assessment"
-    assert "How is resuscitation guided" in after_evidence["next"]["material"]
-
-    done = submit(host, pile_id, after_evidence["next"]["turn_id"], ASSESSMENT).json()
+    done = after_evidence
     assert done["next"] is None
     assert done["run"]["status"] == "succeeded", done["run"]
     assert done["run"]["point_count"] == 1
@@ -149,7 +139,7 @@ def test_a_build_is_a_sequence_of_pending_turns(host: TestClient, provider: Fake
     points = host.get("/api/points").json()
     assert points[0]["support"] == "evidence_supported"
     assert points[0]["evidence"][0]["pmid"] == "30012345"
-    assert host.get("/api/tutor").json()["eligible"] == 1
+    assert done["run"]["question_count"] == 0
     assert host.get(f"/api/piles/{pile_id}/build/status").json()["awaiting_host"] is False
 
 
@@ -258,92 +248,14 @@ def build_bank(host: TestClient) -> tuple[str, str, dict]:
     return pile_id, source_id, question
 
 
-def test_grading_is_two_halves_around_chatgpt(host: TestClient) -> None:
-    _, _, question = build_bank(host)
-
-    asked = host.post(
-        "/api/tutor/grade", json={"question_id": question["id"], "answer": "Serial lactate."}
-    )
-    assert asked.status_code == 200, asked.text
-    body = asked.json()
-    assert body["attempt"] is None
-    assert body["refused"] == "host_mode"
-    assert "ChatGPT" in body["message"]
-    turn = body["pending"]
-    assert turn["kind"] == "grading"
-    assert turn["rules"] == prompts.GRADING_DEVELOPER
-    assert turn["output_schema"] == schemas.GRADING_SCHEMA
-    assert "Serial lactate." in turn["material"]
-    assert "By serial lactate measurement." in turn["material"]
-    assert "lecture.txt" not in turn["material"], "four things, and nothing else"
-    assert "reference_answer" not in body["question"]
-
-    recorded = host.post(
-        "/api/tutor/grade/submit", json={"turn_id": turn["turn_id"], "result": GRADE}
-    )
-    assert recorded.status_code == 200, recorded.text
-    result = recorded.json()
-    assert result["attempt"]["outcome"] == "partially_correct"
-    assert result["attempt"]["graded_by"] == "model"
-    assert "answer" not in result["attempt"]
-    assert result["question"]["reference_answer"]
-
-    history = host.get("/api/tutor/history").json()
-    assert len(history) == 1
-    assert history[0]["asked_prompt"] == question["prompt"]
-
-    again = host.post("/api/tutor/grade/submit", json={"turn_id": turn["turn_id"], "result": GRADE})
-    assert again.status_code == 409
-    assert again.json()["error"]["code"] == "already_submitted"
 
 
-def test_a_grade_that_does_not_match_the_schema_is_refused(host: TestClient) -> None:
-    _, _, question = build_bank(host)
-    turn = host.post(
-        "/api/tutor/grade", json={"question_id": question["id"], "answer": "Lactate."}
-    ).json()["pending"]
-    refused = host.post(
-        "/api/tutor/grade/submit",
-        json={"turn_id": turn["turn_id"], "result": {**GRADE, "outcome": "brilliant"}},
-    )
-    assert refused.status_code == 422
-    assert refused.json()["error"]["code"] == "invalid_submission"
-    assert host.get("/api/tutor/history").json() == []
 
 
-def test_a_grade_for_a_question_that_moved_is_not_recorded(host: TestClient) -> None:
-    _, source_id, question = build_bank(host)
-    turn = host.post(
-        "/api/tutor/grade", json={"question_id": question["id"], "answer": "Lactate."}
-    ).json()["pending"]
-    # The source is excluded while ChatGPT is grading: the question is held.
-    assert host.patch(f"/api/sources/{source_id}", json={"excluded": True}).status_code == 200
-    response = host.post(
-        "/api/tutor/grade/submit", json={"turn_id": turn["turn_id"], "result": GRADE}
-    )
-    assert response.status_code == 200
-    body = response.json()
-    assert body["attempt"] is None
-    assert body["refused"] in {"stale", "not_eligible"}
-    assert host.get("/api/tutor/history").json() == []
 
 
-def test_a_patient_specific_answer_is_a_boundary_not_a_turn(host: TestClient) -> None:
-    _, _, question = build_bank(host)
-    response = host.post(
-        "/api/tutor/grade",
-        json={"question_id": question["id"], "answer": "My patient is in front of me, should I give it?"},
-    )
-    assert response.status_code == 200
-    body = response.json()
-    assert body["refused"] == "patient_specific"
-    assert "pending" not in body
 
 
-def test_grade_submit_in_codex_mode_is_refused(client: TestClient) -> None:
-    response = client.post("/api/tutor/grade/submit", json={"turn_id": "turn_x", "result": {}})
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "host_mode_only"
 
 
 # --- the registry on its own --------------------------------------------------------

@@ -64,7 +64,7 @@ class McpSettings(BaseSettings):
     # to name absolute URLs, and taking them from the Host header would let a
     # request choose its own issuer.
     mcp_public_url: str = ""
-    # A grading turn may take up to the API's turn timeout (180 s by default),
+    # A generation turn may take up to the API's turn timeout (180 s by default),
     # so the client's budget is larger than that, not smaller.
     mcp_api_timeout: float = Field(default=240.0, gt=0, le=900)
     mcp_access_token_ttl: int = Field(default=3600, ge=60, le=86400)

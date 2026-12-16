@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import Request
@@ -24,12 +24,9 @@ from starlette.responses import Response
 from . import __version__
 from .api import errors, origin
 from .api import (
-    routes_cases,
     routes_encyclopedia,
-    routes_flashcards,
     routes_flags,
     routes_podcasts,
-    routes_socratic,
     routes_health,
     routes_literature,
     routes_maintenance,
@@ -37,13 +34,12 @@ from .api import (
     routes_model,
     routes_overview,
     routes_piles,
-    routes_reports,
     routes_schedule,
     routes_sources,
     routes_sync,
-    routes_tutor,
     routes_workspace,
     routes_notes,
+    routes_preferences,
 )
 from .appserver import ModelBridge
 from .appserver.transport import Transport
@@ -71,11 +67,9 @@ logger = logging.getLogger("vademecum")
 API_PREFIX = "/api"
 
 DESCRIPTION = (
-    "Local-first clinical-learning workspace, bound to loopback. Your material is stored "
-    "on Source. Two explicit actions transmit content, each after showing exactly what "
-    "would be sent: Build learning material sends the source excerpts you previewed, and "
-    "Grade sends one question, its reference answer and your typed answer. Both go to "
-    "OpenAI through the local Codex process using ChatGPT sign-in; no API key is used. "
+    "Vademecum lite: a local-first encyclopedia and podcast workspace, bound to loopback. "
+    "Build sends the source excerpts you previewed to your signed-in assistant; page and "
+    "podcast generation use the material their disclosures describe. No API key is used. "
     "The literature watch sends short public topic words to PubMed and no learning content."
 )
 
@@ -766,16 +760,12 @@ def create_app(
             from .model.schedule import BuildScheduler
 
             from .model.flags_filing import filer_for
-            from .model.reports import parser_for
-
-            read_reports = parser_for(owner.database_path, owner.turn_factory)
             file_flags = filer_for(owner.database_path, owner.turn_factory)
 
             async def before_builds() -> int:
-                """Exam reports read, then unfiled flags filed (ADR 0020, 0021)."""
-                count = int(await read_reports() or 0)
+                """File topic requests before building encyclopedia material."""
                 await file_flags()
-                return count
+                return 0
 
             # The encyclopedia (ADR 0023): compiled from what the builds made,
             # after them, on "Compile now", and by the dissection agent; one
@@ -822,52 +812,10 @@ def create_app(
                 review_due=encyclopedia_review_due if unattended else None,
             )
             app.state.build_scheduler.start()
-            # The Case Series hub (ADR 0022): fixed public requests on a
-            # timer, off until chosen, and only on Domi; teaching points on
-            # the Mac's own model connection.
-            from .literature.cases import build_fetch_groups
-            from .model.case_hub import CaseHub
-
-            groups = (
-                build_fetch_groups(
-                    pubmed_fetcher=app.state.literature_fetcher,
-                    timeout=resolved.literature_request_timeout,
-                    max_results=resolved.cases_max_results,
-                    contact_email=resolved.literature_contact_email,
-                )
-                if resolved.cases_enabled
-                else []
-            )
-            app.state.case_hub = CaseHub(
-                database_path=owner.database_path,
-                groups=groups,
-                turn_factory=owner.turn_factory if resolved.model_provider in ("codex", "claude") else None,
-                model_mode=resolved.model_provider,
-                fetches_here=resolved.cases_enabled and resolved.sync_role_name == "domi",
-                feed_timeout=resolved.literature_request_timeout,
-                contact_email=resolved.literature_contact_email,
-                default_interval_hours=resolved.cases_interval_hours,
-            )
-            app.state.case_hub.start()
             app.state.host_turns = owner.host_turns
             app.state.literature_watcher = owner.watcher
             if resolved.model_provider in ("codex", "claude"):
                 app.state.turn_factory = owner.turn_factory
-            # The Socratic relay (feedback of 6 October): the phone's copy queues tutor
-            # turns; the Mac, when the owner has the tutor open there, answers them.
-            if resolved.sync_role_name == "foris" and resolved.sync_accept_token:
-                from .model.relay import Relay
-
-                app.state.relay = Relay()
-            if (
-                resolved.sync_role_name == "domi"
-                and resolved.sync_peer_url
-                and resolved.resolved_sync_token()
-                and resolved.model_provider in ("codex", "claude")
-            ):
-                relay_task = asyncio.create_task(_relay_loop(owner.database_path, resolved, owner.turn_factory))
-                app.state.relay_task = relay_task
-
             # The learner's folder (ADR 0012): laid out now, and scanned in the
             # background from the first moment, so a folder with hundreds of new
             # files never keeps the web app from opening.
@@ -927,7 +875,7 @@ def create_app(
             await app.state.model_bridge.aclose()
 
     app = FastAPI(
-        title="Vademecum",
+        title="Vademecum lite",
         version=__version__,
         description=DESCRIPTION,
         lifespan=lifespan,
@@ -958,19 +906,11 @@ def create_app(
 
     for router in (
         routes_health.router,
-        routes_cases.router,
         routes_encyclopedia.router,
-        routes_encyclopedia.board_router,
-        routes_flashcards.router,
-        routes_flashcards.preferences_router,
-        routes_flashcards.activity_router,
-        routes_socratic.router,
         routes_podcasts.router,
         routes_piles.router,
-        routes_reports.router,
         routes_schedule.router,
         routes_sources.router,
-        routes_tutor.router,
         routes_literature.router,
         routes_flags.router,
         routes_overview.router,
@@ -978,6 +918,7 @@ def create_app(
         routes_model.router,
         routes_workspace.router,
         routes_notes.router,
+        routes_preferences.router,
         routes_media.router,
         routes_sync.router,
     ):
@@ -994,6 +935,8 @@ def create_app(
             # for afresh every time: a browser that reused a stored page kept showing an old
             # app after an update (feedback of 8 October). Hashed build files under /assets
             # are immutable and cached as before.
+            if path == "api" or path.startswith("api/"):
+                raise HTTPException(status_code=404, detail="Not found")
             fresh = {"Cache-Control": "no-cache"}
             candidate = (dist / path).resolve()
             if path and dist in candidate.parents and candidate.is_file():

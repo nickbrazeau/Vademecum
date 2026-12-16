@@ -275,86 +275,10 @@ def _wait_for(client: TestClient, predicate, *, timeout: float = 10.0):
     raise AssertionError("the hub did not get there in time")
 
 
-def test_a_refresh_gathers_the_series_and_writes_checked_notes_on_the_mac(tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False)
-    app = create_app(settings, transport_factory=refusing_factory())
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        hub = app.state.case_hub
-        hub._groups = _groups()  # noqa: SLF001 - the seam for the fetches
-        turns = CaseTurns()
-        hub._turn_factory = turns  # noqa: SLF001
-
-        before = c.get("/api/cases/settings").json()
-        assert before["enabled"] is False and before["fetches_here"] is True and before["can_synthesise"] is True
-        assert "nothing of yours" in before["disclosure"] and "work of its authors" in before["credit"]
-        assert c.get("/api/cases").json()["entries"] == []
-
-        started = c.post("/api/cases/refresh")
-        assert started.status_code == 202, started.text
-        done = _wait_for(c, lambda p: p["counts"]["total"] == 3 and p["counts"]["pending"] == 0)
-        by_series = {entry["series"]: entry for entry in done["entries"]}
-        assert [entry["external_id"] for entry in done["entries"]] == ["10.1056/NEJMcps1", "540", "10.1056/NEJMcpc1"], "newest first"
-
-        podcast = by_series["curbsiders"]
-        assert podcast["status"] == "synthesised"
-        assert [p["point"] for p in podcast["points"]] == ["Measure both gaps early."], "the invented point was dropped"
-        assert podcast["think_first"] == ["What widens an osmolar gap?"]
-        assert podcast["specialty_id"] == "nephrology"
-        assert podcast["credit"] == "Paul Williams", "named in the notes, so credited"
-        assert podcast["series_short"] == "The Curbsiders" and podcast["subseries"] == "Hotcakes"
-        assert podcast["snippet"].startswith("Pearls:") and "text" not in podcast
-
-        article = by_series["nejm_cpc"]
-        assert article["points"] == [], "a title alone yields prompts, never points"
-        assert article["think_first"] == ["What widens an osmolar gap?"]
-        assert article["credit"] == "A Author", "the publisher's authors are kept; the model cannot overwrite them"
-        assert article["url"].startswith("https://www.nejm.org/doi/full/")
-        assert len(turns.prompts) == 3
-        assert "the title is all the publisher offers" in next(p for p in turns.prompts if "An Echo Unheard" in p)
-
-        after = c.get("/api/cases/settings").json()
-        assert after["last_refresh"]["reason"] == "requested"
-        assert after["last_refresh"]["fetched"] == {"curbsiders": {"new": 1, "error": ""}, "nejm": {"new": 2, "error": ""}}
-        assert after["last_refresh"]["synthesised"] == 3 and after["running"] is False
-
-        filtered = c.get("/api/cases", params={"series": "nejm_cps"}).json()["entries"]
-        assert [entry["title"] for entry in filtered] == ["An Echo Unheard"]
-        assert c.get("/api/cases", params={"q": "osmolar"}).json()["counts"]["total"] == 3
-        assert c.get("/api/cases", params={"series": "nope"}).status_code == 409
-
-        # Switch it on: the loop wakes, refreshes again, and finds nothing new.
-        on = c.put("/api/cases/settings", json={"enabled": True, "interval_hours": 2, "series": {"nejm_cps": False}}).json()
-        assert on["enabled"] is True and on["interval_hours"] == 2.0 and on["series"]["nejm_cps"] is False
-        again = c.post("/api/cases/refresh")
-        assert again.status_code in (202, 409)
-        settled = _wait_for(c, lambda p: p["counts"]["total"] == 3)
-        assert settled["counts"]["pending"] == 0
 
 
-def test_foris_shows_the_hub_but_does_not_fetch(tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False, model_provider="host", sync_role="foris")
-    app = create_app(settings, transport_factory=refusing_factory())
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        described = c.get("/api/cases/settings").json()
-        assert described["fetches_here"] is False and described["can_synthesise"] is False
-        assert "Domi gathered" in described["note"]
-        refused = c.post("/api/cases/refresh")
-        assert refused.status_code == 409 and refused.json()["error"]["code"] == "not_here"
-        assert c.get("/api/cases").json()["entries"] == []
 
 
-def test_host_mode_fetches_but_the_notes_wait(tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False, model_provider="host")
-    app = create_app(settings, transport_factory=refusing_factory())
-    with TestClient(app, base_url=LOCAL_ORIGIN) as c:
-        hub = app.state.case_hub
-        hub._groups = _groups()  # noqa: SLF001
-        described = c.get("/api/cases/settings").json()
-        assert described["fetches_here"] is True and described["can_synthesise"] is False
-        assert "codex or claude mode" in described["note"]
-        assert c.post("/api/cases/refresh").status_code == 202
-        gathered = _wait_for(c, lambda p: p["counts"]["total"] == 3)
-        assert all(entry["status"] == "new" for entry in gathered["entries"])
 
 
 def test_case_entries_sync_from_domi_and_export() -> None:

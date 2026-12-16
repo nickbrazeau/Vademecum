@@ -73,10 +73,10 @@ async def test_no_tool_result_carries_a_filesystem_path(mcp_client: Client, mcp_
         await call(mcp_client, "list_piles", {}),
         await call(mcp_client, "get_pile", {"pile_id": pile["id"]}),
         await call(mcp_client, "build_preview", {"pile_id": pile["id"]}),
-        await call(mcp_client, "tutor_overview", {}),
+        await call(mcp_client, "encyclopedia_list", {}),
         await call(mcp_client, "literature_topics", {}),
         await call(mcp_client, "get_model_status", {}),
-        await call(mcp_client, "get_improvement_map", {}),
+        await call(mcp_client, "podcast_list", {}),
     ]
     data_dir = str(mcp_settings.resolve_data_dir())
     for body in bodies:
@@ -159,4 +159,5 @@ def test_the_readme_describes_the_mcp_server_honestly() -> None:
 def test_agents_md_records_the_mcp_boundary() -> None:
     text = AGENTS.read_text(encoding="utf-8").lower()
     assert "mcp" in text
-    assert "0008" in text
+    assert "app_request" in text
+    assert "allowlist" in text

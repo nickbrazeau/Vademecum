@@ -34,8 +34,8 @@ There are two ways to add material:
    antifungal's mechanism, spectrum and toxicity, share a page with a section each, and new
    points are added to the page rather than starting another. Every paragraph names the
    points and sources it rests on, so you can always see where a statement came from.
-4. **Questions and cards.** Board-style questions and flashcards are written from each page,
-   then checked against the page before they are asked.
+4. **Podcasts.** Ask for an episode about a subject in your encyclopedia. The assistant writes
+   a two-host script from the pages, and the Mac renders the audio on-device.
 
 Once you turn on **Build in the background** (on Foundation), the Mac builds whenever it is
 awake, one batch at a time, and carries on where it left off after sleeping. It uses your

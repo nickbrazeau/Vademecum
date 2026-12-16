@@ -6,12 +6,12 @@ on your own plan. Vademecum uses that assistant as its model. It never asks for 
 ## Install
 
 ```sh
-git clone https://github.com/nickbrazeau/Vademecum.git
-cd Vademecum
+cd /path/to/Vademecum
+git switch vademecum-lite
 ./scripts/install.sh
 ```
 
-The installer says what it does as it goes:
+Use the checkout containing the lite branch. The installer says what it does as it goes:
 
 1. Finds Python 3.12 or newer. If there is none, it offers to install it with Homebrew.
 2. Installs the Vademecum server and its MCP server into a virtualenv inside the checkout.
@@ -41,7 +41,7 @@ Restart the ChatGPT app or Claude Desktop, then ask:
 
 > Show me my Vademecum cover sheet.
 
-The assistant then has Vademecum's tools: Today, the tutors, flags, the map and builds.
+The assistant then has Vademecum's tools: Today, sources, encyclopedia pages, podcasts and builds.
 
 Where your data lives:
 

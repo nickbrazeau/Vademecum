@@ -1,4 +1,4 @@
-"""Today, the Improvement Map, piles, sources and the learning bank."""
+"""Today, notes, piles, sources and the encyclopedia learning points."""
 
 from __future__ import annotations
 
@@ -28,32 +28,10 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         meta=tool_meta(APP_URI, invoking="Opening Vademecum…", invoked="Vademecum"),
     )
     async def get_today() -> dict[str, Any]:
-        """The owner's cover sheet: one flashcard to recall from where the learner model
-        says it helps most (put the front, wait for an answer, then the back), what is held for
-        review, unread literature updates, where the Tutor cycle stands, recent
-        knowledge-gap flags and a summary of the source library. Start here when
-        the owner asks what is new or what to look at. Nothing counts down and
-        nothing is owed; do not present any number as a target."""
+        """The owner's cover sheet: the encyclopedia page of the day, source
+        build progress, held points, unread literature and recent topic flags.
+        Start here when the owner asks what is new or what to read or hear."""
         return await call(api.get("/api/today"))
-
-    @mcp.tool(annotations=READ)
-    async def get_improvement_map() -> dict[str, Any]:
-        """Where the owner's knowledge gaps are, grouped by topic: open and
-        addressed flag counts per topic, when each was last flagged, and the
-        specialty the owner filed it under. A map of gaps, not a work list."""
-        return await call(api.get("/api/improvement-map"))
-
-    @mcp.tool(annotations=READ)
-    async def study_next() -> dict[str, Any]:
-        """What to study next, from the owner's learner model (ADR 0031): up to five
-        topics, interleaved across specialties, each with its state (not yet tried,
-        still forming, fading, holding), why it was chosen, what the estimate rests
-        on, and one suggested step (read the page, board questions, flashcards, a
-        Socratic session, or add a source). Use it when the owner asks what to work on,
-        for example on a drive home, and offer the first step. These are suggestions to
-        take or leave: present no number as a target, and do not call anything due or owed."""
-        found = await call(api.get("/api/learner"))
-        return {"plan": found.get("plan", []), "states": found.get("states", [])}
 
     @mcp.tool(annotations=READ)
     async def notes_search(
@@ -86,7 +64,7 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
     async def list_piles() -> dict[str, Any]:
         """The source library: every pile with its tier-confidence rating
         (Low/Medium/High -- the owner's judgment of the material, never a
-        measure of mastery), counts of sources, learning points and questions,
+        measure of mastery), counts of sources and learning points,
         and how much of its text has been through a build."""
         return listing(await call(api.get("/api/piles")))
 
@@ -180,7 +158,7 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         ],
     ) -> dict[str, Any]:
         """Remove a source from Vademecum: its stored original, its passages,
-        and the learning points and questions that rest only on it are held
+        and the learning points that rest only on it are held
         or retired by the API's own rules. Not undoable. Removing a file from
         the source folder does not do this; only this does. Ask the owner
         first and name the file."""
@@ -241,7 +219,7 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
             Field(
                 description=(
                     "True to exclude this source from every future build and hold the "
-                    "questions built from it; False to include it again."
+                    "learning points built from it; False to include it again."
                 )
             ),
         ] = None,

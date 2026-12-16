@@ -130,10 +130,7 @@ def test_a_round_trip_carries_the_bank_out_and_the_work_back(pair, tmp_path: Pat
     # And the original file came across by name, verified by digest.
     assert next((tmp_path / "away" / "attachments" / "sources").glob("*.txt")).read_bytes() == LECTURE.encode()
 
-    # Foris: the phone works. A Tutor answer, self-assessed; a flag; a pile note.
-    question = away.get("/api/tutor/next").json()["question"]
-    away.post("/api/tutor/reveal", json={"question_id": question["id"]})
-    away.post("/api/tutor/self-assess", json={"question_id": question["id"], "answer": "Serial lactate.", "outcome": "correct"})
+    # Topic requests and pile notes sync back to Source.
     away.post("/api/flags", json={"text": "Unsure about vasopressor choice"})
     away.patch(f"/api/piles/{pile['id']}", json={"description": "Read on the train"})
 
@@ -141,8 +138,6 @@ def test_a_round_trip_carries_the_bank_out_and_the_work_back(pair, tmp_path: Pat
     assert second["pulled"] > 0 and second["applied"] > 0
 
     # Domi has the attempt, the flag and the note; nothing was duplicated.
-    history = home.get("/api/tutor/history").json()
-    assert len(history) == 1 and history[0]["outcome"] == "self_assessed"
     assert [f["text"] for f in home.get("/api/flags").json()] == ["Unsure about vasopressor choice"]
     assert home.get(f"/api/piles/{pile['id']}").json()["description"] == "Read on the train"
 
@@ -224,9 +219,7 @@ def test_the_lean_scope_carries_records_and_cited_passages_but_no_files(pair, tm
     appendix = away.get(f"/api/sources/{sources['appendix.txt']['id']}").json()
     assert appendix["segments_preview"] == []
 
-    # The Tutor works on foris from what came across.
-    question = away.get("/api/tutor/next").json()["question"]
-    assert question is not None
+    assert away.get("/api/encyclopedia").json()["counts"]["stale"] >= 1
     # And a second round moves nothing.
     assert run_sync(home_app, away, scope="lean")["pushed"] == 0
 

@@ -82,6 +82,8 @@ CROSS_ORIGIN = {
 }
 
 
+RETIRED_FEATURES = frozenset({"tutor", "flashcards", "socratic", "reports", "improvement-map", "learner", "activity", "cases"})
+
 def register(
     mcp: MCPServer,
     store: AccessStore,
@@ -132,13 +134,13 @@ def register(
                     + f"<details><summary>Use passphrase instead</summary>{form}</details>"
                 )
                 headers = pages.PASSKEY_HEADERS
-            lead = "Your Vademecum: Today, your sources, the Tutor, the Improvement Map and the Case Series."
+            lead = "Your Vademecum lite: encyclopedia pages, podcast episodes, notes and sources."
         else:
             form = pages.learner_forms(LOGIN_PATH, "", approve_label="Sign in", register_label="Create my workspace", deny=False)
             lead = "Your desk: upload material, manage your sources, export or delete your workspace."
         body = f"""
 <h1>Sign in to Vademecum</h1>
-<p>{lead} Building and grading happen in your assistant. {pages.BOUNDARY}</p>
+<p>{lead} Generation uses your assistant. {pages.BOUNDARY}</p>
 {pages.notice(error)}
 {form}
 """
@@ -384,6 +386,12 @@ def register(
             logger.info("desk_cross_origin_refused")
             return JSONResponse(CROSS_ORIGIN, status_code=403, headers={"Cache-Control": "no-store"})
         path = request.path_params["path"]
+        if path.split("/", 1)[0] in RETIRED_FEATURES:
+            return JSONResponse(
+                {"error": {"code": "not_found", "message": "That feature is not part of Vademecum lite.", "fields": []}},
+                status_code=404,
+                headers={"Cache-Control": "no-store"},
+            )
         headers = {name: value for name, value in request.headers.items() if name.lower() in FORWARDED_REQUEST_HEADERS}
         headers[TOKEN_HEADER] = token
         try:
@@ -418,6 +426,12 @@ def register(
     @mcp.custom_route("/{path:path}", methods=["GET"], include_in_schema=False)
     async def desk(request: Request) -> Response:
         path = request.path_params["path"]
+        if path.split("/", 1)[0] in RETIRED_FEATURES:
+            return JSONResponse(
+                {"error": {"code": "not_found", "message": "That feature is not part of Vademecum lite.", "fields": []}},
+                status_code=404,
+                headers={"Cache-Control": "no-store"},
+            )
         candidate = (root / path).resolve() if path else root
         if path and root in candidate.parents and candidate.is_file():
             headers = (

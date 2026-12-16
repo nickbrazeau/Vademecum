@@ -25,7 +25,7 @@ router = APIRouter(prefix="/build/schedule", tags=["schedule"])
 
 STANDING_CONSENT = (
     "With building in the background on, each batch sends the next unbuilt excerpts of a pile -- their text, "
-    "filenames, confidence labels and locations -- and the follow-up checks' claims, questions and "
+    "filenames, confidence labels and locations -- and the follow-up checks' claims and "
     "retrieved abstracts, without a further prompt, until you turn it off. Once a week it also "
     "reviews the encyclopedia, sending each page's title, summary and section headings, to merge "
     "pages and write pages again. "

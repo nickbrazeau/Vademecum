@@ -5,10 +5,10 @@ and yours is in nobody else's.
 
 | Where | What is there | Who can read it |
 |---|---|---|
-| Your computer | Everything: sources, pages, questions, notes, answers | You |
-| Your cloud copy (optional, on your Cloudflare account) | What the phone needs: pages, questions, cards, notes, podcast audio | You, signed in with Face ID or your passphrase |
+| Your computer | Everything: sources, pages, notes, podcast scripts and audio | You |
+| Your cloud copy (optional, on your Cloudflare account) | What the phone needs: pages, notes, podcast audio | You, signed in with Face ID or your passphrase |
 | Its backups (in your Cloudflare bucket) | The cloud copy's records, sealed | Only with the key your computer keeps |
-| ChatGPT or Claude | What you or the Tutor send in a conversation | You, under that service's own terms |
+| ChatGPT or Claude | What you or the generation tools send in a conversation | You, under that service's own terms |
 
 ## Signing in on the phone
 
@@ -28,3 +28,9 @@ still have everything, and a new cloud copy is filled again by syncing.
 
 Vademecum is for learning. Do not put patient identifiers or anything covered by HIPAA in a
 source, a note or a flag.
+
+## Earlier records
+
+Lite does not delete records created in version 1. Historical questions, cards and attempts
+can remain in your workspace, sync, exports and backups, even though lite does not expose
+the study features. Keep a backup when changing editions.

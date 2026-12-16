@@ -34,7 +34,7 @@ def test_an_empty_workspace_says_so_rather_than_inventing_anything(
     client: TestClient,
 ) -> None:
     body = client.get("/api/today").json()
-    assert body["recall"] == {"card": None, "unit": None}
+    assert body["page"] is None and "recall" not in body
     assert body["recent_flags"] == []
     assert body["open_flag_count"] == 0
     assert body["sources"]["total"] == 0
@@ -47,12 +47,10 @@ def test_the_literature_section_explains_an_empty_watch(client: TestClient) -> N
     assert "no literature topics" in body["literature"]["message"].lower()
 
 
-def test_tutor_reports_an_empty_bank_honestly(client: TestClient) -> None:
+def test_today_focuses_on_pages_and_sources(client: TestClient) -> None:
     body = client.get("/api/today").json()
-    assert body["tutor"]["eligible"] == 0
-    assert body["tutor"]["message"]
-    # Nothing that reads as a queue to clear.
-    assert "due" not in body["tutor"]["message"].lower()
+    assert body["encyclopedia"]["entries"] == 0
+    assert "tutor" not in body and "recall" not in body and "dashboard" not in body
 
 
 def test_raw_plain_text_notes_are_not_presented_as_learning_points(
@@ -63,7 +61,7 @@ def test_raw_plain_text_notes_are_not_presented_as_learning_points(
     client.post(f"/api/piles/{pile['id']}/items", json={"title": "Lactate clearance"})
 
     body = client.get("/api/today").json()
-    assert body["recall"]["card"] is None
+    assert body["page"] is None
 
 
 def test_a_built_point_appears_with_its_support_stated(
@@ -74,7 +72,7 @@ def test_a_built_point_appears_with_its_support_stated(
 
     # A point with no citations settles as uncertain and is held. That is the honest
     # outcome, not a bug.
-    assert sheet["recall"]["card"] is None
+    assert sheet["page"] is None
     assert sheet["held"]["points"] == 1
 
 

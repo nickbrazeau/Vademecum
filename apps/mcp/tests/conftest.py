@@ -23,9 +23,7 @@ import pytest
 from tests.mcp_support import (  # noqa: I001
     ABSTRACT,
     API_ORIGIN,
-    ASSESSMENT,
     EVIDENCE,
-    GRADE,
     MCP_ORIGIN,
     SYNTHESIS,
 )
@@ -68,8 +66,7 @@ def anyio_backend() -> str:
 
 @pytest.fixture
 def turns() -> ScriptedTurns:
-    script = ScriptedTurns(synthesis=[SYNTHESIS], evidence=[EVIDENCE], assessment=[ASSESSMENT])
-    script.grading = [GRADE]
+    script = ScriptedTurns(synthesis=[SYNTHESIS], evidence=[EVIDENCE])
     return script
 
 

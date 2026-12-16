@@ -62,7 +62,7 @@ describe('the quick-flag shortcut', () => {
     stubApi()
     const user = userEvent.setup()
     render(<App />)
-    await screen.findByRole('heading', { name: /recall one thing/i })
+    await screen.findByRole('heading', { name: /your pages and podcasts/i })
 
     expect(screen.queryByRole('heading', { name: /flag a knowledge gap/i })).not.toBeInTheDocument()
     await user.keyboard('{Meta>}k{/Meta}')
@@ -86,15 +86,25 @@ describe('the shell', () => {
     expect(nav).toHaveTextContent('Today')
     expect(nav).toHaveTextContent('Foundation')
     expect(nav).not.toHaveTextContent('Sources')
-    expect(nav).toHaveTextContent('Tutor')
-    expect(nav).toHaveTextContent('Improvement Map')
+    expect(nav).not.toHaveTextContent('Tutor')
+    expect(nav).not.toHaveTextContent('Improvement Map')
     expect(nav).not.toHaveTextContent('Case Series')
     expect(nav).not.toHaveTextContent('Construction')
     expect(nav).toHaveTextContent('Encyclopedia')
     // Flashcards are inside the Tutor; the Socratic tutor is on Experimental (feedback of 16 October).
     expect(nav).not.toHaveTextContent('Flashcards')
-    expect(nav).toHaveTextContent('Experimental')
+    expect(nav).not.toHaveTextContent('Experimental')
     expect(nav).toHaveTextContent('Settings')
+  })
+
+  it.each(['/tutor', '/flashcards', '/map', '/experimental'])('opens a retired bookmark %s on the lite home', async (path) => {
+    const calls = stubApi()
+    window.history.pushState({}, '', path)
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Your pages and podcasts' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Recall one thing' })).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Sections' })).not.toHaveTextContent(/Tutor|Flashcards|Improvement Map|Experimental/)
+    expect(calls.mock.calls.map(([url]) => url).join(' ')).not.toMatch(/\/api\/(tutor|flashcards|improvement-map|socratic)/)
   })
 
   it('navigates without a page load', async () => {
@@ -161,7 +171,7 @@ describe('the cover sheet', () => {
   it('does not invent anything to fill an empty workspace', async () => {
     stubApi()
     render(<App />)
-    expect(await screen.findByRole('heading', { name: /recall one thing/i })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: /your pages and podcasts/i })).toBeVisible()
     expect(screen.queryByRole('list', { name: /generated points/i })).not.toBeInTheDocument()
   })
 })

@@ -51,26 +51,6 @@ def test_the_client_refuses_a_host_nobody_confirmed() -> None:
     assert HttpsFetcher("example.org", timeout=5, owner_confirmed=frozenset({"example.org"}))
 
 
-def test_a_feed_is_proposed_without_contact_then_added_on_confirmation(tmp_path: Path, monkeypatch) -> None:
-    contacted: list[str] = []
-
-    def fake_fetch(fetcher, url, series):
-        contacted.append(url)
-        return feeds.parse_feed(RSS, series)
-
-    monkeypatch.setattr(feeds, "fetch_feed", fake_fetch)
-    settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False, sync_role="domi")
-    with TestClient(create_app(settings, transport_factory=refusing_factory()), base_url=LOCAL_ORIGIN) as client:
-        asked = client.post("/api/cases/feeds", json={"url": "https://example.org/feed.xml"}).json()
-        assert asked["host"] == "example.org" and "contact example.org" in asked["ask"] and contacted == []
-        added = client.post("/api/cases/feeds", json={"url": "https://example.org/feed.xml", "confirm": True})
-        if added.status_code == 409 and added.json()["error"]["code"] == "on_the_mac":
-            pytest.skip("this test node does not fetch case series")
-        body = added.json()
-        assert contacted == ["https://example.org/feed.xml"] and body["new"] == 1
-        settings_now = client.get("/api/cases/settings").json()
-        assert settings_now["feeds"][0]["host"] == "example.org" and settings_now["series"][body["feed"]["id"]] is True
-        assert client.delete(f"/api/cases/feeds/{body['feed']['id']}").json()["removed"] is True
 
 
 def test_feeds_survive_saving_the_other_settings(connection) -> None:

@@ -194,8 +194,8 @@ export function LiteratureSettings({ onChecked }: { onChecked: () => void }) {
 
 
   const current: Settings | null = settings.result.state === 'ready' ? settings.result.value : null
-  const map = useLoad(() => api.improvementMap(), [token])
-  const specialties = map.result.state === 'ready' ? map.result.value.specialties : []
+  const encyclopedia = useLoad(() => api.encyclopediaList(), [token])
+  const specialties = encyclopedia.result.state === 'ready' ? encyclopedia.result.value.specialties : []
   const [newJournal, setNewJournal] = useState('')
 
   const savePreferences = async (input: { preferred_journals?: string[]; guidelines_first?: boolean }) => {

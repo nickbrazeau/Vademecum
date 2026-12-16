@@ -1,7 +1,18 @@
-# Vademecum
+# Vademecum lite
 
-*Vade mecum*: "go with me". A personal tutor and learning workspace for clinicians, built
-from the material you trust, that fits into the few minutes a day you actually have.
+*Vade mecum*: "go with me". A personal clinical-learning workspace that turns the material
+you trust into an encyclopedia and podcast episodes for the minutes you actually have.
+
+## Version bookmarks
+
+- **Vademecum version 1:** branch `vademecum-version-1`, annotated tag `vademecum-v1`,
+  original commit `9ec6541`. This preserves the complete workspace before the lite fork.
+- **Vademecum lite:** branch `vademecum-lite`; its first completed checkpoint is tagged
+  `vademecum-lite-v1`.
+
+Lite focuses on source intake, encyclopedia generation and podcasts. Question banks,
+flashcards, tutors, grading and the Improvement Map are outside this edition. Existing
+records remain available to exports and backups; switching editions does not delete them.
 
 ## Why this exists
 
@@ -25,15 +36,11 @@ Vademecum is meant to fill that gap:
   go into a source folder. Each file sits in a pile you rate by how much you trust it.
   Vademecum turns them into an encyclopedia of pages. Every paragraph names the passage it
   rests on.
-- **Fit the minutes you have.** Flashcards on a spacing schedule, board-style questions, a
-  Socratic tutor you can talk to by voice, and a two-host podcast lecture on a topic, built
-  from your own pages, for the drive home. Both start from your gaps.
-- **Think, not just recall.** The Socratic tutor runs a case or a guideline review, picked from
-  topics ready in advance: open questions on the differential, the treatment options, the
-  knowledge underneath. When you end, it grades you on a rubric and names the gaps it heard;
-  each becomes a flag, or is marked still open.
-- **Know where the gaps are.** The Improvement Map models what you know and what is fading,
-  topic by topic. It points you to what to study next.
+- **Fit the minutes you have.** Ask for a two-host podcast lecture on a topic, built from
+  your own encyclopedia pages, for the drive home. The Mac writes the script and voices it
+  on-device.
+- **Keep your notes close.** Write Markdown notes, organize them in notebooks and choose
+  which ones become sources for your encyclopedia.
 - **Stay current.** Vademecum watches PubMed for the topics and subspecialties you choose, and
   shows new literature on Today with why it matters to you.
 
@@ -58,9 +65,11 @@ Vademecum is installed on your own Mac. Your records stay there, in
 
 ## Get started
 
+From the checkout containing the lite branch:
+
 ```sh
-git clone https://github.com/nickbrazeau/Vademecum.git
-cd Vademecum
+cd /path/to/Vademecum
+git switch vademecum-lite
 ./scripts/install.sh
 ```
 
@@ -74,28 +83,26 @@ Then follow the tutorials, also on the [project website](https://nicholasbrazeau
 2. [Add your first sources](docs/tutorials/02-first-sources.md)
 3. [A day with Vademecum: ten minutes at a time](docs/tutorials/03-a-day-with-vademecum.md)
 4. [On your phone, and in ChatGPT or Claude](docs/tutorials/04-phone-and-assistants.md)
-5. [The Improvement Map and spaced repetition](docs/tutorials/05-improvement-map.md)
+5. [From encyclopedia pages to a podcast](docs/tutorials/05-page-to-podcast.md)
 6. [Your data: where it lives and who can read it](docs/tutorials/06-your-data.md)
 
 ## Where things are
 
 | | |
 |---|---|
-| `apps/api` | The Vademecum server: FastAPI and SQLite, ingest, the encyclopedia, tutoring, sync |
+| `apps/api` | The Vademecum server: FastAPI and SQLite, ingest, the encyclopedia, podcasts, sync |
 | `apps/web` | The web app (React) |
 | `apps/mcp` | The MCP server that ChatGPT and Claude connect to |
 | `deploy/cloudflare` | The optional always-awake copy ([how to deploy it](deploy/cloudflare/README.md)) |
 | `docs/adr` | Every design decision, with its reasons |
-| `docs/technical-overview.md` | The full technical description: privacy boundary, configuration, tests |
+| `docs/technical-overview.md` | Version-1 technical reference (historical); lite changes are in ADR 0040 |
 | `AGENTS.md` | The product's rules, for anyone (or any coding agent) changing it |
 
 ## Roadmap
 
-1. **Architecture.** Done: local install, source folder, encyclopedia, tutors, podcast, phone
-   sync.
-2. **Pedagogy.** In progress: a learner model behind the Improvement Map, with retrieval
-   practice, spacing and interleaving to decide what you see next.
-3. **Design.** Making the app calmer, clearer and easier to use day to day.
+1. **Source to page.** Reliable source intake, citation checks and encyclopedia compilation.
+2. **Page to podcast.** Topic-focused scripts, on-device audio and listening on the phone.
+3. **Design.** A calmer workspace centered on reading, generating and listening.
 
 Work happens in the open. Every change runs the full test suite
 ([CI](.github/workflows/ci.yml)).

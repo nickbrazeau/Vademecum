@@ -38,9 +38,9 @@ function RunReport({ run }: { run: Run }) {
       </p>
       {run.status === 'succeeded' ? (
         <p className="body">
-          {run.point_count} learning points and {run.question_count} questions were made from{' '}
+          {run.point_count} learning points were made from{' '}
           {run.excerpt_count} excerpts across {run.source_count} files. {run.held_count} were held
-          back for review and are not eligible for Tutor.
+          back for review.
         </p>
       ) : null}
       {run.status === 'failed' ? (
@@ -240,7 +240,7 @@ export function BuildPanel({ pileId, onChanged }: { pileId: string; onChanged: (
           <BatchCoverageNote coverage={preview.coverage} />
           <p className="muted small">
             {preview.excerpt_count} source excerpts · {preview.excerpt_chars} characters for synthesis.
-            Follow-up evidence and question checks also send the generated learning material with
+            Follow-up evidence checks also send the generated learning material with
             selected passages and retrieved abstracts. Public topic searches go to PubMed.
           </p>
 

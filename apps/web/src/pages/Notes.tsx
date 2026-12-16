@@ -2,7 +2,7 @@
  * Notes (ADR 0032, feedback of 10 October): the owner's own notebooks, each holding notes
  * that can hold notes of their own, written in Markdown. The same on the Mac and the
  * phone; on the Mac each note is also a Markdown file in the source folder, and a note
- * marked "Use as a source" is built into pages, questions and cards.
+ * marked "Use as a source" is built into encyclopedia pages and podcasts.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -244,7 +244,7 @@ function Editor({
         checked={note.use_as_source}
         disabled={busy}
         onChange={(on) => void act(() => api.changeNote(note.id, { use_as_source: on }))}
-        hint="built into pages, questions and cards as low-confidence material"
+        hint="built into encyclopedia pages and podcasts as low-confidence material"
       />
       <details className="support-details">
         <summary>Move or delete</summary>

@@ -22,7 +22,6 @@ from . import sources as source_store
 from .flags import UNSORTED_TOPIC, list_flags
 from .learning import bank_summary
 from .piles import TIERS
-from .tutor import overview as tutor_overview
 
 RECENT_FLAGS_LIMIT = 5
 LITERATURE_LIMIT = 6
@@ -70,7 +69,6 @@ def cover_sheet(
 ) -> dict[str, Any]:
     # on_day chooses the page of the day (ADR 0023); nothing else here rotates by date.
     bank = bank_summary(connection)
-    tutor = tutor_overview(connection)
 
     try:
         # Best first, as the owner's thumbs have shaped it (feedback of 10 October).
@@ -89,26 +87,19 @@ def cover_sheet(
     page_payload = None
     if page is not None:
         page_payload = page.as_dict()
+        page_payload.pop("question_count", None)
         page_payload["citations"] = encyclopedia_store.cited_points(connection, list(page.point_ids))
-    encyclopedia_counts = encyclopedia_store.entry_counts(connection)
-
-    from . import activity
-    from . import cases as case_store
-    from . import learner
+    encyclopedia_counts = {key: value for key, value in encyclopedia_store.entry_counts(connection).items() if not key.startswith("questions_")}
 
     return {
-        "dashboard": activity.dashboard(connection),
-        "new_cases": [case.as_dict() for case in case_store.new_cases(connection)],
         "page": page_payload,
         "encyclopedia": {
             **encyclopedia_counts,
             "message": "" if page is not None else encyclopedia_store.NO_PAGES,
             "review": encyclopedia_store.review_summary(connection),
         },
-        "recall": learner.recall_prompt(connection),
         "held": {
             "points": bank["points_held"],
-            "questions": bank["questions_held"],
             "needs_re_review": bank["points_needing_re_review"],
             "reasons": bank["hold_reasons"],
         },
@@ -117,13 +108,6 @@ def cover_sheet(
             "updates": [{**update.as_dict(), "rating": rated.get(update.record_id, 0)} for update in updates],
             "topic_count": topic_count,
             "message": NO_LITERATURE if topic_count == 0 else "",
-        },
-        "tutor": {
-            "eligible": tutor.eligible,
-            "held": tutor.held,
-            "answered_total": tutor.answered_total,
-            "cycle": tutor.cycle.as_dict(),
-            "message": "" if tutor.eligible else NO_MATERIAL,
         },
         "recent_flags": [
             flag.as_dict()

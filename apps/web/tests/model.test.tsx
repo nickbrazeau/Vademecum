@@ -414,14 +414,14 @@ describe('retry and restart', () => {
 })
 
 describe('what this sends', () => {
-  it('separates connection controls from explicit Build and Grade and opted-in topic checks', async () => {
+  it('separates connection controls from explicit Build, compile and podcast generation and opted-in topic checks', async () => {
     stubApi()
     render(<Model />)
     const section = within(screen.getByRole('region', { name: /what this sends/i }))
     expect(
       section.getByText(/sign-in and status controls do not send your notes or answers/i)
     ).toBeVisible()
-    expect(section.getByText(/Build includes source excerpts and follow-up evidence and question checks/i)).toBeVisible()
+    expect(section.getByText(/Build includes source excerpts and follow-up evidence checks/i)).toBeVisible()
     expect(section.getByText(/weekly literature checks, if you enable them/i)).toBeVisible()
   })
 
