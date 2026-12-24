@@ -49,7 +49,16 @@ def get_hub(request: Request) -> CaseHub | None:
     return getattr(request.app.state, "case_hub", None)
 
 
-def _settings_payload(hub: CaseHub | None, connection: sqlite3.Connection) -> dict[str, Any]:
+def _settings_payload(hub: CaseHub | None, connection: sqlite3.Connection, *, pilot: bool = False) -> dict[str, Any]:
+    if pilot:
+        return {
+            **store.get_settings(connection),
+            "fetches_here": False, "can_synthesise": False, "running": False,
+            "last_refresh": None, "counts": {}, "catalogue": store.catalogue(connection),
+            "note": "Choose the series to include when your program provides cases.",
+            "disclosure": "Saving these preferences contacts no publishers.",
+            "credit": "",
+        }
     if hub is None:
         described: dict[str, Any] = {
             **store.get_settings(connection),
@@ -94,7 +103,7 @@ def list_cases(
 
 @router.get("/settings")
 def read_settings(request: Request, connection: sqlite3.Connection = Depends(get_connection)) -> dict[str, Any]:
-    return _settings_payload(get_hub(request), connection)
+    return _settings_payload(get_hub(request), connection, pilot=request.app.state.settings.pilot_enabled)
 
 
 @router.put("/settings")
@@ -104,6 +113,9 @@ def write_settings(
     connection: sqlite3.Connection = Depends(get_connection),
 ) -> dict[str, Any]:
     """Turn the hub on or off. Opt-in: it is off until chosen, and only Domi fetches."""
+    if request.app.state.settings.pilot_enabled:
+        store.set_settings(connection, enabled=False, interval_hours=store.DEFAULT_INTERVAL_HOURS, series=payload.series)
+        return _settings_payload(None, connection, pilot=True)
     store.set_settings(connection, enabled=payload.enabled, interval_hours=payload.interval_hours, series=payload.series)
     hub = get_hub(request)
     if hub is not None:

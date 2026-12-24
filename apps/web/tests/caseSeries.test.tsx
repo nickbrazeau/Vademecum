@@ -106,10 +106,14 @@ describe('where the Case Series comes from', () => {
     expect((calls.filter((call) => call.url === '/api/cases/feeds').at(-1)?.body as { confirm: boolean }).confirm).toBe(true)
   })
 
-  it('on Foris offers nothing to set', async () => {
-    stubApi({ settings: { fetches_here: false } })
+  it('on Foris lets a resident choose case series without feed controls', async () => {
+    const calls = stubApi({ settings: { fetches_here: false } })
     render(<HubSettings onChanged={() => undefined} />)
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Turn the hub/ })).not.toBeInTheDocument())
+    expect(await screen.findByRole('heading', { name: 'Case series' })).toBeInTheDocument()
+    expect(screen.getByLabelText(/The Curbsiders Internal Medicine Podcast/)).toBeChecked()
     expect(screen.queryByLabelText(/Add a feed/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText(/The Curbsiders Internal Medicine Podcast/))
+    await userEvent.click(screen.getByRole('button', { name: 'Save case preferences' }))
+    await waitFor(() => expect(calls.some((call) => call.method === 'PUT' && call.url === '/api/cases/settings')).toBe(true))
   })
 })

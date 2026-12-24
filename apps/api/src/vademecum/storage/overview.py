@@ -167,8 +167,8 @@ def topic_pages(connection: sqlite3.Connection, topics: list[str]) -> dict[str, 
     }
 
 
-def improvement_map(connection: sqlite3.Connection) -> dict[str, Any]:
-    """Where the gaps are, grouped by topic. A map, not a work list."""
+def improvement_map(connection: sqlite3.Connection, *, include_legacy: bool = True) -> dict[str, Any]:
+    """Group resident flags and reported areas without opening legacy banks in the pilot."""
     rows = connection.execute(
         """
         SELECT topic,
@@ -193,11 +193,8 @@ def improvement_map(connection: sqlite3.Connection) -> dict[str, Any]:
     # buried under the pile the system has not filed yet.
     topics.sort(key=lambda gap: (gap.topic is None, -gap.open_flags, gap.topic or ""))
 
-    covered = connection.execute(
-        "SELECT topic, COUNT(*) AS n FROM learning_point_topics"
-        " GROUP BY topic ORDER BY n DESC LIMIT 40"
-    ).fetchall()
-    clusters = topic_clusters(connection)
+    clusters = topic_clusters(connection) if include_legacy else {}
+    areas = reports_store.areas_for_map(connection)
     specialties = map_store.list_specialties(connection)
     assigned = map_store.topic_specialties(connection)
 
@@ -205,7 +202,7 @@ def improvement_map(connection: sqlite3.Connection) -> dict[str, Any]:
         entry = map_store.specialty_for(topic, assigned, specialties)
         return None if entry is None else entry.as_dict()
 
-    return {
+    result = {
         "topics": [
             {
                 **gap.as_dict(),
@@ -214,6 +211,20 @@ def improvement_map(connection: sqlite3.Connection) -> dict[str, Any]:
             }
             for gap in topics
         ],
+        "report_areas": areas,
+        "specialties": [entry.as_dict() for entry in specialties],
+        "positions": map_store.positions(connection),
+        "unfiled_flag_count": sum(gap.open_flags for gap in topics if gap.topic is None),
+    }
+    if not include_legacy:
+        return result
+
+    covered = connection.execute(
+        "SELECT topic, COUNT(*) AS n FROM learning_point_topics"
+        " GROUP BY topic ORDER BY n DESC LIMIT 40"
+    ).fetchall()
+    return {
+        **result,
         "covered_topics": [
             {
                 "topic": row["topic"],
@@ -226,15 +237,8 @@ def improvement_map(connection: sqlite3.Connection) -> dict[str, Any]:
         "links": topic_links(connection),
         # Each flagged topic's encyclopedia pages, and pages that share learning points
         # (feedback of 6 October): the map's lines between flags run through these.
-        **topic_pages(connection, [gap.topic for gap in topics if gap.topic] + [a["topic"] for a in reports_store.areas_for_map(connection)]),
-        # What the learner's exam reports say, by content area (ADR 0020).
-        "report_areas": reports_store.areas_for_map(connection),
-        "specialties": [entry.as_dict() for entry in specialties],
-        "positions": map_store.positions(connection),
+        **topic_pages(connection, [gap.topic for gap in topics if gap.topic] + [a["topic"] for a in areas]),
         "confidences": confidence_summary(connection),
-        "unfiled_flag_count": sum(
-            gap.open_flags for gap in topics if gap.topic is None
-        ),
         "bank": bank_summary(connection),
     }
 

@@ -1,0 +1,20 @@
+# The API: the only process that opens residents' records. It listens on this machine only.
+[Unit]
+Description=Vademecum API
+After=network.target nftables.service
+
+[Service]
+User=vademecum
+EnvironmentFile=/etc/vademecum/vademecum.env
+ExecStart=/opt/vademecum/current/venv/bin/python -m vademecum
+Restart=always
+RestartSec=3
+# The voices take over a gigabyte while an episode is read. If memory runs out, that
+# episode is given up and the desk stays.
+MemoryMax=2800M
+OOMPolicy=continue
+ReadWritePaths=/var/lib/vademecum
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target

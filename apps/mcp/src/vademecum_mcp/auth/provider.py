@@ -23,7 +23,7 @@ from mcp.server.auth.provider import (
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
 from ..config import CONSENT_PATH, SCOPE
-from .store import MAX_CLIENTS, AccessStore
+from .store import AccessStore
 
 REUSED_REFRESH = (
     "That refresh token was already used. Every connection from this client has "
@@ -50,8 +50,11 @@ class OwnerAuthorizationServer:
         resource_url: str,
         access_ttl: int,
         refresh_ttl: int,
+        assistants: frozenset[str] | None = None,
     ) -> None:
         self.store = store
+        # The sites an approval may be sent back to, or None for any HTTPS site.
+        self.assistants = assistants
         self.public_url = public_url.rstrip("/")
         self.resource_url = canonical(resource_url)
         self.access_ttl = access_ttl
@@ -73,12 +76,10 @@ class OwnerAuthorizationServer:
                     "invalid_redirect_uri",
                     "Redirect URIs must be HTTPS, or HTTP to localhost.",
                 )
-        if self.store.count_clients() >= MAX_CLIENTS:
-            raise RegistrationError(
-                "invalid_client_metadata",
-                "Too many clients are registered with this Vademecum. Run "
-                "`scripts/mcp.sh revoke-all` on Source to clear them.",
-            )
+            # Anyone can register a client and call it "Claude". An approval must not be sent to a stranger.
+            if secure and self.assistants is not None and (host not in self.assistants or parts.port not in (None, 443)):
+                raise RegistrationError(
+                    "invalid_redirect_uri", "This server only connects to the assistants its operator allows.")
         self.store.save_client(client_info)
 
     # --- authorization --------------------------------------------------

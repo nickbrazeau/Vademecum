@@ -233,7 +233,7 @@ def test_upload_build_tutor_and_literature_are_real_browser_flows(served, page):
     assert source["status"] == "extracted"
     assert source["char_count"] == len(LECTURE.strip())
     expect(page.locator(".source").get_by_text("study-lecture.txt", exact=True)).to_be_visible()
-    expect(pile.locator(".muted.small")).to_have_text(
+    expect(pile).to_contain_text(
         "1 files · 0 notes · 0 points · 0 questions · "
         f"0 of {len(LECTURE.strip())} extracted-text characters processed"
     )
@@ -251,7 +251,7 @@ def test_upload_build_tutor_and_literature_are_real_browser_flows(served, page):
     send.click()
     expect(page.locator(".run-report")).to_contain_text("Finished", timeout=30_000)
     expect(page.locator(".run-report")).to_contain_text("2 questions")
-    expect(pile.locator(".muted.small")).to_have_text(
+    expect(pile).to_contain_text(
         "1 files · 0 notes · 1 points · 2 questions · fully processed"
     )
     assert [call["kind"] for call in served.turns.calls] == [
@@ -262,6 +262,8 @@ def test_upload_build_tutor_and_literature_are_real_browser_flows(served, page):
     page.screenshot(path=str(served.data_dir.parent / "sources-built.png"), full_page=True)
 
     page.get_by_role("navigation", name="Sections").get_by_text("Tutor", exact=True).click()
+    questions = page.get_by_role("button", name=re.compile("^Board questions"))
+    questions.click()
     expect(page.get_by_role("heading", name="Question", exact=True)).to_be_visible()
     prompt = page.locator(".prompt")
     first = prompt.inner_text()
@@ -299,6 +301,7 @@ def test_upload_build_tutor_and_literature_are_real_browser_flows(served, page):
     draft = "I am working through the order of the steps."
     answer.fill(draft)
     page.reload(wait_until="networkidle")
+    questions.click()
     expect(page.locator(".prompt")).to_have_text(second)
     expect(answer).to_have_value(draft)
     assert _api_read(page, "/api/tutor/next")["question"]["id"] == second_id
@@ -316,6 +319,7 @@ def test_upload_build_tutor_and_literature_are_real_browser_flows(served, page):
     assert len(served.turns.prompts("grading")) == 1
     assert len(_api_read(page, "/api/tutor/history")) == 1
     page.reload(wait_until="networkidle")
+    questions.click()
     expect(answer).to_have_value(refused_answer)
 
     # A dispatched timeout must retain the draft and offer labelled self-assessment.
@@ -341,19 +345,22 @@ def test_upload_build_tutor_and_literature_are_real_browser_flows(served, page):
     assert next_cycle["cycle"]["cycle_number"] == first_state["cycle"]["cycle_number"] + 1
     assert next_cycle["question"]["id"] == first_id
     page.reload(wait_until="networkidle")
+    questions.click()
     expect(page.locator(".prompt")).to_have_text(first)
 
     # A watch is separately opted into; a manual check works while weekly is off.
-    page.get_by_role("navigation", name="Sections").get_by_text("Today", exact=True).click()
+    nav = page.get_by_role("navigation", name="Sections")
+    nav.get_by_text("Settings", exact=True).click()
     literature = page.locator("#literature-settings")
     expect(literature).to_be_visible()
-    weekly = literature.get_by_role("checkbox")
+    weekly = literature.get_by_role("switch", name="Check weekly while Vademecum is running")
     expect(weekly).not_to_be_checked()
     assert _api_read(page, "/api/literature/settings")["weekly_enabled"] is False
-    suggested = literature.get_by_role("region", name="Suggested watch topics")
-    expect(suggested).to_contain_text(f'Search words: "{TOPIC}"')
+    literature.get_by_text("Suggested watch topics", exact=True).click()
+    suggested = literature.get_by_role("table", name="Suggested topics")
+    expect(suggested).to_contain_text(f'"{TOPIC}"')
     with _response(page, "/api/literature/topics") as added_topic:
-        suggested.get_by_role("button", name=f"Watch {TOPIC}", exact=True).click()
+        suggested.get_by_role("switch", name=f"Watch {TOPIC}", exact=True).click()
     assert added_topic.value.status == 201
     assert added_topic.value.json()["query"] == f'"{TOPIC}"'
     assert _api_read(page, "/api/literature/settings")["weekly_enabled"] is False
@@ -368,10 +375,13 @@ def test_upload_build_tutor_and_literature_are_real_browser_flows(served, page):
     assert served.provider.queries[0] == f'"{TOPIC}"'
     assert all(query == f'"{TOPIC}"' for query in served.provider.queries[1:])
     expect(weekly).not_to_be_checked()
+    nav.get_by_text("Today", exact=True).click()
+    page.get_by_text("New in the literature", exact=True).click()
     expect(page.locator(".update").first).to_contain_text(TOPIC)
     expect(page.locator(".update").first.get_by_role("link")).to_have_attribute(
         "href", "https://pubmed.ncbi.nlm.nih.gov/30012345/",
     )
+    nav.get_by_text("Settings", exact=True).click()
     with page.expect_response(lambda reply: reply.url.endswith("/literature/settings")
                               and reply.request.method == "PUT") as enabled:
         weekly.click()
@@ -379,13 +389,13 @@ def test_upload_build_tutor_and_literature_are_real_browser_flows(served, page):
     assert enabled.value.json()["running"] is True
     expect(weekly).to_be_checked()
     page.reload(wait_until="networkidle")
-    expect(page.locator("#literature-settings").get_by_role("checkbox")).to_be_checked()
+    expect(weekly).to_be_checked()
     with page.expect_response(lambda reply: reply.url.endswith("/literature/settings")
                               and reply.request.method == "PUT") as disabled:
-        page.locator("#literature-settings").get_by_role("checkbox").click()
+        weekly.click()
     assert disabled.value.json()["weekly_enabled"] is False
     assert disabled.value.json()["running"] is False
-    expect(page.locator("#literature-settings").get_by_role("checkbox")).not_to_be_checked()
+    expect(weekly).not_to_be_checked()
     _no_overflow(page)
     assert len(served.turns.prompts("grading")) == 2
     assert len(served.rows("SELECT id FROM sources")) == 1
@@ -393,10 +403,9 @@ def test_upload_build_tutor_and_literature_are_real_browser_flows(served, page):
 
 def test_shell_alias_and_private_storage_policy(served, page):
     page.goto(served.base + "/piles", wait_until="networkidle")
-    expect(page.get_by_role("heading", name="New pile", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="An empty pile", exact=True)).to_be_visible()
     navigation = page.get_by_role("navigation", name="Sections")
-    for label in ("Today", "Tutor", "Sources", "Model"):
-        expect(navigation.get_by_text(label, exact=True)).to_be_visible()
+    expect(navigation.get_by_role("link")).to_have_text(["Today", "Tutor", "Improvement Map", "ArXive", "Settings"])
     expect(page.get_by_role("contentinfo")).to_contain_text("not a substitute for clinical judgment")
     _no_overflow(page)
     health = _api_read(page, "/api/health")
@@ -418,3 +427,265 @@ def test_shell_alias_and_private_storage_policy(served, page):
     }""")
     assert cached_api == []
     assert served.turns.calls == [] and served.provider.queries == []
+
+
+def _put_recording(root, statement):
+    """Two seconds of silence where the narrator would have left the podcast."""
+    import lameenc
+
+    encoder = lameenc.Encoder()
+    encoder.set_bit_rate(64)
+    encoder.set_in_sample_rate(24000)
+    encoder.set_channels(1)
+    for database in (root / "learners").glob("*/vademecum.sqlite3"):
+        with closing(sqlite3.connect(database)) as db:
+            made = db.execute("SELECT id FROM gap_bundles WHERE instr(explanation, ?)", (statement,)).fetchall()
+        for (bundle,) in made:
+            (database.parent / "podcasts").mkdir(exist_ok=True)
+            recording = database.parent / "podcasts" / f"{bundle}.mp3"
+            recording.write_bytes(bytes(encoder.encode(b"\0\0" * 48000)) + bytes(encoder.flush()))
+            return
+    raise AssertionError("no such bundle")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
+    """Two actual browser sessions. No real credentials, content, or external requests."""
+    import json
+
+    from scripts.pilot_demo import hosted, populate
+
+    errors: list[str] = []
+    blocked: list[str] = []
+    with hosted() as demo:
+        student, faculty = populate(demo)
+
+        def sign_in(account):
+            context = browser.new_context(viewport={"width": width, "height": 900})
+
+            def local_only(route):
+                if route.request.url.startswith(demo.url + "/"):
+                    route.continue_()
+                else:
+                    blocked.append(route.request.resource_type)
+                    route.abort()
+
+            context.route("**/*", local_only)
+            tab = context.new_page()
+            tab.set_default_timeout(8000)
+            tab.on("pageerror", lambda error: errors.append(str(error)))
+            tab.on("console", lambda line: errors.append(line.text) if "Content Security Policy" in line.text else None)
+            tab.goto(demo.url + "/login")
+            tab.get_by_label("Handle", exact=True).fill(account.handle)
+            tab.get_by_label("Passphrase", exact=True).fill(account.passphrase)
+            tab.get_by_role("button", name="Sign in", exact=True).click()
+            expect(tab.get_by_role("navigation")).to_be_visible()
+            return tab
+
+        def button(tab, label):
+            return tab.get_by_role("button", name=label, exact=True)
+
+        resident = sign_in(student)
+        director = sign_in(faculty)
+        try:
+            nav = resident.get_by_role("navigation")
+            expect(nav.get_by_role("link")).to_have_text(["Today", "Tutor", "Improvement Map", "ArXive", "Settings"])
+            expect(nav).not_to_contain_text("Sources")
+            expect(director.get_by_role("navigation")).to_contain_text("Sources")
+            expect(button(director, "Flag a gap")).to_have_count(0)
+            expect(resident.get_by_text("Prepare for journal club", exact=True)).to_be_visible()
+            expect(resident.get_by_text("No study bundle yet", exact=True)).to_have_count(2)
+            expect(resident.get_by_text("Study bundle ready", exact=True)).to_have_count(1)
+            expect(resident.get_by_text("Study note available")).to_have_count(0)
+            _no_overflow(resident)
+            resident.screenshot(path=str(tmp_path / "pilot-today.png"), full_page=True)
+            topics = "See what other learners are reviewing"
+            expect(button(director, topics)).to_have_count(0)
+            button(resident, topics).click()
+            expect(resident.get_by_text("No topics to show yet. Small groups stay hidden.")).to_be_visible()
+            expect(button(resident, "Share my topic")).to_have_count(0)
+            button(resident, "Try a fictional example").click()
+            button(resident, "Surprise me").click()
+            _no_overflow(resident)
+            button(resident, "Draft my question").click()
+            expect(resident.get_by_label("What were you unsure about?")).not_to_have_value("")
+            resident.keyboard.press("Escape")
+            expect(resident.get_by_role("dialog")).not_to_be_visible()
+            button(resident, topics).click()
+            button(resident, "Comparison group").click()
+            expect(resident.get_by_role("heading", name="No study bundle yet")).to_be_visible()
+            expect(button(resident, "Clear this gap")).to_be_visible()
+
+            button(director, "Curriculum coverage").click()
+            expect(director.get_by_text("No matching passage", exact=True)).to_be_visible()
+            expect(director.get_by_text("Partial match", exact=True)).to_be_visible()
+            _no_overflow(director)
+            director.screenshot(path=str(tmp_path / "pilot-coverage.png"), full_page=True)
+
+            def check_examples(expected):
+                director.get_by_text("Test reference questions", exact=True).click()
+                director.get_by_label("Reference questions", exact=True).fill(
+                    "Comparison group\tMethods handout\t1\tSection 4\nUnlisted word\tNONE"
+                )
+                button(director, "Run reference check").click()
+                expect(director.get_by_text(f"{expected} of 2 searches returned the expected result.")).to_be_visible()
+                _no_overflow(director)
+
+            check_examples(1)
+            expect(director.get_by_text("Missing from the first five")).to_be_visible()
+            goal = director.get_by_role("listitem").filter(has_text="Describe a comparison group")
+            button(goal, "Add missing material").click()
+            director.get_by_label("Title", exact=True).fill("Methods handout")
+            director.get_by_label("Attribution and permission").fill("Original program handout")
+            director.get_by_label("Location", exact=True).fill("Section 4")
+            passage = "Write down which comparison group you selected before discussing the exercise."
+            director.get_by_label("Passage text").fill(passage)
+            expect(button(director, "Save for review")).to_be_disabled()
+            director.get_by_role("checkbox", name=re.compile("I confirm")).check()
+            _no_overflow(director)
+            button(director, "Save for review").click()
+            expect(director.get_by_text("On hold", exact=True)).to_be_visible()
+            button(director, "Activate source").click()
+            expect(button(director, "Put on hold")).to_be_visible()
+            expect(director.get_by_text("Approve study note")).to_have_count(0)
+            button(director, "Curriculum coverage").click()
+            expect(goal.get_by_text("All terms matched", exact=True)).to_be_visible()
+            check_examples(2)
+            expect(director.get_by_text("Found at position 1")).to_be_visible()
+
+            # The resident's assistant is the only model. These are the requests it would make.
+            study = "Name the comparison group before you discuss the result."
+            beyond = "Saying the choice aloud makes a later disagreement easier to notice."
+            with demo.desk(student) as assistant:
+                gaps = assistant.get("/api/flags").raise_for_status().json()
+                gap = "/api/flags/" + next(item["id"] for item in gaps if item["text"] == "Comparison group")
+                pending = assistant.post(gap + "/bundle/start", json={}).raise_for_status().json()
+                assert "Original program handout" not in str(pending)
+                handle = next(item["handle"] for item in pending["sources"] if item["text"] == passage)
+                assistant.post(gap + "/bundle", json={
+                    "turn": pending["turn"],
+                    "explanation": [
+                        {"text": study, "basis": "source", "handle": handle, "quote": passage},
+                        {"text": beyond, "basis": "new"},
+                    ],
+                    "flashcards": [{"front": f"Prompt {n}", "back": "The comparison group"} for n in range(3)],
+                    "podcast_script": [{"speaker": speaker, "text": " ".join(["baseline"] * 50)} for speaker in "AB" * 5],
+                }).raise_for_status()
+                button(resident, "Check for a study bundle").click()
+                expect(resident.get_by_role("heading", name="Waiting for its second check")).to_be_visible()
+                expect(resident.get_by_text(study, exact=True)).to_have_count(0)
+                check = assistant.post(gap + "/bundle/check/start", json={}).raise_for_status().json()
+                assistant.post(gap + "/bundle/check", json={"turn": check["turn"], "overall": "sound"}).raise_for_status()
+
+            button(resident, "Check for a study bundle").click()
+            expect(resident.get_by_text(study, exact=True)).to_be_visible()
+            expect(resident.get_by_text("From Methods handout", exact=True)).to_be_visible()
+            expect(resident.get_by_text("Goes beyond the program sources", exact=True)).to_be_visible()
+            expect(resident.get_by_text("not reviewed by faculty", exact=False).first).to_be_visible()
+            expect(resident.get_by_text("Original program handout")).to_have_count(0)
+            expect(resident.get_by_text("Section 4")).to_have_count(0)
+            resident.get_by_text("Prompt 0", exact=True).click()
+            expect(resident.get_by_text("The comparison group", exact=True).first).to_be_visible()
+            expect(resident.get_by_role("heading", name="Podcast · about 5 minutes")).to_be_visible()
+            expect(resident.get_by_text("There is no audio for this podcast.", exact=False)).to_be_visible()
+            _put_recording(demo.root, study)
+            button(resident, "Check for a study bundle").click()
+            button(resident, "Listen").click()
+            player = resident.get_by_label("Podcast", exact=True)
+            expect(player).to_be_visible()
+            resident.wait_for_function("() => document.querySelector('audio').duration > 1")
+            expect(resident.get_by_role("link", name="Save the audio")).to_be_visible()
+            _no_overflow(resident)
+            resident.screenshot(path=str(tmp_path / "pilot-bundle.png"), full_page=True)
+
+            # The statement beyond the sources reaches the director without the resident or the question.
+            button(director, "New material").click()
+            expect(director.get_by_text("Waiting for review · 2", exact=True)).to_be_visible()
+            expect(director.get_by_text(beyond, exact=True)).to_be_visible()
+            expect(director.get_by_text("Trial design")).to_have_count(0)
+            with demo.desk(faculty) as second:
+                batch = second.post("/api/director/proposals/review/start", json={}).raise_for_status().json()
+                assert all(set(item) == {"handle", "kind", "text", "beside"} for item in batch["proposals"])
+                assert "Trial design" not in str(batch) and "kgf_" not in str(batch)
+                second.post("/api/director/proposals/review", json={
+                    "turn": batch["turn"],
+                    "verdicts": [{"handle": item["handle"], "verdict": "accept"} for item in batch["proposals"]],
+                }).raise_for_status()
+            button(director, "Refresh").click()
+            expect(director.get_by_text("Added by the second assistant · 2", exact=True)).to_be_visible()
+            expect(director.get_by_text("Nothing is waiting.", exact=True)).to_be_visible()
+            expect(director.get_by_text("Active", exact=True)).to_have_count(2)
+            _no_overflow(director)
+            director.screenshot(path=str(tmp_path / "pilot-new-material.png"), full_page=True)
+
+            button(resident, "Clear this gap").click()
+            expect(resident.get_by_text("Gap cleared.", exact=False)).to_be_visible()
+            expect(resident.get_by_text("Trial design", exact=True)).to_be_visible()
+            expect(resident.locator(".arxive-list")).to_contain_text("1 review")
+            button(resident, "Reopen question").click()
+            expect(resident.get_by_text(study, exact=True)).to_be_visible()
+
+            # A director's hold reaches a bundle the resident has already been shown.
+            button(director, "Sources").click()
+            button(director, "Methods handout").click()
+            button(director, "Put on hold").click()
+            expect(button(director, "Activate source")).to_be_visible()
+            button(resident, "Check for a study bundle").click()
+            expect(resident.get_by_role("heading", name="A source changed")).to_be_visible()
+            expect(resident.get_by_text(study, exact=True)).to_have_count(0)
+            nav.get_by_text("Today").click()
+            button(resident, topics).click()
+            share = button(resident, "Share my topic")
+            expect(share).to_be_disabled()
+            resident.get_by_role("combobox", name=re.compile("Share one topic")).select_option("Evidence appraisal")
+            share.click()
+            expect(resident.get_by_text("You’ve contributed this week.")).to_be_visible()
+            expect(resident.get_by_text("No topics to show yet. Small groups stay hidden.")).to_be_visible()
+            nav.get_by_text("Improvement Map").click()
+            expect(resident.get_by_text("Everything you have flagged")).to_be_visible()
+            resident.get_by_text("Add an area from a report").click()
+            resident.get_by_label("Report label").fill("Mock exam")
+            resident.get_by_label("Exact report line").fill("Methods below benchmark")
+            resident.get_by_label("Area as written").fill("Methods")
+            resident.get_by_label("Reported standing").select_option("below")
+            button(resident, "Add report area").click()
+            expect(resident.get_by_text("Mock exam", exact=False)).to_be_visible()
+            _no_overflow(resident)
+            resident.get_by_text("Record an exam result").click()
+            resident.get_by_label("Exam", exact=True).fill("Sample exam")
+            resident.get_by_label("Score or result").fill("88")
+            button(resident, "Save result").click()
+            expect(resident.get_by_text("Sample exam", exact=True)).to_be_visible()
+
+            nav.get_by_text("Settings").click()
+            for label in ("Literature settings", "Case series", "Subspecialties to watch"):
+                expect(resident.get_by_text(label, exact=True)).to_be_visible()
+            expect(resident.get_by_text("Add a source")).to_have_count(0)
+            _no_overflow(resident)
+            button(resident, "Flag a gap").click()
+            resident.get_by_label("What were you unsure about?").fill("Private test question")
+            assert resident.evaluate("() => Object.keys(localStorage)") == []
+            button(resident, "Save flag").click()
+            expect(resident.get_by_text("Private test question", exact=True)).to_be_visible()
+            expect(director.get_by_text("Private test question", exact=True)).to_have_count(0)
+            resident.get_by_text("Export or delete my records").click()
+            with resident.expect_download() as downloaded:
+                resident.get_by_text("Download JSON").click()
+            tables = json.loads(downloaded.value.path().read_text())["tables"]
+            assert len(tables["knowledge_gap_flags"]) == 4
+            assert len(tables["learning_events"]) == 1
+            assert len(tables["board_scores"]) == 1
+            assert len(tables["exam_areas"]) == 1
+            resident.get_by_text("Delete my workspace", exact=True).click()
+            remove = button(resident, "Permanently delete my records")
+            expect(remove).to_be_disabled()
+            resident.get_by_label("Type “delete everything” to confirm").fill("delete everything")
+            remove.click()
+            expect(resident.get_by_role("heading", name="Sign in to Vademecum")).to_be_visible()
+            button(director, "Sources").click()
+            expect(button(director, "Methods handout")).to_be_visible()
+            assert blocked == [] and errors == []
+        finally:
+            resident.context.close()
+            director.context.close()
+    assert not demo.root.exists()

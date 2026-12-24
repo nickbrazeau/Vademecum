@@ -323,9 +323,9 @@ def test_text_is_made_speakable_and_kokoro_waits_for_its_files(tmp_path) -> None
     from vademecum.model import podcasts as service
     from vademecum.model.speakable import speakable
 
-    assert speakable("S. aureus: 2-4 mg/kg q8h vs. oral") == "Staphylococcus aureus: 2 to 4 milligrams per kilogram every 8 hours versus oral"
-    assert speakable("IgE ≥ 500 IU/mL (~70%) [3].") == "IgE greater than or equal to 500 international units per milliliter (about 70 percent)."
-    assert speakable("BP 90/60 mmHg on TMP/SMX") == "BP 90 over 60 millimeters of mercury on TMP SMX"
+    assert speakable("S. aureus: 2-4 mg/kg q8h vs. oral") == "Staphylococcus aureus: two to four milligrams per kilogram every eight hours versus oral"
+    assert speakable("IgE ≥ 500 IU/mL (~70%) [3].") == "IgE greater than or equal to five hundred international units per milliliter (about seventy percent)."
+    assert speakable("BP 90/60 mmHg on TMP/SMX") == "BP ninety over sixty millimeters of mercury on TMP SMX"
     assert not kokoro.ready(tmp_path) and kokoro.listed(tmp_path) == []
     assert service.default_voices(tmp_path) == service.DEFAULT_VOICES
     spoken: list[tuple[str, str]] = []

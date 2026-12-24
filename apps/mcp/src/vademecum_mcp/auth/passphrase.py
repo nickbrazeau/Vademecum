@@ -22,6 +22,10 @@ DKLEN = 32
 MAXMEM = 64 * 1024 * 1024
 
 
+# Checked when nobody has the handle, so that the wait does not tell a stranger which handles exist.
+NOBODY = f"scrypt${N}${R}${P}$" + base64.b64encode(bytes(16)).decode() + "$" + base64.b64encode(bytes(DKLEN)).decode()
+
+
 class WeakPassphrase(ValueError):
     pass
 

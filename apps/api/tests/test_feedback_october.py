@@ -45,7 +45,7 @@ def _page_with_question(connection, topic: str):
     return entry, pages.questions_for_entry(connection, entry.id)[0]
 
 
-def test_strengths_say_weak_and_strong_and_why_down_to_the_question(connection) -> None:
+def test_improvement_finder_uses_flags_as_the_source_and_board_results_as_reinforcement(connection) -> None:
     _, weak_q = _page_with_question(connection, "blastomycosis")
     _, strong_q = _page_with_question(connection, "candidemia")
     for _ in range(4):
@@ -59,7 +59,9 @@ def test_strengths_say_weak_and_strong_and_why_down_to_the_question(connection) 
     found = strengths.strengths(connection)
     group = next(g for g in found["specialties"] if g["id"] == "infectious-disease")
     by_topic = {t["topic"]: t for t in group["topics"]}
-    assert by_topic["blastomycosis"]["label"] == "weak" and by_topic["candidemia"]["label"] == "strong"
+    assert by_topic["blastomycosis"]["label"] == "weak"
+    assert by_topic["blastomycosis"]["score"] == -0.5, "only the open flag changes standing"
+    assert "candidemia" not in by_topic, "board results do not identify a new improvement area"
     assert "Board questions: 0 of 4 right." in by_topic["blastomycosis"]["reasons"]
     assert by_topic["blastomycosis"]["evidence"]["missed_questions"] == ["A blastomycosis vignette?"]
     assert by_topic["blastomycosis"]["evidence"]["flags"] == ["From a Socratic session: dimorphic fungi"]

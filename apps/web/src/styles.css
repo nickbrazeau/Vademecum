@@ -1236,11 +1236,6 @@ details.card-details[open] > summary {
 .flashcard-why {
   font-style: italic;
 }
-.tab-picker {
-  border: 0;
-  padding: 0;
-  margin: 0.5rem 0;
-}
 .tab-option {
   display: block;
   margin: 0.375rem 0;
@@ -1452,18 +1447,6 @@ details.card-details[open] > summary {
   margin: 0.75rem 0 0.25rem;
 }
 
-.tab-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  border-bottom: 1px solid var(--line);
-}
-.tab-move {
-  display: inline-flex;
-  gap: 0.25rem;
-}
-
 .daily-goal {
   margin-bottom: 0.75rem;
 }
@@ -1536,6 +1519,7 @@ details.card-details[open] > summary {
   cursor: pointer;
 }
 .switch-track {
+  pointer-events: none;
   width: 2.5rem;
   height: 1.4rem;
   border-radius: 0.7rem;
@@ -1674,15 +1658,6 @@ details[open].strength-topic > summary::before {
 .switch-hint {
   font-weight: normal;
 }
-.tab-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.tab-row .switch-row {
-  flex: 1;
-}
-
 .usage-row {
   display: flex;
   flex-direction: column;
@@ -1941,14 +1916,6 @@ details[open].strength-topic > summary::before {
 .today-recall .recall-next {
   margin-top: 1rem;
   color: var(--muted);
-}
-
-/* Today and Settings in the tab list: always shown, no switch (feedback of 10 October). */
-.tab-fixed {
-  display: flex;
-  flex-direction: column;
-  min-height: var(--tap);
-  justify-content: center;
 }
 
 /* Thumbs on a paper (feedback of 10 October): pressed reads as chosen. */

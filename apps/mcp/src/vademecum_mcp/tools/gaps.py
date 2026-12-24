@@ -13,7 +13,7 @@ from ._shared import READ, WRITE, call, listing
 FlagStatus = Literal["open", "addressed"]
 
 
-def register(mcp: MCPServer, api: ApiClient) -> None:
+def _personal(mcp: MCPServer, api: ApiClient) -> None:
     @mcp.tool(annotations=WRITE)
     async def flag_knowledge_gap(
         text: Annotated[
@@ -46,18 +46,9 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
             api.post("/api/flags", {"text": text, "topic": topic, "pile_id": pile_id})
         )
 
-    @mcp.tool(annotations=READ)
-    async def list_flags(
-        status: Annotated[FlagStatus | None, Field(description="open or addressed; omit for both.")] = None,
-        limit: Annotated[int, Field(ge=1, le=500)] = 50,
-    ) -> dict[str, Any]:
-        """The owner's Knowledge Gap Flags, newest first."""
-        flags = await call(api.get("/api/flags", params={"status": status, "limit": limit}))
-        return listing(flags)
-
     @mcp.tool(annotations=WRITE)
     async def update_flag(
-        flag_id: Annotated[str, Field(max_length=64)],
+        flag_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")],
         status: Annotated[
             FlagStatus | None,
             Field(description="'addressed' when the owner has closed the gap; 'open' to reopen it."),
@@ -75,3 +66,40 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         if not payload:
             return await call(api.get(f"/api/flags/{flag_id}"))
         return await call(api.patch(f"/api/flags/{flag_id}", payload))
+
+
+def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
+    @mcp.tool(annotations=READ)
+    async def list_flags(
+        status: Annotated[FlagStatus | None, Field(description="open or addressed; omit for both.")] = None,
+        limit: Annotated[int, Field(ge=1, le=500)] = 50,
+    ) -> dict[str, Any]:
+        """Your own knowledge gap flags, newest first."""
+        flags = await call(api.get("/api/flags", params={"status": status, "limit": limit}))
+        return listing(flags)
+
+    if not pilot:
+        _personal(mcp, api)
+        return
+
+    @mcp.tool(annotations=WRITE)
+    async def flag_knowledge_gap(
+        text: Annotated[str, Field(min_length=1, max_length=4000)],
+        topic: Annotated[str | None, Field(min_length=1, max_length=120)] = None,
+    ) -> dict[str, Any]:
+        """Save only a gap the resident explicitly wants flagged, in their own words.
+        Never infer one from a score or practice. No patient identifiers or patient-specific requests.
+        After saving, build its study bundle with build_gap_bundle.
+        """
+        return await call(api.post("/api/flags", {"text": text, "topic": topic}))
+
+    @mcp.tool(annotations=WRITE)
+    async def update_flag(
+        flag_id: Annotated[str, Field(pattern=r"^kgf_[A-Za-z0-9_-]{1,60}$")],
+        text: Annotated[str | None, Field(min_length=1, max_length=4000)] = None,
+        topic: Annotated[str | None, Field(min_length=1, max_length=120)] = None,
+        status: Literal["open"] | None = None,
+    ) -> dict[str, Any]:
+        """Edit or reopen a question when requested. To clear it use clear_gap."""
+        data = {"text": text, "topic": topic, "status": status}
+        return await call(api.patch(f"/api/flags/{flag_id}", {k: v for k, v in data.items() if v is not None}))

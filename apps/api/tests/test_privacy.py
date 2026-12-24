@@ -70,6 +70,7 @@ def test_no_response_carries_a_filesystem_path(client: TestClient, data_dir: Pat
     paths = [
         "/api/health",
         "/api/today",
+        "/api/arxive",
         "/api/improvement-map",
         "/api/piles",
         "/api/flags",
@@ -295,6 +296,7 @@ def test_the_openapi_document_matches_the_documented_surface(client: TestClient)
         "/api/flags",
         "/api/flags/{flag_id}",
         "/api/today",
+        "/api/arxive",
         "/api/improvement-map",
         "/api/improvement-map/topics/specialty",
         "/api/improvement-map/positions",
@@ -434,6 +436,17 @@ def test_the_openapi_document_matches_the_documented_surface(client: TestClient)
         "/api/sync/figures/{image_id}",
         "/api/sync/relay/{request_id}",
         "/api/sync/file/{kind}/{name}",
+        # Cloud pilot: resident plans, explicit-gap sessions, outcomes and
+        # site-scoped common knowledge.
+        "/api/learning-plan",
+        "/api/learning-plan/items",
+        "/api/learning-plan/items/{item_id}",
+        "/api/gap-sessions",
+        "/api/gap-sessions/{session_id}",
+        "/api/gap-sessions/{session_id}/outcome",
+        "/api/learning-events",
+        "/api/board-scores",
+        "/api/knowledge/search",
     }
 
 

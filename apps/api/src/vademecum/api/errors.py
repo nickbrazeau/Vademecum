@@ -8,6 +8,8 @@ error surfaces and, eventually, into somebody's log.
 
 from __future__ import annotations
 
+from http import HTTPStatus
+
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -61,7 +63,7 @@ def install(app: FastAPI) -> None:
             for error in exc.errors()
         ]
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
             content=_body("invalid_request", "That request could not be accepted.", request, fields),
         )
 
@@ -103,7 +105,7 @@ def install(app: FastAPI) -> None:
     async def _schematic(request: Request, exc: InvalidSchematic) -> JSONResponse:
         """An SVG that will not be kept. The reason, never the SVG."""
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
             content=_body("invalid_schematic", exc.message, request),
         )
 
@@ -117,7 +119,7 @@ def install(app: FastAPI) -> None:
         problem and echoes nothing that was submitted.
         """
         status_code = (
-            status.HTTP_422_UNPROCESSABLE_ENTITY
+            HTTPStatus.UNPROCESSABLE_ENTITY
             if exc.code == "invalid_submission"
             else status.HTTP_409_CONFLICT
         )

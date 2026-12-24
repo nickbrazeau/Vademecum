@@ -167,7 +167,13 @@ async function requestThroughHost<T>(path: string, init: RequestInit): Promise<T
   return reply.body as T
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+// In memory only. If a different login replaces this tab's cookie, the gateway
+// refuses stale requests instead of applying the previous resident's edits.
+let deskView: string | null = null
+
+export async function request<T>(
+  path: string, init: RequestInit = {}, read: (response: Response) => Promise<unknown> = (response) => response.json()
+): Promise<T> {
   if (inChat()) return requestThroughHost<T>(path, init)
   let response: Response
   // Only a JSON string body gets a JSON content type; a FormData body has to
@@ -181,6 +187,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       credentials: 'same-origin',
       headers: {
         Accept: 'application/json',
+        ...(deskView ? { 'X-Vademecum-View': deskView } : {}),
         ...(isJsonBody ? { 'Content-Type': 'application/json' } : {}),
         ...init.headers
       }
@@ -214,7 +221,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     )
   }
 
-  return (await response.json()) as T
+  if (path === '/pilot/access') deskView = response.headers.get('X-Vademecum-View')
+  return (await read(response)) as T
 }
 
 function body(payload: unknown): RequestInit {
@@ -493,6 +501,7 @@ export const api = {
   strengths: () => request<unknown>('/improvement-map/strengths').then(normalize.strengths),
   /** The learner model and the plan for the next few minutes (ADR 0031). */
   learner: () => request<unknown>('/learner').then(normalize.learnerModel),
+  arxive: () => request<unknown>('/arxive').then(normalize.arxive),
   editPage: (entryId: string, bodyMd: string) =>
     request<unknown>(`/encyclopedia/${entryId}`, { method: 'PUT', ...body({ body_md: bodyMd }) }).then(normalize.encyclopediaEntry),
   revertPage: (entryId: string) => request<unknown>(`/encyclopedia/${entryId}/edit`, { method: 'DELETE' }).then(normalize.encyclopediaEntry),

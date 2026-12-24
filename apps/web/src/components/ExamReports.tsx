@@ -18,7 +18,6 @@ export const REPORT_DISCLOSURE = {
   headline: 'Adding a score report sends its text to Source’s own model connection, once.',
   bullets: [
     'The whole report, as read on Source: a PDF with a text layer, a picture of it, or a text file.',
-    'Nothing else: no notes, no sources, no answers.',
     'The model is told to omit anything that identifies you; remove it yourself first where you can.',
     'What comes back is kept only where it quotes the report. The map draws the areas; it judges nothing.'
   ],
@@ -72,11 +71,6 @@ export function ExamReports({ onChanged }: { onChanged: () => void }) {
         <summary>
           <h2 id="exam-reports-heading">Exam reports</h2>
         </summary>
-        <p className="muted small">
-          An in-training exam report, a Step score report, a board feedback letter: the areas it
-          scores become areas on the map, with your standing in each, so the map rests on a test and
-          not only on what you happened to flag.
-        </p>
         <TransmissionDisclosure disclosure={REPORT_DISCLOSURE} />
         <PhiWarning />
         <label className="field">

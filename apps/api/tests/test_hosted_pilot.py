@@ -1,0 +1,783 @@
+"""Real isolated databases, no model, external calls, or live identities."""
+
+from contextlib import closing
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+from conftest import LOCAL_ORIGIN, refusing_factory
+from fastapi.testclient import TestClient
+from hosted import (
+    DRAFT,
+    answer,
+    auth,
+    make_flag,
+    pilot,  # noqa: F401 - a fixture
+    publish,
+    read,
+    ready_bundle,
+    stage,
+    start,
+    submit,
+    visibility,
+)
+from vademecum.app import create_app
+from vademecum.config import ConfigError, Settings
+from vademecum.db import connect
+from vademecum.storage import membership
+from vademecum.tenancy import StaticResolver
+
+
+def test_fail_closed_and_no_implicit_workspace(pilot):
+    assert pilot.get("/api/health").json()["pilot_enabled"]
+    for path in ("/api/flags", "/api/pilot/access", "/api/learning-plan"):
+        assert pilot.get(path).status_code == 401
+        assert pilot.get(path, headers=auth("unassigned")).status_code == 403
+    for path in ("/api/flags", "/api/learning-plan", "/api/workspace/export", "/api/board-scores", "/api/arxive"):
+        assert pilot.get(path, headers=auth("faculty")).status_code == 403
+    profile = pilot.get("/api/pilot/access", headers=auth("faculty"))
+    assert profile.json()["role"] == "director" and profile.json()["program"] == "North"
+    assert "north_internal" not in profile.text and "private_faculty" not in profile.text
+    assert pilot.app.state.workspaces.known() == []
+    for path in ("/api/knowledge/search?q=renal", "/api/piles", "/api/encyclopedia", "/api/flashcards", "/api/tutor/board", "/api/socratic", "/api/model/status"):
+        assert pilot.get(path, headers=auth("learner")).status_code == 404
+    assert pilot.app.state.workspaces.known() == []
+
+
+def test_resident_preferences_never_enable_a_personal_feed_or_legacy_suggestions(pilot):
+    h = auth("learner")
+    for path in ("/api/cases/feeds", "/api/cases/refresh", "/api/literature/suggestions"):
+        assert pilot.get(path, headers=h).status_code == 404
+    response = pilot.get("/api/cases/settings", headers=h)
+    assert "Codex" not in response.text
+    series = response.json()["catalogue"][0]["id"]
+    saved = pilot.put("/api/cases/settings", headers=h, json={"enabled": True, "series": {series: False}})
+    assert saved.status_code == 200
+    assert not saved.json()["enabled"] and not saved.json()["fetches_here"]
+    assert not pilot.get("/api/cases/settings", headers=h).json()["series"][series]
+    assert pilot.get("/api/literature/topics", headers=h).json() == []
+
+
+def test_pilot_cannot_attach_a_personal_source(pilot):
+    h = auth("learner")
+    flag = {"text": "prediction", "pile_id": "pile_hidden"}
+    assert pilot.post("/api/flags", headers=h, json=flag).status_code == 409
+    saved = pilot.post("/api/flags", headers=h, json={"text": "prediction"}).json()
+    assert pilot.patch("/api/flags/" + saved["id"], headers=h, json=flag).status_code == 409
+    assert pilot.get("/api/flags", headers=h).json() == [saved]
+
+
+def test_workspace_kept_if_session_revocation_is_unconfirmed(pilot, monkeypatch):
+    h = auth("learner")
+    flag = pilot.post("/api/flags", headers=h, json={"text": "prediction"}).json()
+    monkeypatch.setattr(pilot.app.state.token_resolver, "revoke_all_for", lambda _: 0)
+    response = pilot.request("DELETE", "/api/workspace", headers=h, json={"confirm": "delete everything"})
+    assert response.status_code == 409
+    assert pilot.get("/api/flags", headers=h).json() == [flag]
+
+
+def test_warm_sessions_lose_access_on_graduation_suspension_and_expiration(pilot):
+    h = auth("learner")
+    assert pilot.get("/api/flags", headers=h).status_code == 200
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        for status in ("graduated", "suspended"):
+            membership.set_status(db, site_id="north_internal", account="private_learner", status=status)
+            assert pilot.get("/api/flags", headers=h).status_code == 403
+            assert pilot.post("/api/flags", headers=h, json={"text": "refused"}).status_code == 403
+            membership.set_status(db, site_id="north_internal", account="private_learner", status="active")
+        membership.set_status(db, site_id="north_internal", status="suspended")
+        assert pilot.get("/api/pilot/access", headers=auth("faculty")).status_code == 403
+        assert pilot.get("/api/workspace/export", headers=h).status_code == 403
+        assert pilot.get("/api/flags", headers=auth("guest")).status_code == 200
+        membership.set_status(db, site_id="north_internal", status="active")
+        assert pilot.get("/api/flags", headers=h).json() == []
+        for end in ("2000-01-01", "invalid", None):
+            db.execute("UPDATE site_residents SET access_ends_at = ? WHERE resident_id = 'private_learner'", (end,))
+            assert pilot.get("/api/board-scores", headers=h).status_code == 403
+        with pytest.raises(ValueError):
+            membership.enroll(db, account="private_learner", site_id="south_internal", role="director", through=None)
+
+
+def test_personal_service_refuses_requests_from_a_running_pilot_gateway(tmp_path):
+    settings = Settings(data_dir=tmp_path / "personal", model_provider="host", literature_enabled=False)
+    app = create_app(settings, transport_factory=refusing_factory())
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        headers = {"X-Vademecum-Profile": "hosted-pilot"}
+        assert client.post("/api/flags", headers=headers, json={"text": "prediction"}).status_code == 503
+        assert client.get("/api/flags", headers=headers).status_code == 503
+        assert client.get("/api/flags").json() == []
+
+
+def test_cannot_reopen_pilot_directory_in_legacy_mode_or_adopt_old_data(tmp_path):
+    root = tmp_path / "records"
+    hosted = Settings(data_dir=root, tenancy="multi", model_provider="host", pilot_enabled=True)
+    with pytest.raises(ConfigError):
+        hosted.model_copy(update={"tenancy": "single"}).prepare()
+    hosted.prepare()
+    with pytest.raises(ConfigError):
+        Settings(data_dir=root).prepare()
+    personal = tmp_path / "personal"
+    personal.mkdir()
+    (personal / "learners").mkdir()
+    with pytest.raises(ConfigError):
+        hosted.model_copy(update={"data_dir": personal}).prepare()
+
+
+def coverage(pilot, terms, actor="faculty"):
+    reply = pilot.post("/api/director/coverage", json={"terms": terms}, headers=auth(actor))
+    assert reply.status_code == 200
+    return reply.json()
+
+
+def test_rights_confirmation_and_attribution_are_required(pilot):
+    for change in ({"source_kind": "lecture"}, {"chunks": [{"locator": "Slide 7", "body": "Copied slide text."}]},
+                   {"license": "unknown"}, {"rights_confirmed": False}, {"rights_confirmed": 1},
+                   {"attribution": "   "}, {"site_id": "south_internal"}, {"chunks": []}, {"status": "active"}):
+        response = pilot.post("/api/director/sources", headers=auth("faculty"), json={**DRAFT, **change})
+        assert response.status_code == 422
+        assert DRAFT["title"] not in response.text
+    assert pilot.get("/api/director/sources", headers=auth("faculty")).json() == []
+    assert pilot.post("/api/director/sources", headers=auth("learner"), json=DRAFT).status_code == 403
+    assert pilot.post("/api/director/coverage", headers=auth("learner"), json={"terms": "allocation"}).status_code == 403
+    assert pilot.app.state.workspaces.known() == []
+
+
+def test_versioned_publication_and_site_search(pilot):
+    held = stage(pilot)
+    assert held["status"] == "held" and held["passage_count"] == 1
+    assert coverage(pilot, "masking")["status"] == "none"
+    url = "/api/knowledge/search?q=masking"
+    assert pilot.get(url, headers=auth("learner")).status_code == 404
+    active = visibility(pilot, held, "active")
+    visibility(pilot, held, "held", expected=409)
+    visibility(pilot, active, "held", actor="other", expected=404)
+    visibility(pilot, active, "held", actor="learner", expected=403)
+    assert pilot.get(f"/api/director/sources/{held['id']}", headers=auth("other")).status_code == 404
+    assert pilot.get("/api/director/sources", headers=auth("other")).json() == []
+    assert coverage(pilot, "masking", "other")["status"] == "none"
+    assert pilot.get(url, headers=auth("guest")).status_code == 404
+    assert all(pilot.get(url, headers=auth(role)).status_code == 404 for role in ("learner", "peer", "faculty"))
+    found = coverage(pilot, "How do I compare allocation-concealment with masking?")
+    assert found["status"] == "all_terms" and found["passages"][0]["locator"] == "Page 4"
+    assert found["passages"][0]["body"] == DRAFT["chunks"][0]["body"]
+    assert coverage(pilot, "masking placebo")["status"] == "partial"
+    assert coverage(pilot, 'placebo OR "unknown" ***')["status"] == "none"
+    assert coverage(pilot, "and how?")["status"] == "none"
+    replacement = stage(pilot, replaces_id=active["id"], chunks=[{"locator": "p. 1", "body": "Randomisation methods."}])
+    assert coverage(pilot, "masking")["status"] == "all_terms"
+    published = visibility(pilot, replacement, "active")
+    assert published["version"] == 2
+    assert coverage(pilot, "masking")["status"] == "none"
+    assert coverage(pilot, "randomisation")["status"] == "all_terms"
+    visibility(pilot, active, "active", expected=409)
+    visibility(pilot, published, "held")
+    assert coverage(pilot, "randomisation")["status"] == "none"
+    assert pilot.get(url, headers=auth("learner")).status_code == 404
+
+
+def test_today_and_detailed_search_agree_on_the_best_published_passage(pilot):
+    from vademecum.storage.coverage import match
+
+    for label in ("Z lecture", "A lecture"):
+        visibility(pilot, stage(pilot, title=label), "active")
+    stage(pilot, title="A hidden draft")
+    visibility(pilot, stage(pilot, title="B lecture", chunks=[
+        {"locator": "Section 2", "body": "Masking and allocation are distinct."},
+        {"locator": "Section 3", "body": "Use the prediction journal."},
+    ]), "active")
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        for question in (
+            "masking", "How do allocation and masking compare?", "allocation concealment masking",
+            "allocation masking journal", "masking journal", "unlisted term", "What is the",
+            "allocation masking journal unseen extra", "masking absent nowhere",
+            "allocation concealment masking prediction journal distinct alpha beta gamma delta echo zeta thirteen",
+            'masking OR "masking" NOT concealment', "prediction journal",
+        ):
+            preview = match(db, "north_internal", question, limit=1)
+            full = match(db, "north_internal", question)
+            assert preview["status"] == full["status"]
+            assert preview["passages"] == full["passages"][:1]
+            assert match(db, "south_internal", question, limit=1)["status"] == "none"
+
+
+def test_faculty_reference_checks_measure_exact_locations_and_nonmatches(pilot):
+    location = {"title": DRAFT["title"], "version": 1, "locator": "Page 4"}
+    path = "/api/director/reference-check"
+    examples = [
+        {"question": "How does allocation concealment work in trials?", "expected": location},
+        {"question": "masking", "expected": {**location, "version": 2}},
+        {"question": "masking", "expected": {**location, "locator": "Page 5"}},
+        {"question": "prediction journal", "expected": None},
+        {"question": "masking", "expected": None},
+    ]
+    def run(role="faculty", items=examples):
+        return pilot.post(path, headers=auth(role), json={"examples": items})
+
+    doc = stage(pilot)
+    assert run("learner").status_code == 403
+    assert not run().json()["results"][0]["passed"]
+    visibility(pilot, doc, "active")
+    distractor = stage(pilot, title="Additional lecture")
+    visibility(pilot, distractor, "active")
+    response = run()
+    assert response.status_code == 200
+    assert "concealment" not in response.text and DRAFT["title"] not in response.text
+    rows = response.json()["results"]
+    assert [row["passed"] for row in rows] == [True, False, False, True, False]
+    assert rows[0] == {"rank": 2, "status": "partial", "truncated": False, "passed": True}
+    assert rows[1]["status"] == "all_terms" and rows[1]["rank"] is None
+    assert [item["passed"] for item in run("other").json()["results"]] == [False, False, False, True, True]
+    for malformed in ([], examples * 11, [{"question": "masking"}],
+                      [{"question": "what is an", "expected": None}],
+                      [{**examples[0], "site_id": "south_internal"}]):
+        assert run(items=malformed).status_code == 422
+    for i in range(4):
+        visibility(pilot, stage(pilot, title=f"Additional source {i}"), "active")
+    assert not run().json()["results"][0]["passed"]  # Sixth place is outside the visible results.
+    assert pilot.app.state.workspaces.known() == []
+
+
+def test_shared_objectives_are_read_only_without_copying_into_resident_records(pilot):
+    url = "/api/director/objectives"
+    goal = {"title": "Trial design", "terms": "allocation masking"}
+    assert pilot.post(url, json=goal, headers=auth("learner")).status_code == 403
+    result = pilot.post(url, json=goal, headers=auth("faculty"))
+    assert result.status_code == 201
+    assert pilot.app.state.workspaces.known() == []
+    objective_id = result.json()["id"]
+    assert pilot.post(url, json=goal, headers=auth("faculty")).status_code == 409
+    assert pilot.get("/api/learning-plan", headers=auth("guest")).json()["items"] == []
+    for actor in ("learner", "peer"):
+        items = pilot.get("/api/learning-plan", headers=auth(actor)).json()["items"]
+        assert len(items) == 1 and items[0]["origin"] == "program" and items[0]["id"] == objective_id
+        assert pilot.patch(f"/api/learning-plan/items/{objective_id}", headers=auth(actor), json={"status": "completed"}).status_code == 409
+        assert pilot.get("/api/workspace/export", headers=auth(actor)).json()["tables"]["resident_plan_items"] == []
+    assert pilot.delete(f"{url}/{objective_id}", headers=auth("other")).status_code == 404
+    assert pilot.delete(f"{url}/{objective_id}", headers=auth("faculty")).status_code == 204
+    assert pilot.get("/api/learning-plan", headers=auth("learner")).json()["items"] == []
+
+
+def test_clearing_a_read_bundle_files_a_private_review_and_shares_nothing(pilot):
+    doc = publish(pilot)
+    h = auth("learner")
+    url = make_flag(pilot, "What is masking?", topic="Trial design")
+    make_flag(pilot, "privateword", topic=None)
+    for path in ("/coverage", "/study", "/reviews"):  # No library search and no prepared answer.
+        assert pilot.post(url + path, headers=h, json={}).status_code == 404
+    ready_bundle(pilot, url)
+    assert pilot.get(url + "/bundle", headers=auth("peer")).status_code == 404
+    assert pilot.get(url + "/bundle", headers=auth("faculty")).status_code == 403
+    shown = pilot.get(url + "/bundle", headers=h).text
+    for hidden in (doc["id"], doc["attribution"], "north_internal"):
+        assert hidden not in shown
+    assert pilot.get("/api/learning-events", headers=h).json() == []
+    assert pilot.get("/api/arxive", headers=h).json()["entries"] == []
+    assert pilot.post(url + "/clear", headers=auth("peer"), json={}).status_code == 404
+    assert pilot.post(url + "/clear", headers=h, json={"grade": "correct"}).status_code == 422
+    assert pilot.post(url + "/clear", headers=h, json={}).json()["cleared"]
+    assert pilot.post(url + "/clear", headers=h, json={}).status_code == 409
+    assert pilot.get(url + "/bundle", headers=h).status_code == 409
+    result = pilot.get("/api/arxive", headers=h).json()["entries"]
+    assert len(result) == 1 and result[0]["title"] == "Trial design" and result[0]["review_count"] == 1
+    assert pilot.get("/api/arxive", headers=auth("peer")).json()["entries"] == []
+    events = pilot.get("/api/learning-events", headers=h).json()
+    assert len(events) == 1 and events[0]["event_type"] == "review" and events[0]["score"] is None
+    export = pilot.get("/api/workspace/export", headers=h)
+    assert "attachment" in export.headers["content-disposition"] and "privateword" in export.text
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        stored = "\n".join(db.iterdump())
+        assert "privateword" not in stored and "What is masking" not in stored
+    assert "privateword" not in pilot.get(f"/api/director/sources/{doc['id']}", headers=auth("faculty")).text
+    new = make_flag(pilot, topic="  trial   DESIGN ")
+    assert pilot.get("/api/arxive", headers=h).json()["entries"] == []
+    pilot.patch(new, headers=h, json={"status": "addressed"})
+    assert len(pilot.get("/api/arxive", headers=h).json()["entries"]) == 1
+    pilot.patch(url, headers=h, json={"text": "A different question"})
+    assert pilot.get("/api/arxive", headers=h).json()["entries"] == []
+
+
+def test_a_gap_can_be_cleared_without_a_bundle_and_leaves_no_review(pilot):
+    h = auth("learner")
+    url = make_flag(pilot, "What is masking?")
+    assert pilot.post(url + "/clear", headers=h, json={}).json() == {"id": None, "reviewed_at": None, "cleared": True}
+    assert pilot.get("/api/arxive", headers=h).json()["entries"] == []
+
+
+def test_a_gap_waits_for_a_source_and_the_library_outlives_the_workspace(pilot):
+    h = auth("learner")
+    url = make_flag(pilot, "Masking", topic=None)
+    assert start(pilot, url).json() == {"status": "no_sources"}
+    first = publish(pilot)
+    ready_bundle(pilot, url)
+    held = visibility(pilot, first, "held")
+    assert read(pilot, url) == {"status": "outdated"} and start(pilot, url).json() == {"status": "no_sources"}
+    visibility(pilot, held, "active")
+    assert read(pilot, url) == {"status": "outdated"}  # Built on an earlier review of the source.
+    ready_bundle(pilot, url)
+    pilot.patch(url, headers=h, json={"text": "Explain masking"})
+    assert read(pilot, url) == {"status": "none"}  # A new question needs its own bundle.
+    ready_bundle(pilot, url)
+    assert pilot.post(url + "/clear", headers=h, json={}).status_code == 200
+    assert pilot.get("/api/arxive", headers=h).json()["entries"][0]["title"] == "Explain masking"
+    assert pilot.request("DELETE", "/api/workspace", headers=h, json={"confirm": "delete everything"}).status_code == 200
+    assert pilot.get("/api/flags", headers=h).status_code == 401
+    assert coverage(pilot, "masking")["status"] == "all_terms"
+
+
+def test_curriculum_and_private_open_questions_refresh_without_disclosing_flags(pilot):
+    h = auth("learner")
+    staff = auth("faculty")
+    goal = {"title": "Read a trial protocol", "terms": "masking placebo"}
+    assert pilot.post("/api/director/objectives", headers=staff, json=goal).status_code == 201
+    url = "/api/pilot/gaps"
+    assert pilot.get(url, headers=staff).status_code == 403
+    flag = pilot.get(make_flag(pilot, "masking privateword"), headers=h).json()
+    listed = {"flag": flag, "bundle": "none"}
+    assert pilot.get(url, headers=h).json()["items"] == [listed]
+    active = publish(pilot)
+    assert pilot.get(url, headers=h).json()["items"] == [listed]  # The list says nothing about the library.
+    assert pilot.get(url, headers=auth("peer")).json() == {"items": [], "more": False}
+    objectives = pilot.get("/api/director/objectives", headers=staff)
+    assert "privateword" not in objectives.text
+    assert objectives.json()[0]["missing"] == ["placebo"]
+    assert objectives.json()[0]["status"] == "partial"
+    assert pilot.get("/api/director/objectives", headers=auth("other")).json() == []
+    visibility(pilot, active, "held")
+    assert pilot.get("/api/director/objectives", headers=staff).json()[0]["status"] == "none"
+    for i in range(21):
+        make_flag(pilot, f"placebo {i}")
+    first = pilot.get(url, headers=h).json()
+    second = pilot.get(url + "?page=1", headers=h).json()
+    assert first["more"] and len(first["items"]) == 20
+    assert not second["more"] and len(second["items"]) == 2
+    assert len({i["flag"]["id"] for i in first["items"] + second["items"]}) == 22
+
+
+def test_hosted_map_keeps_neutral_report_areas_and_skips_personal_banks(pilot, monkeypatch):
+    from vademecum.storage import overview, strengths
+
+    def unexpected(*_args):
+        raise AssertionError("Hosted map queried a personal bank")
+
+    monkeypatch.setattr(overview, "topic_clusters", unexpected)
+    monkeypatch.setattr(overview, "topic_pages", unexpected)
+    monkeypatch.setattr(overview, "bank_summary", unexpected)
+    monkeypatch.setattr(strengths, "_personal_history", unexpected)
+    h = auth("learner")
+    report = {"report": "Practice exam", "line": "Methods at benchmark", "topic": "Methods", "standing": "at"}
+    assert pilot.post("/api/pilot/report-areas", headers=h, json=report).status_code == 201
+    data = pilot.get("/api/improvement-map", headers=h).json()
+    assert "bank" not in data and "pages" not in data
+    assert data["report_areas"][0]["standing"] == "at" and data["topics"] == []
+    finder = pilot.get("/api/improvement-map/strengths", headers=h).json()
+    assert finder["topic_count"] == 1
+    topic = finder["specialties"][0]["topics"][0]
+    assert topic["score"] == 0 and topic["learner"] is None
+    assert finder["specialties"][0]["weak"] == finder["specialties"][0]["strong"] == 0
+
+
+def test_reported_areas_are_private_and_scores_and_practice_never_create_weaknesses(pilot):
+    h = auth("learner")
+    finder = "/api/improvement-map/strengths"
+    area = {"report": "Practice exam", "line": "Trial design below benchmark", "topic": "Trial design", "standing": "below"}
+    path = "/api/pilot/report-areas"
+    assert pilot.post("/api/board-scores", headers=h, json={"exam_name": "ITE"}).status_code == 409
+    data = {"exam_name": "ITE", "score_value": 24, "taken_on": "2026-05-12"}
+    assert pilot.post("/api/board-scores", headers=h, json=data).status_code == 201
+    assert pilot.get(finder, headers=h).json()["topic_count"] == 0
+    assert pilot.post(path, headers=h, json={**area, "topic": "other"}).status_code == 409
+    assert pilot.post(path, headers=auth("faculty"), json=area).status_code == 403
+    recorded = pilot.post(path, headers=h, json=area)
+    assert recorded.status_code == 201
+    assert pilot.post(path, headers=h, json=area).status_code == 409
+    assert pilot.get("/api/flags", headers=h).json() == []
+    assert pilot.get(finder, headers=h).json()["topic_count"] == 1
+    assert pilot.get(finder, headers=auth("peer")).json()["topic_count"] == 0
+    assert pilot.get("/api/board-scores", headers=auth("peer")).json() == []
+    report_url = path + "/" + recorded.json()["id"]
+    assert pilot.delete(report_url, headers=auth("peer")).status_code == 404
+    assert pilot.delete(report_url, headers=h).status_code == 204
+    assert pilot.get(finder, headers=h).json()["topic_count"] == 0
+    assert "benchmark" not in pilot.get("/api/workspace/export", headers=h).text
+    flag_url = make_flag(pilot)
+    flag = pilot.get(flag_url, headers=h).json()
+    session = pilot.post("/api/gap-sessions", headers=h, json={"flag_id": flag["id"], "mode": "flashcard"}).json()
+    outcome_url = f"/api/gap-sessions/{session['id']}/outcome"
+    for submitted in ({"outcome": "correct"}, {"outcome": "completed", "score": 100}):
+        assert pilot.post(outcome_url, headers=h, json=submitted).status_code == 409
+    pilot.patch("/api/flags/" + flag["id"], headers=h, json={"text": "Updated question"})
+    assert pilot.post(outcome_url, headers=h, json={"outcome": "self_assessed"}).status_code == 409
+    assert pilot.get("/api/learning-events", headers=h).json() == []
+
+
+def test_previews_require_director_and_never_create_a_document(pilot):
+    path = "/api/director/extract"
+    file = {"file": ("private-title.txt", b"Use a prediction journal.", "text/plain")}
+    assert pilot.post(path, headers=auth("learner"), files=file).status_code == 403
+    response = pilot.post(path, headers=auth("faculty"), files=file)
+    assert response.status_code == 200
+    assert response.json()["chunks"][0]["body"] == "Use a prediction journal."
+    assert "private-title" not in response.text
+    for name, payload in (("slides.pptx", b"rejected"), ("photo.png", b"rejected"), ("unknown.bin", b"test"), ("empty.txt", b" "), ("broken.pdf", b"%PDF-1.4\n")):
+        failure = pilot.post(path, headers=auth("faculty"), files={"file": (name, payload)})
+        assert failure.status_code == 409
+        assert name not in failure.text
+    assert pilot.get("/api/director/sources", headers=auth("faculty")).json() == []
+    assert pilot.app.state.workspaces.known() == []
+
+
+def test_no_personal_build_jobs_and_no_literature_after_access_ends(tmp_path):
+    from fake_model import FakeProvider
+
+    settings = Settings(data_dir=tmp_path / "data", model_provider="host", tenancy="multi",
+                        pilot_enabled=True, literature_enabled=True)
+    provider = FakeProvider()
+    resolver = StaticResolver({"learner-token": "private_learner"})
+    app = create_app(settings, token_resolver=resolver, provider_factory=lambda: provider)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        h = auth("learner")
+        with closing(connect(app.state.common_database_path)) as db:
+            membership.create_site(db, "east", "East")
+            membership.enroll(db, account="private_learner", site_id="east", role="resident",
+                              through=datetime.now(UTC).date() + timedelta(days=2))
+            assert client.post("/api/literature/topics", json={"label": "Study", "query": "study design"}, headers=h).status_code == 201
+            workspace = client.portal.call(app.state.workspaces.get, "private_learner")
+            assert app.state.model_bridge is None and workspace.build_service is None and workspace.host_turns is None
+            assert not workspace.source_dir.exists()
+            assert workspace.watcher._run_cycle("manual", None)["status"] == "ok"
+            assert provider.queries == ["study design"]
+            membership.set_status(db, site_id="east", account="private_learner", status="graduated")
+            assert workspace.watcher._run_cycle("manual", None)["status"] == "off"
+            assert provider.queries == ["study design"]
+
+def test_group_topics_require_a_real_review_explicit_choice_and_browser(pilot, monkeypatch):
+    from datetime import datetime, time, timezone
+
+    from vademecum import review_topics
+
+    url = "/api/pilot/review-topics"
+    h = auth("learner")
+    choice = {"topic": "Evidence appraisal"}
+    assert pilot.get(url).status_code == 401
+    assert pilot.get(url, headers=auth("faculty")).status_code == 403
+    assert pilot.post(url, headers=auth("faculty"), json=choice).status_code == 403
+    assert pilot.post(url, headers=h, json=choice).status_code == 409
+    publish(pilot)
+    question = make_flag(pilot, "Masking", topic="Private label")
+    ready_bundle(pilot, question)
+    assert pilot.post(url, headers=h, json=choice).status_code == 409  # Reading alone is not a review.
+    assert pilot.post(question + "/clear", headers=h, json={}).json()["cleared"]
+    response = pilot.get(url, headers=h)
+    assert response.json() == {"topics": [], "shared": False, "choices": list(review_topics.TOPICS), "demo": False}
+    for body in ({"topic": "flagword"}, {**choice, "site": "south_internal"}, {**choice, "question": "flagword"}):
+        denied = pilot.post(url, headers=h, json=body)
+        assert denied.status_code == 422 and "flagword" not in denied.text
+    other = pilot.get(url, headers=auth("peer")).json()
+    assert other == {"topics": [], "shared": False, "choices": [], "demo": False}
+    with monkeypatch.context() as patch:
+        patch.setattr(pilot.app.state.token_resolver, "is_desk_token", lambda _: False)
+        assert pilot.get(url, headers=h).status_code == 403
+        assert pilot.post(url, headers=h, json=choice).status_code == 403
+    assert pilot.post(url, headers=h, json=choice).status_code == 204
+    assert pilot.post(url, headers=h, json={"topic": "Geriatrics"}).status_code == 204
+    assert pilot.get(url, headers=h).json() == {"topics": [], "shared": True, "choices": [], "demo": False}
+    assert pilot.get(url, headers=auth("peer")).json() == other
+
+    board = pilot.app.state.review_topics
+    today = review_topics.now().date()
+    for j in range(11):
+        board.contribute("north_internal", f"synthetic-{j}", "Evidence appraisal" if j < 4 else "Cardiology", today)
+    later = review_topics.week_start(today) + timedelta(days=8)
+    monkeypatch.setattr(review_topics, "now", lambda: datetime.combine(later, time.min, tzinfo=timezone.utc))
+    previous = pilot.get(url, headers=auth("peer"))
+    assert previous.json() == {
+        "topics": ["Cardiology", "Evidence appraisal"], "shared": False, "choices": [], "demo": False,
+    }
+    assert pilot.get(url, headers=auth("guest")).json() == other
+    assert pilot.post(url, headers=h, json=choice).status_code == 409
+    assert len(pilot.get("/api/flags", headers=h).json()) == 1
+    assert pilot.get("/api/flags", headers=auth("peer")).json() == []
+
+
+def test_closed_topic_groups_have_a_delay_a_complement_and_no_live_counts():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from vademecum.review_topics import ReviewTopics
+
+    board = ReviewTopics()
+    first = date(2026, 12, 21)
+    day = lambda n: first + timedelta(days=n)
+    for site, a, b, c in (("few", 6, 5, 0), ("unanimous", 15, 0, 0), ("dominant", 12, 4, 0), ("eligible", 5, 5, 2)):
+        for i, name in enumerate(["Geriatrics"] * a + ["Cardiology"] * b + ["Neurology"] * c):
+            assert board.contribute(site, f"user{i}", name, first)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        votes = pool.map(lambda _: board.contribute("concurrent", "one", "Geriatrics", first), range(32))
+        assert sum(votes) == 1
+    with pytest.raises(ValueError):
+        board.contribute("eligible", "other", "Private question", first)
+    assert board.read("eligible", "user1", day(6)) == ([], True)
+    assert board.read("eligible", "user1", day(7)) == ([], False)
+    for site in ("few", "unanimous", "dominant", "concurrent"):
+        assert board.read(site, "viewer", day(8)) == ([], False)
+    expected = ["Cardiology", "Geriatrics"]
+    assert board.read("eligible", "viewer", day(8)) == (expected, False)
+    assert board.contribute("eligible", "viewer", "Neurology", day(9))
+    assert board.read("eligible", "viewer", day(14)) == (expected, False)
+    assert board.read("eligible", "viewer", day(15)) == ([], False)
+
+def test_director_held_search_is_distinct_from_published_coverage(pilot):
+    staged = stage(pilot)
+    path = "/api/director/held-search"
+    query = {"terms": "allocation masking"}
+    for who in ("learner", "peer", "guest"):
+        assert pilot.post(path, headers=auth(who), json=query).status_code == 403
+    assert pilot.post(path, headers=auth("other"), json=query).json() == {"items": [], "more": False}
+    result = pilot.post(path, headers=auth("faculty"), json=query).json()
+    assert result["items"] == [{
+        "id": staged["id"], "title": staged["title"], "version": 1, "chunk_index": 0,
+        "locator": "Page 4", "excerpt": DRAFT["chunks"][0]["body"],
+    }]
+    assert not result["more"]
+    for terms in ("allocation absent", 'masking "OR" exclamation'):
+        assert not pilot.post(path, headers=auth("faculty"), json={"terms": terms}).json()["items"]
+    assert pilot.post(path, headers=auth("faculty"), json={"terms": "the"}).status_code == 409
+    assert coverage(pilot, query["terms"])["status"] == "none"
+    visibility(pilot, staged, "active")
+    assert not pilot.post(path, headers=auth("faculty"), json=query).json()["items"]
+    assert coverage(pilot, query["terms"])["status"] == "all_terms"
+
+
+def test_held_search_ranks_the_subject_before_the_result_limit(pilot):
+    path = "/api/director/held-search"
+    for index in range(16):
+        stage(pilot, title=f"A related topic {index:02}")
+    direct = stage(pilot, title="Masking")
+    companion = stage(pilot, title="Masking · Allocation")
+    # Title matches still need the required words in a single held passage.
+    stage(pilot, title="Masking · Other", chunks=[{"locator": "One", "body": "Allocation only."}])
+    result = pilot.post(path, headers=auth("faculty"), json={"terms": "  MASKING "}).json()
+    assert result["more"] and len(result["items"]) == 15
+    assert [item["id"] for item in result["items"][:2]] == [direct["id"], companion["id"]]
+    assert result["items"][2]["title"] == "A related topic 00"
+    assert coverage(pilot, "masking")["status"] == "none"
+
+
+def test_study_note_permissions_citations_and_revisions_are_site_scoped(pilot):
+    from vademecum.ingest.study_notes import Note
+    from vademecum.storage import study_notes
+
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        note = Note("Evidence", "Methods", [
+            ("Introduction", "Practice masking before the exercise."),
+            ("Examples", "Archived diagram about assignment."),
+            ("Recap", "Uncredited summary of assignment."),
+        ], [(0, 1, "Director citation, page 1"), (1, 1, "Lecture.pptx, slide 1")])
+        study_notes.stage(db, "north_internal", note, digest="a"*64, size=32,
+                          license="public_domain", attribution="Fictional", rights_confirmed=True)
+    director = auth("faculty")
+    source = pilot.get("/api/director/sources", headers=director).json()[0]
+    path = "/api/director/sources/" + source["id"]
+    assert pilot.get(path, headers=auth("other")).status_code == 404
+    assert pilot.get(path, headers=auth("learner")).status_code == 403
+    for url in ("/api/director/figures/example", "/api/director/unlinked-figures"):
+        for role in ("learner", "faculty"):
+            assert pilot.get(url, headers=auth(role)).status_code == 404
+    assert pilot.get(path, headers=director).json()["credits"][0]["credit"] == "Director citation, page 1"
+    visibility(pilot, source, "active", expected=409)
+    bad = pilot.patch(path, headers=director, json={"status": "active", "revision": 1, "review_confirmed": 1})
+    assert bad.status_code == 422
+    active = pilot.patch(path, headers=director, json={"status": "active", "revision": 1,
+                                                      "review_confirmed": True}).json()
+    assert active["eligible"] == [0] and "figures" not in active
+    assert coverage(pilot, "assignment")["status"] == "none"
+    # Only the fully cited section can reach a build, and its citation stays behind.
+    sent = start(pilot, make_flag(pilot, "masking")).json()
+    assert [item["text"] for item in sent["sources"]] == ["Practice masking before the exercise."]
+    assert "Director citation" not in str(sent) and "Lecture.pptx" not in str(sent)
+    assert start(pilot, make_flag(pilot, "assignment", topic=None)).json() == {"status": "no_sources"}
+    replacement = stage(pilot, title=source["title"], replaces_id=source["id"])
+    assert replacement["study_area"] == "Methods" and not replacement["rights_confirmed_at"]
+    visibility(pilot, replacement, "active", expected=409)
+
+
+def test_short_and_full_names_reach_the_same_source_within_one_site(pilot):
+    doc = publish(pilot, title="Methods and terms",
+                  chunks=[{"locator": "Section", "body": "Diabetic ketoacidosis is a topic in this course."}])
+    def found(text, actor="learner"):
+        return [item["title"] for item in start(pilot, make_flag(pilot, text, None, actor), actor).json().get("sources", [])]
+
+    for text in ("What is DKA?", "diabetic ketoacidosis", "Diabetic Ketoacidoses", "explain D.K.A."[:7] + " DKA"):
+        assert found(text) == [doc["title"]], text
+    assert found("DK") == [] and found("hyperosmolar state") == []
+    assert found("DKA", "guest") == []
+    visibility(pilot, doc, "held")
+    assert found("What is DKA?") == []
+
+
+@pytest.mark.parametrize("sql", [
+    "UPDATE knowledge_chunks SET body='Changed text'",
+    "UPDATE knowledge_chunks SET locator='Changed location'",
+    "UPDATE knowledge_documents SET rights_confirmed_at=NULL",
+    "UPDATE knowledge_documents SET attribution=''",
+    "UPDATE knowledge_documents SET title='Another title'",
+])
+def test_corrupt_or_unlicensed_material_fails_closed(pilot, sql):
+    publish(pilot)
+    shown, building, untouched = (make_flag(pilot, "Masking", topic) for topic in ("One", "Two", "Three"))
+    ready_bundle(pilot, shown)
+    pending = start(pilot, building).json()
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        db.execute(sql)
+    assert read(pilot, shown) == {"status": "outdated"}
+    assert submit(pilot, building, answer(pending)).json()["error"]["code"] == "material_changed"
+    assert start(pilot, untouched).json() == {"status": "no_sources"}
+
+
+def test_director_can_preview_an_independent_topic_without_exposing_candidates(pilot):
+    path = "/api/director/study-context"
+    text = "Diabetic ketoacidosis is covered here. The other topic is masking."
+    doc = stage(pilot, title="Class exercises", chunks=[{"locator": "Unit 2", "body": text}])
+    exercise = {"terms": "What is DKA?"}
+    empty = {"sources": []}
+
+    def preview(role="faculty", query=exercise):
+        return pilot.post(path, headers=auth(role), json=query)
+
+    assert preview("learner").status_code == 403
+    assert preview(query={**exercise, "flag_id": "hidden"}).status_code == 422
+    assert preview(query={"terms": " ".join(f"context{n}" for n in range(13))}).status_code == 409
+    assert preview().json() == empty
+    doc = visibility(pilot, doc, "active")
+    assert doc["eligible_count"] == 1
+    assert preview("other").json() == empty
+    assert preview().json() == {
+        "sources": [{"document_id": doc["id"], "title": doc["title"], "version": 1,
+                     "chunk_index": 0, "locator": "Unit 2"}],
+    }
+    assert preview(query={"terms": "hyperkalemia"}).json() == empty
+    assert preview(query={"terms": "diabetic ketoacidosis"}).json() == preview().json()
+    assert preview(query={"terms": "masking"}).json() == preview().json()
+    assert text not in preview().text
+    assert pilot.app.state.workspaces.known() == []
+    visibility(pilot, doc, "held")
+    assert preview().json() == empty
+
+
+def test_a_changed_number_or_sign_is_a_different_question(pilot):
+    publish(pilot, title="Measurement <30",
+            chunks=[{"locator": "Units", "body": "Compare a measurement of 30 with its neighbors in this exercise."}])
+    h = auth("learner")
+    flag = make_flag(pilot, "measurement <30", topic=None)
+    for text in ("measurement >30", "measurement 30", "measurement ≥30", "measurement -30"):
+        pilot.patch(flag, headers=h, json={"text": "measurement <30"})
+        ready_bundle(pilot, flag)
+        assert pilot.patch(flag, headers=h, json={"text": text}).status_code == 200
+        assert read(pilot, flag) == {"status": "none"}, text
+
+
+def test_incomplete_legacy_citations_block_the_section_and_changed_citations_void_bundles(pilot):
+    from vademecum.ingest.study_notes import Note
+    from vademecum.storage import study_notes
+
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        note = Note("Methods", "Research", [
+            ("Summary", "A paragraph with masking.\n\nNo reference here."),
+            ("Complete", "Use masking during assessment.\n\nRecord outcomes."),
+            ("Mixed", "Class discussion of masking.\n\nAnother classroom example."),
+        ], [(0, 1, "Book, p. 7"), (1, 1, "Text, p. 2"), (1, 2, "Text, p. 3"),
+            (2, 1, "Text, p. 3"), (2, 2, "Slides.pptm, slide 1")])
+        study_notes.stage(db, "north_internal", note, digest="9"*64, size=32,
+                          license="public_domain", attribution="Fictional", rights_confirmed=True)
+        director = auth("faculty")
+        doc, = pilot.get("/api/director/sources", headers=director).json()
+        path = "/api/director/sources/" + doc["id"]
+        active = pilot.patch(path, headers=director, json={"status": "active", "revision": 1,
+                                                           "review_confirmed": True}).json()
+        assert active["eligible"] == [1] and active["eligible_count"] == 1
+        flag = make_flag(pilot, "masking")
+        sent = ready_bundle(pilot, flag)
+        assert [item["text"] for item in sent["sources"]] == ["Use masking during assessment.\n\nRecord outcomes."]
+        db.execute("UPDATE study_credits SET credit='Slides.pptm, slide 2' WHERE chunk_index=1")
+        assert read(pilot, flag) == {"status": "outdated"} and start(pilot, flag).json() == {"status": "no_sources"}
+        db.execute("UPDATE study_credits SET credit='Text, p. 2' WHERE chunk_index=1")
+        assert read(pilot, flag)["status"] == "ready"
+        db.execute("UPDATE knowledge_documents SET title='Changed title'")
+        assert pilot.post("/api/director/study-context", headers=director, json={"terms": "masking"}).json()["sources"] == []
+
+
+@pytest.mark.parametrize("content", [
+    "The old slides are on https://example.invalid/lecture.pptm",
+    "![not permitted](../_figures/sample.svg)", "The old notes are at /api/director/sources/abc",
+    "Please open <img src='image'> for this example.", "Slide 42\nHere are the hidden notes.",
+])
+@pytest.mark.parametrize("part", ["explanation", "flashcards", "podcast_script"])
+def test_a_bundle_cannot_carry_media_or_library_links(pilot, part, content):
+    publish(pilot)
+    flag = make_flag(pilot, "Masking")
+    payload = answer(start(pilot, flag).json())
+    payload[part][-1]["back" if part == "flashcards" else "text"] = content
+    refused = submit(pilot, flag, payload)
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "plain_text"
+    assert content not in refused.text and read(pilot, flag) == {"status": "none"}
+
+
+@pytest.mark.parametrize("field,value", [
+    ("title", "Read course.pptx"), ("terms", "Slide # 8"), ("terms", "image.png"),
+    ("title", "Read https://example.invalid/deck"), ("title", "![photo](example)"),
+])
+def test_program_goals_cannot_publish_media_or_links_into_a_plan(pilot, field, value):
+    from vademecum.storage import curriculum
+
+    data = {"title": "Design", "terms": "masking", field: value}
+    response = pilot.post("/api/director/objectives", headers=auth("faculty"), json=data)
+    assert response.status_code == 422 and value not in response.text
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        curriculum.add_objective(db, "north_internal", **data)
+    assert pilot.get("/api/learning-plan", headers=auth("learner")).json()["items"] == []
+    assert pilot.get("/api/director/objectives", headers=auth("faculty")).json()[0][field] == value
+
+
+def test_the_gap_list_schema_forbids_source_fields():
+    from pydantic import ValidationError
+    from vademecum.api.routes_pilot import GapPage
+
+    valid = {"items": [], "more": False}
+    GapPage.model_validate(valid)
+    for key in ("document_id", "candidates", "title", "locator", "body", "attribution", "figure"):
+        with pytest.raises(ValidationError):
+            GapPage.model_validate({**valid, key: "source data"})
+
+
+def test_topic_ranking_prefers_a_specific_heading_and_ignores_appended_specialties(pilot):
+    for index in range(6):
+        visibility(pilot, stage(pilot, title=f"A collection {index}",
+                                chunks=[{"locator": "Overview", "body": "A passing mention of outcome measures."}]),
+                   "active")
+    source = visibility(pilot, stage(pilot, title="Workshop · Research",
+                                    chunks=[{"locator": "Selecting outcome measures in practice",
+                                             "body": "Discuss reproducibility in a group. " * 8}]), "active")
+    assert coverage(pilot, "outcome measures")["passages"][0]["document_id"] == source["id"]
+    assert coverage(pilot, "Research")["status"] == "none"
+    assert coverage(pilot, "Research reproducibility")["status"] == "partial"
+    assert coverage(pilot, "Workshop reproducibility")["status"] == "all_terms"
+    path = "/api/director/study-context"
+    preview = pilot.post(path, headers=auth("faculty"), json={"terms": "outcome measures"}).json()
+    assert preview["sources"][0]["document_id"] == source["id"]
+    # The appended specialty counts for nothing. The word the section itself uses still finds it.
+    for terms, found in (("Research", 0), ("Research reproducibility", 1), ("Research unlisted", 0)):
+        assert len(pilot.post(path, headers=auth("faculty"), json={"terms": terms}).json()["sources"]) == found
+
+
+def test_search_matches_accents_and_never_combines_sections(pilot):
+    source = publish(pilot, title="Course exercises", chunks=[
+        {"locator": "Guidance on résumé preparation", "body": "Consider carefully which details belong here."},
+        {"locator": "Measurement", "body": "Measurement examples for the class."},
+    ])
+    assert coverage(pilot, "resume")["passages"][0]["document_id"] == source["id"]
+    path = "/api/director/study-context"
+    result = pilot.post(path, headers=auth("faculty"), json={"terms": "resume preparation"}).json()
+    assert result["sources"][0]["chunk_index"] == 0
+    for text in ("résumé preparation", "resume preparation"):
+        sent = start(pilot, make_flag(pilot, text, topic=None)).json()
+        assert [item["text"] for item in sent["sources"]] == ["Consider carefully which details belong here."]
+    # Each section is offered on its own. One passage never answers for another.
+    assert coverage(pilot, "résumé measurement")["status"] == "partial"

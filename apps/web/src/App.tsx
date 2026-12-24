@@ -1,22 +1,27 @@
 /**
- * The shell: a header, five sections, and flag capture that is always one
- * action away.
+ * The shell: the active pilot desk and flag capture that is always one action
+ * away. Retired pages remain outside the shell until their replacement flows
+ * are ready.
  */
 
 import { useCallback, useEffect, useState } from 'react'
 import { AddSourceDialog } from './components/AddSourceDialog'
+import { ArXive } from './pages/ArXive'
 import { Mark } from './components/Mark'
 import { Nav } from './components/Nav'
 import { QuickFlagDialog } from './components/QuickFlagDialog'
 import { api } from './lib/api'
+import type { Health } from './lib/types'
+import { useLoad } from './lib/useLoad'
+import { Unavailable } from './components/Unavailable'
+import { PilotDesk } from './pilot/PilotDesk'
 import { inChat, onToolResult } from './lib/host'
 import { freshAddress, newerBuild as servedNewerBuild, reloadTarget, typedSomething } from './lib/updateCheck'
-import { FIXED_ROUTES, ROUTES, isRouteName, useRoute } from './lib/router'
+import { ROUTES, isRouteName, useRoute } from './lib/router'
 import { Foundation } from './pages/Foundation'
 import { Notes } from './pages/Notes'
 import { Encyclopedia } from './pages/Encyclopedia'
 import { Experimental } from './pages/Experimental'
-import { openFlashcardsLater } from './lib/pageLink'
 import { ImprovementMap } from './pages/ImprovementMap'
 import { Podcasts } from './pages/Podcasts'
 import { Settings } from './pages/Settings'
@@ -32,18 +37,9 @@ const TITLES = {
   podcasts: 'Podcast',
   notes: 'Notes',
   experimental: 'Experimental',
-  settings: 'Settings'
+  settings: 'Settings',
+  arxive: 'ArXive'
 } as const
-
-/** The tabs in the owner's order; a tab the order does not name keeps its catalogue place. */
-export function inOrder<T extends { name: string }>(routes: T[], order: string[]): T[] {
-  if (order.length === 0) return routes
-  const rank = (name: string) => {
-    const at = order.indexOf(name)
-    return at === -1 ? order.length + routes.findIndex((route) => route.name === name) : at
-  }
-  return [...routes].sort((a, b) => rank(a.name) - rank(b.name))
-}
 
 /** ⌘K on macOS, Ctrl-K everywhere else. One keystroke, from anywhere. */
 export function isQuickFlagShortcut(event: {
@@ -56,6 +52,15 @@ export function isQuickFlagShortcut(event: {
 }
 
 export function App() {
+  // Resolve the deployment before mounting a page or reading a personal draft.
+  const { result, reload } = useLoad(api.health)
+  if (result.state === 'loading') return <main className="app" role="status">Opening Vademecum…</main>
+  if (result.state === 'failed') return <main className="app"><Unavailable error={result.error} onRetry={reload} /></main>
+  if (result.value.pilot_enabled) return <PilotDesk quickFlagShortcut={isQuickFlagShortcut} />
+  return <CompatibilityApp health={result.value} />
+}
+
+function CompatibilityApp({ health }: { health: Health }) {
   const [route, navigate] = useRoute()
   const [flagOpen, setFlagOpen] = useState(false)
   const [sourceOpen, setSourceOpen] = useState(false)
@@ -95,74 +100,20 @@ export function App() {
   }, [])
   const [reloadToken, setReloadToken] = useState(0)
   const [online, setOnline] = useState(() => navigator.onLine)
-  // Behind the gateway (ADR 0011) the web app belongs to one learner among many:
-  // there is a sign-out, and no Model page, because there is no model
-  // connection of the learner's own to show. Until health answers, and on the
-  // owner's Mac, nothing changes.
-  const [behindGateway, setBehindGateway] = useState(false)
-  // Source: the owner's computer, where the source folder is (not the cloud copy).
-  const [sourceComputer, setSourceComputer] = useState(false)
-  // In host mode the assistant in the conversation is the model: there is
-  // no connection of this machine's own to show (ADR 0009).
-  const [hostMode, setHostMode] = useState(false)
-  // The tabs the owner chose to see (ADR 0024). Until preferences answer,
-  // every tab shows; a tab hidden here is still reachable by its address.
-  const [visibleTabs, setVisibleTabs] = useState<string[] | null>(null)
-  const [tabOrder, setTabOrder] = useState<string[]>([])
-  const applyPreferences = useCallback((preferences: { visible_tabs: string[]; order: string[] }) => {
-    setVisibleTabs(preferences.visible_tabs)
-    setTabOrder(preferences.order)
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-    api
-      .preferences()
-      .then((preferences) => {
-        if (!cancelled) applyPreferences(preferences)
-      })
-      .catch(() => {
-        /* no preference is every tab */
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  const behindGateway = health.tenancy === 'multi' || health.behind_gateway === true
+  const sourceComputer = !behindGateway
+  const hostMode = health.model_mode === 'host'
   // Inside a conversation (ADR 0014) there is no Model page either: the
   // assistant on the other side of the frame is the model, and a sign-in code
   // must never pass through a chat host.
   const compact = inChat()
 
-  useEffect(() => {
-    let cancelled = false
-    api
-      .health()
-      .then((health) => {
-        if (!cancelled) {
-          setBehindGateway(health.tenancy === 'multi' || health.behind_gateway === true)
-          setSourceComputer(health.tenancy !== 'multi' && health.behind_gateway !== true)
-          setHostMode(health.model_mode === 'host')
-        }
-      })
-      .catch(() => {
-        /* the pages report their own failures; the shell stays as it is */
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  // Inside a conversation, the tool that opened the dashboard may say which
-  // page: open_vademecum(view="tutor") lands on the Tutor.
+  // Inside a conversation, only active pilot views may change the desk.
   useEffect(() => {
     if (!compact) return undefined
     return onToolResult((result) => {
       const view = (result as { view?: unknown } | null)?.view
-      if (view === 'flashcards') {
-        // Flashcards live inside the Tutor now (feedback of 16 October).
-        openFlashcardsLater()
-        navigate('tutor')
-      } else if (isRouteName(view)) navigate(view)
+      if (isRouteName(view)) navigate(view)
     })
   }, [compact, navigate])
 
@@ -234,11 +185,7 @@ export function App() {
         <Nav
           route={route}
           onNavigate={navigate}
-          routes={inOrder(ROUTES, tabOrder).filter(
-            (entry) =>
-              // No preference, or a malformed one, is every tab: the server never answers fewer than the fixed two.
-              (visibleTabs === null || visibleTabs.length === 0 || FIXED_ROUTES.includes(entry.name) || visibleTabs.includes(entry.name))
-          )}
+          routes={ROUTES}
         />
         {online || compact ? null : (
           <p className="offline" role="status">
@@ -258,7 +205,8 @@ export function App() {
         {route === 'experimental' ? <Experimental /> : null}
         {route === 'podcasts' ? <Podcasts onNavigate={navigate} /> : null}
         {route === 'notes' ? <Notes /> : null}
-        {route === 'settings' ? <Settings onSaved={applyPreferences} showModel={!behindGateway && !compact && !hostMode} /> : null}
+        {route === 'settings' ? <Settings /> : null}
+        {route === 'arxive' ? <ArXive /> : null}
       </main>
 
       <footer className="footer">

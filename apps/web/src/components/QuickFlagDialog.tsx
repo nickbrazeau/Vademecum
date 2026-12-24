@@ -5,13 +5,13 @@
  * (⌘K / Ctrl-K) or one thumb-sized button. Filing it against a topic is the
  * system's job, not the owner's — the topic field is optional and last.
  *
- * What you type is autosaved locally as you go. That autosave writes to
- * `localStorage` and nowhere else: it never calls the API and never calls a
- * model. Saving the flag is a deliberate act.
+ * Drafts stay in memory on a shared desk. Only the personal Mac persists
+ * unsaved text between visits. Saving the flag is a deliberate act.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../lib/api'
+import type { Flag } from '../lib/types'
 import { FLAG_DRAFT_KEY, clearDraft, loadDraft, saveDraft } from '../lib/drafts'
 import { PhiWarning } from './PhiWarning'
 
@@ -20,15 +20,19 @@ export const MAX_FLAG_LENGTH = 4000
 export function QuickFlagDialog({
   open,
   onClose,
-  onSaved
+  onSaved,
+  hosted = false,
+  initialText = ''
 }: {
   open: boolean
   onClose: () => void
-  onSaved: () => void
+  onSaved: (flag: Flag) => void
+  hosted?: boolean
+  initialText?: string
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const [text, setText] = useState(() => loadDraft(FLAG_DRAFT_KEY))
+  const [text, setText] = useState(() => hosted ? initialText : loadDraft(FLAG_DRAFT_KEY))
   const [topic, setTopic] = useState('')
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<ApiError | null>(null)
@@ -50,8 +54,8 @@ export function QuickFlagDialog({
 
   const onChangeText = useCallback((value: string) => {
     setText(value)
-    saveDraft(FLAG_DRAFT_KEY, value)
-  }, [])
+    if (!hosted) saveDraft(FLAG_DRAFT_KEY, value)
+  }, [hosted])
 
   const submit = useCallback(async () => {
     const trimmed = text.trim()
@@ -59,14 +63,14 @@ export function QuickFlagDialog({
     setSaving(true)
     setFailure(null)
     try {
-      await api.createFlag({
+      const flag = await api.createFlag({
         text: trimmed,
         ...(topic.trim() === '' ? {} : { topic: topic.trim() })
       })
-      clearDraft(FLAG_DRAFT_KEY)
+      if (!hosted) clearDraft(FLAG_DRAFT_KEY)
       setText('')
       setTopic('')
-      onSaved()
+      onSaved(flag)
       onClose()
     } catch (error) {
       // The draft is deliberately kept: a failed save must not cost the words.
@@ -78,7 +82,7 @@ export function QuickFlagDialog({
     } finally {
       setSaving(false)
     }
-  }, [text, topic, saving, onSaved, onClose])
+  }, [text, topic, saving, onSaved, onClose, hosted])
 
   return (
     <dialog
@@ -146,7 +150,9 @@ export function QuickFlagDialog({
           />
         </label>
 
-        <p className="muted small">Saved on Source. Not sent anywhere.</p>
+        <p className="muted small">{hosted
+          ? 'Saved in your resident workspace. Your program director cannot see your flags. Tool results in ChatGPT enter your conversation.'
+          : 'Saved on Source. Not sent anywhere.'}</p>
 
         {failure ? (
           <p className="failure" role="alert">

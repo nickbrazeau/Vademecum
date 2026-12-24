@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import AsyncIterator
+from contextlib import closing
 from pathlib import Path
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 
 from ..appserver import ModelBridge
 from ..config import Settings
-from ..db import connect
+from ..db import connect, connect_reader
+from ..storage import membership
 from ..storage.sources import ConflictError
 from ..tenancy import OWNER_ID, TOKEN_HEADER, Unauthenticated, Workspace
 
@@ -38,12 +40,65 @@ def resolve_learner(request: Request) -> str:
     return learner
 
 
+def get_membership(request: Request, *, reviewing: bool = False) -> membership.Membership:
+    """The browser cannot choose a program or role. Cache only on this request.
+
+    A director's assistant is refused everywhere except the proposal review
+    routes, which pass `reviewing` (ADR 0045).
+    """
+    if not request.app.state.settings.pilot_enabled:
+        raise HTTPException(404, "Pilot access is unavailable.")
+    cached = getattr(request.state, "membership", None)
+    if cached is not None:
+        return cached
+    account = resolve_learner(request)
+    with closing(connect_reader(request.app.state.common_database_path)) as common:
+        member = membership.active(common, account)
+    if member is None:
+        raise HTTPException(403, "Program access is inactive. Contact your program administrator.")
+    token = (request.headers.get(TOKEN_HEADER) or "").strip()
+    if member.role == "director" and not reviewing and not request.app.state.token_resolver.is_desk_token(token):
+        raise HTTPException(403, "Open the director desk in a browser.")
+    request.state.membership = member
+    request.state.account = account
+    return member
+
+
+def require_resident(request: Request) -> None:
+    if get_membership(request).role != "resident":
+        raise HTTPException(403, "This action requires resident access.")
+
+
+def require_director(request: Request) -> None:
+    if get_membership(request).role != "director":
+        raise HTTPException(403, "This action requires director access.")
+
+
+def require_reviewing_director(request: Request) -> None:
+    """Only for the second review of machine-written proposals. Browser or assistant."""
+    if get_membership(request, reviewing=True).role != "director":
+        raise HTTPException(403, "This action requires director access.")
+
+
+def require_desk(request: Request) -> None:
+    """Sensitive record management stays in the authenticated browser."""
+    if request.app.state.settings.pilot_enabled:
+        token = request.headers.get(TOKEN_HEADER, "")
+        if not request.app.state.token_resolver.is_desk_token(token):
+            raise HTTPException(403, "Open your browser desk to manage personal records.")
+
+
 async def get_workspace(request: Request) -> Workspace:
     """The learner's workspace, resolved once per request and cached on it."""
     cached = getattr(request.state, "workspace", None)
     if cached is not None:
         return cached
-    workspace = await request.app.state.workspaces.get(resolve_learner(request))
+    if request.app.state.settings.pilot_enabled:
+        require_resident(request)
+        account = request.state.account
+    else:
+        account = resolve_learner(request)
+    workspace = await request.app.state.workspaces.get(account)
     request.state.workspace = workspace
     return workspace
 
@@ -65,6 +120,21 @@ async def get_connection(
         yield connection
     finally:
         connection.close()
+
+
+async def get_common_connection(request: Request) -> AsyncIterator[sqlite3.Connection]:
+    """One request-scoped connection to the shared site knowledge database."""
+    connection = connect(request.app.state.common_database_path)
+    try:
+        yield connection
+    finally:
+        connection.close()
+
+
+def get_site_id(request: Request) -> str:
+    if request.app.state.settings.pilot_enabled:
+        return get_membership(request).site_id
+    return request.app.state.settings.site_id
 
 
 def get_database_path(workspace: Workspace = Depends(get_workspace)) -> Path:

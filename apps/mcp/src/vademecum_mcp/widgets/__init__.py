@@ -90,7 +90,16 @@ def tool_meta(uri: str, *, invoking: str, invoked: str, callable_from_card: bool
     return meta
 
 
-def register(mcp: MCPServer, *, domain: str | None = None) -> None:
+def register(mcp: MCPServer, *, domain: str | None = None, pilot: bool = False) -> None:
+    if pilot:
+        description = "Resident desk with Today, Tutor, Improvement Map, ArXive and Settings."
+
+        @mcp.resource(APP_URI, name="Vademecum", description=description, mime_type=MIME_TYPE,
+                      meta=_resource_meta(domain, description))
+        def resident_desk() -> str:
+            return _read("app.html")
+        return
+
     @mcp.resource(
         TUTOR_URI,
         name="Tutor card",

@@ -387,10 +387,13 @@ describe('the Podcast tab', () => {
   })
 })
 
-describe('the Tutor, with flashcards inside it (feedback of 16 October)', () => {
-  it('offers board questions and flashcards, and no Socratic tutor', async () => {
+describe('the Tutor resident modes', () => {
+  it('offers podcasts first, then board questions and flashcards', async () => {
     stub({ '/api/tutor/scorecard': {} })
     render(<Tutor />)
+    const choices = [...document.querySelectorAll('.tutor-choice strong')].map((element) => element.textContent)
+    expect(choices).toEqual(['Podcasts', 'Board questions', 'Flashcards'])
+    expect(await screen.findByRole('button', { name: /^Podcasts/ })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /^Board questions/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Flashcards/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Socratic tutor/ })).not.toBeInTheDocument()

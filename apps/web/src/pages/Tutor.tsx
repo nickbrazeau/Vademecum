@@ -17,7 +17,6 @@
  */
 
 import { useEffect, useState } from 'react'
-import type { MouseEvent } from 'react'
 import { BoardTutor } from '../components/BoardTutor'
 import { PhiWarning } from '../components/PhiWarning'
 import { Scorecard } from '../components/Scorecard'
@@ -35,6 +34,7 @@ import type { Attempt, AttemptOutcome, Cycle, TutorNext, TutorQuestion } from '.
 import { useLoad } from '../lib/useLoad'
 import { takePendingFlashcards, takePendingTutor } from '../lib/pageLink'
 import { Flashcards } from './Flashcards'
+import { Podcasts } from './Podcasts'
 import type { TutorFocus } from '../lib/pageLink'
 import { Loading } from '../components/Loading'
 
@@ -150,7 +150,7 @@ export function Tutor({ onNavigate }: { onNavigate?: (name: RouteName) => void }
     const asked = takePendingTutor()
     return asked?.mode === 'questions' ? asked : null
   })
-  const [mode, setMode] = useState<'home' | 'questions' | 'flashcards'>(() =>
+  const [mode, setMode] = useState<'home' | 'podcasts' | 'questions' | 'flashcards'>(() =>
     focus ? 'questions' : takePendingFlashcards() ? 'flashcards' : 'home'
   )
   const card = useLoad(() => api.scorecard(), [mode])
@@ -163,9 +163,13 @@ export function Tutor({ onNavigate }: { onNavigate?: (name: RouteName) => void }
         <section className="card tutor-home" aria-labelledby="tutor-home-heading">
           <h2 id="tutor-home-heading">Tutor</h2>
           <div className="tutor-choices">
+            <button type="button" className="button primary tutor-choice" onClick={() => setMode('podcasts')}>
+              <strong>Podcasts</strong>
+              <span className="small">Generated episodes that bring your flagged gaps together</span>
+            </button>
             <button type="button" className="button primary tutor-choice" onClick={() => setMode('questions')}>
               <strong>Board questions</strong>
-              <span className="small">ABIM-style vignettes from your encyclopedia, checked on Source</span>
+              <span className="small">ABIM-style vignettes from the shared knowledge repository</span>
             </button>
             <button type="button" className="button tutor-choice" onClick={() => setMode('flashcards')}>
               <strong>Flashcards</strong>
@@ -182,6 +186,9 @@ export function Tutor({ onNavigate }: { onNavigate?: (name: RouteName) => void }
     <div className="stack">
       <div className="tutor-bar">
         <div className="chips" role="group" aria-label="Tutor mode">
+          <button type="button" className={`chip${mode === 'podcasts' ? ' on' : ''}`} onClick={() => setMode('podcasts')}>
+            Podcasts
+          </button>
           <button type="button" className={`chip${mode === 'questions' ? ' on' : ''}`} onClick={() => setMode('questions')}>
             Board questions
           </button>
@@ -211,7 +218,9 @@ export function Tutor({ onNavigate }: { onNavigate?: (name: RouteName) => void }
           </button>
         </p>
       ) : null}
-      {mode === 'flashcards' ? (
+      {mode === 'podcasts' ? (
+        <Podcasts onNavigate={onNavigate} />
+      ) : mode === 'flashcards' ? (
         <Flashcards onNavigate={onNavigate} />
       ) : (
         <Questions key={`${focus?.entryId ?? 'all'}-${order}`} onNavigate={onNavigate} entryId={focus?.entryId} need={order === 'need' && !focus} />
@@ -239,11 +248,11 @@ function Questions({ onNavigate, entryId, need = false }: { onNavigate?: (name: 
   return whole && board.result.state === 'ready' ? (
     <BoardTutor initial={board.result.value} onNavigate={onNavigate} entryId={entryId} need={need} />
   ) : (
-    <OpenTutor onNavigate={onNavigate} boardReason={reason} />
+        <OpenTutor boardReason={reason} />
   )
 }
 
-function OpenTutor({ onNavigate, boardReason }: { onNavigate?: (name: RouteName) => void; boardReason: string }) {
+function OpenTutor({ boardReason }: { boardReason: string }) {
   const { result, reload } = useLoad(() => api.tutorNext(), [])
   const [view, setView] = useState<TutorNext | null>(null)
   const [answer, setAnswer] = useState('')
@@ -274,12 +283,6 @@ function OpenTutor({ onNavigate, boardReason }: { onNavigate?: (name: RouteName)
   if (result.state === 'failed') return <Unavailable error={result.error} onRetry={reload} />
   if (view === null) return <Loading />
 
-  const goSources = (event: MouseEvent) => {
-    if (onNavigate === undefined) return
-    event.preventDefault()
-    onNavigate('foundation')
-  }
-
   if (question === null) {
     return (
       <div className="stack">
@@ -287,12 +290,8 @@ function OpenTutor({ onNavigate, boardReason }: { onNavigate?: (name: RouteName)
           <h2 id="tutor-empty-heading">No questions yet</h2>
           <p className="body">{boardReason || (view.empty_reason === '' ? 'There is no question bank on Source yet.' : view.empty_reason)}</p>
           <p className="muted">
-            Board questions are written from the Encyclopedia, which is compiled from the learning
-            points a Build makes from files you add in{' '}
-            <a href="/foundation" onClick={goSources}>
-              Sources
-            </a>
-            .
+            Board questions are written from the shared knowledge repository. There are no resident
+            source-entry controls in this pilot.
           </p>
         </section>
       </div>

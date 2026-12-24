@@ -23,6 +23,7 @@ import html
 import logging
 from urllib.parse import urlsplit
 
+from anyio import CapacityLimiter, to_thread
 from mcp.server import MCPServer
 from mcp.server.auth.provider import construct_redirect_uri
 from starlette.requests import Request
@@ -64,7 +65,39 @@ def register_learner(store: AccessStore, form: dict[str, str]) -> str | InviteEr
         return exc
 
 
-def register(mcp: MCPServer, store: AccessStore, *, tenancy: str = "single", public_url: str = "") -> None:
+# Checking a passphrase is slow on purpose. On a thread, and two at a time, it holds up nobody else.
+HASHING = CapacityLimiter(2)
+
+
+async def identify(store: AccessStore, request: Request, form: dict[str, str]) -> tuple[str | None, str, int]:
+    """Sign a learner in, or register one with an invite. The learner id, or what to say and its status."""
+    registering = form.get("action") == "register"
+    handle = form.get("handle", "").strip().lower()
+    address = request.client.host if request.client else ""
+    remaining = max(store.address_lockout(address), 0 if registering else store.lockout_remaining(f"handle:{handle}"))
+    if remaining:
+        logger.warning("sign_in_locked_out")
+        return None, locked(remaining), 429
+    if registering:
+        outcome = await to_thread.run_sync(register_learner, store, form, limiter=HASHING)
+        if not isinstance(outcome, InviteError):
+            logger.info("learner_registered")
+            return outcome, "", 200
+        refusal = outcome.message
+    else:
+        found = await to_thread.run_sync(
+            lambda: store.authenticate(handle=handle, passphrase=form.get("passphrase", "")), limiter=HASHING)
+        if found is not None:
+            return found, "", 200
+        refusal = WRONG_LEARNER
+    store.record_address_failure(address)
+    logger.info("registration_refused" if registering else "sign_in_refused")
+    return None, refusal, 200
+
+
+def register(
+    mcp: MCPServer, store: AccessStore, *, tenancy: str = "single", public_url: str = "", pilot: bool = False,
+) -> None:
     multi = tenancy == "multi"
     from . import passkeys
 
@@ -77,7 +110,7 @@ def register(mcp: MCPServer, store: AccessStore, *, tenancy: str = "single", pub
             pending = store.get_pending(request_id)
             if pending is None:
                 return pages.page(EXPIRED, status=400)
-            return _form(store, request_id, pending.client_id, pending.params.redirect_uri, multi=multi, passkey=party is not None)
+            return _form(store, request_id, pending.client_id, pending.params.redirect_uri, multi=multi, passkey=party is not None, pilot=pilot)
 
         raw = await request.form()
         form = {key: str(value) for key, value in raw.items() if isinstance(value, str)}
@@ -89,7 +122,7 @@ def register(mcp: MCPServer, store: AccessStore, *, tenancy: str = "single", pub
         params = pending.params
 
         def again(error: str, *, status: int = 200) -> Response:
-            return _form(store, request_id, pending.client_id, params.redirect_uri, multi=multi, error=error, status=status, passkey=party is not None)
+            return _form(store, request_id, pending.client_id, params.redirect_uri, multi=multi, error=error, status=status, passkey=party is not None, pilot=pilot)
 
         if action == "deny":
             store.consume_pending(request_id)
@@ -124,23 +157,10 @@ def register(mcp: MCPServer, store: AccessStore, *, tenancy: str = "single", pub
             if not store.verify_passphrase(form.get("passphrase", "")):
                 logger.info("consent_refused")
                 return again(WRONG)
-        elif action == "register":
-            outcome = register_learner(store, form)
-            if isinstance(outcome, InviteError):
-                logger.info("consent_registration_refused")
-                return again(outcome.message)
-            learner_id = outcome
-            logger.info("learner_registered")
         else:
-            handle = form.get("handle", "").strip().lower()
-            remaining = store.lockout_remaining(f"handle:{handle}")
-            if remaining:
-                logger.warning("consent_locked_out")
-                return pages.page(locked(remaining), status=429)
-            learner_id = store.authenticate(handle=handle, passphrase=form.get("passphrase", ""))
+            learner_id, refusal, status = await identify(store, request, form)
             if learner_id is None:
-                logger.info("consent_refused")
-                return again(WRONG_LEARNER)
+                return pages.page(refusal, status=status) if status == 429 else again(refusal)
 
         consumed = store.consume_pending(request_id)
         if consumed is None:
@@ -166,6 +186,7 @@ def _form(
     error: str = "",
     status: int = 200,
     passkey: bool = False,
+    pilot: bool = False,
 ) -> Response:
     client = store.get_client(client_id)
     name = html.escape((client.client_name if client and client.client_name else "").strip() or "An assistant")
@@ -192,12 +213,18 @@ def _form(
                 + f"<details><summary>Use passphrase instead</summary>{credentials}</details>"
             )
             headers = pages.CONSENT_PASSKEY_HEADERS
+    reach = (
+        "A connected assistant can read your flags, learning notes and scores, and the program passages for your "
+        "gaps. It can add, change and clear flags for you."
+        if pilot else
+        "A connected assistant can read your study material and learning points, record knowledge-gap "
+        "flags, and start builds and grading on your behalf."
+    )
     body = f"""
 <h1>Connect {name} to Vademecum?</h1>
 <p>You are approving a connection from <strong>{name}</strong>. Afterwards it is sent back to
 <strong>{where}</strong>.</p>
-<p>A connected assistant can read your study material and learning points, record knowledge-gap
-flags, and start builds and grading on your behalf. Anything it reads becomes part of that
+<p>{reach} Anything it reads becomes part of that
 assistant's conversation with its provider. {pages.BOUNDARY}</p>
 {pages.notice(error)}
 {credentials}

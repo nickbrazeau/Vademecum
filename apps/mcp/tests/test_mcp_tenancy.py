@@ -12,7 +12,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
+from threading import Barrier
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -208,6 +211,23 @@ async def test_an_invite_becomes_a_learner_and_a_token_that_names_them(stack, st
     listed = store.list_learners()
     assert [entry.handle for entry in listed] == ["ada"]
     assert listed[0].id == learner
+    assert store.summary()["learners"] == 1
+
+
+def test_one_invitation_cannot_create_two_accounts_across_connections(store, multi_mcp_settings):
+    code = store.create_invite()
+    barrier = Barrier(2)
+
+    def register_once(database, handle):
+        barrier.wait(timeout=5)
+        try:
+            return database.redeem_invite(code=code, handle=handle, passphrase="correct horse battery staple")
+        except InviteError:
+            return None
+
+    with closing(AccessStore(multi_mcp_settings.access_db_path)) as other, ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(register_once, (store, other), ("first", "second")))
+    assert [result for result in results if result] == [user.id for user in store.list_learners()]
     assert store.summary()["learners"] == 1
 
 

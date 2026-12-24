@@ -202,6 +202,14 @@ class Settings(BaseSettings):
     # identified by the token the MCP server issued. Multi requires host mode:
     # there is no Codex for anyone but the owner, and no key for anyone at all.
     tenancy: Literal["single", "multi"] = "single"
+    # ADR 0042. Only explicitly enrolled accounts have access in this profile.
+    pilot_enabled: bool = False
+    # Site partition for the shared knowledge repository. Resident-owned
+    # plans, flags and outcomes remain in each resident workspace.
+    site_id: str = Field(
+        default="default", min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
+    )
+    site_name: str = Field(default="Vademecum", min_length=1, max_length=200)
 
     # --- who does the model work (ADR 0009) ---
     # `codex`: the owner's Mac deployment, through the local Codex child.
@@ -228,6 +236,12 @@ class Settings(BaseSettings):
     # workspace in this process. Not a model credential; the only key this
     # product may hold (AGENTS.md). Empty by default.
     literature_ncbi_key: str = ""
+
+    # --- the podcast's voices (ADR 0027, ADR 0046) ---
+    # The speech model and its voices: downloaded once by scripts/voices.sh,
+    # used on this machine only. Beside the records unless set, so a hosted
+    # copy can keep these large, replaceable files out of its backups.
+    voices_dir: Path | None = None
 
     # --- the Case Series hub (ADR 0022) ---
     # Fixed public requests to three publishers of teaching cases, on a timer
@@ -275,6 +289,9 @@ class Settings(BaseSettings):
             )
         return resolved
 
+    def resolve_voices_dir(self) -> Path:
+        return self.voices_dir.expanduser() if self.voices_dir else self.resolve_data_dir() / "voices"
+
     def check_bind(self) -> None:
         """Refuse any bind address other than ``127.0.0.1``.
 
@@ -317,6 +334,8 @@ class Settings(BaseSettings):
     def check_tenancy(self) -> None:
         """Multi-learner tenancy without host mode would mean the operator's
         Codex grading other people's answers. Refused at startup."""
+        if self.pilot_enabled and (self.tenancy != "multi" or self.data_dir is None):
+            raise ConfigError("The hosted pilot requires multi tenancy and a dedicated VADEMECUM_DATA_DIR.")
         if self.tenancy == "multi" and self.model_provider != "host":
             raise ConfigError(
                 "VADEMECUM_TENANCY=multi requires VADEMECUM_MODEL_PROVIDER=host: a "
@@ -329,7 +348,8 @@ class Settings(BaseSettings):
         self.check_tenancy()
         root = self.resolve_data_dir()
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        for name in DATA_SUBDIRECTORIES:
+        check_pilot_directory(root, self.pilot_enabled)
+        for name in (("learners",) if self.pilot_enabled else DATA_SUBDIRECTORIES):
             (root / name).mkdir(parents=True, exist_ok=True, mode=0o700)
         return root
 
@@ -344,6 +364,17 @@ class Settings(BaseSettings):
     @property
     def model_workspace_dir(self) -> Path:
         return self.resolve_data_dir() / MODEL_WORKSPACE_DIRNAME
+
+
+def check_pilot_directory(root: Path, enabled: bool) -> None:
+    """Prevent a restart in compatibility mode from bypassing pilot access controls."""
+    marker = root / ".hosted-pilot"
+    if marker.exists() and not enabled:
+        raise ConfigError("This directory requires VADEMECUM_PILOT_ENABLED=true.")
+    if enabled and not marker.exists():
+        if any((root / name).exists() for name in (DATABASE_FILENAME, "learners", "vademecum-common.sqlite3", "mcp/access.sqlite3")):
+            raise ConfigError("Use a new, dedicated pilot directory. Existing data needs an explicit migration.")
+        marker.touch(mode=0o600)
 
 
 # The one settings file of the local product (ADR 0012): what the installer

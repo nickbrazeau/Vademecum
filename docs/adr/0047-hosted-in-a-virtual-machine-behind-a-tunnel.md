@@ -1,0 +1,100 @@
+# 0047. The hosted copy runs in a virtual machine on the director's Mac, behind a tunnel
+
+Accepted 23 December 2026 by the program director, who chose their own server over Cloudflare. The [hosting guide](../hosting.md) has the steps. This replaces the Cloudflare copy ([ADR 0017](0017-the-seat-on-cloudflare.md)) for residents. It starts no resident pilot by itself: the [rollout gates](../hosted-pilot.md#proposed-rollout-gates) still apply.
+
+## Decision
+
+```text
+ a resident's browser, Claude or ChatGPT
+        |  https
+        v
+ Tailscale's relay: passes sealed traffic on and cannot read it
+        |
+========|====================== the director's Mac: no open port, no router change ======
+        v
+ +--------------------- virtual machine (Debian) ----------------------+
+ |  Tailscale: https ends here                                         |
+ |        v                                                            |
+ |  gateway: sign-in, limits. It cannot see any record                 |
+ |        v                                                            |
+ |  API: records and library. It cannot reach any network              |
+ |        v                                                            |
+ |  /var/lib/vademecum          nightly copy, sealed copy on the Mac   |
+ +---------------------------------------------------------------------+
+```
+
+Each layer assumes that the one in front of it has failed.
+
+### 1. The machine sees nothing of the Mac
+
+[Lima](https://lima-vm.io) runs a Debian system image with Apple's own virtualization. No folder is shared, no key is forwarded, and no service of the Mac is reachable from inside. The machine's firewall also refuses the Mac's network address and everything else on the local network. Hosting opens no port on the Mac's network. The Mac reaches the machine through a console with a key made for it.
+
+### 2. One way in
+
+Tailscale Funnel carries the public address to the gateway, inside the machine. The router is not touched, and the home address is not in the public name. Encryption ends inside the machine, so the relay passes on traffic it cannot read. The machine joins as a tagged device with no way to the director's other devices.
+
+### 3. Vademecum cannot send anything out
+
+The account that runs Vademecum may not open a connection to any network and may not look up a name. The firewall enforces this and so does each service's own confinement. A blocked attempt is recorded and `host.sh status` reports it. The hosted profile has no reason to make one: PubMed and the case series are off.
+
+### 4. The part strangers can reach cannot see a record
+
+The gateway answers the internet. It sees the sign-in store and nothing else: residents' databases and the library are not present in its view of the disk, and neither is any other process. It asks the API with the person's own session, as a browser would. Both run without privileges, on a read-only system, and restart by themselves.
+
+They share one account because they share the sign-in store. Isolation between them is by what each can see, not by account.
+
+### 5. What the gateway refuses
+
+Making the gateway public needed changes that a private one could do without. Each has a test in `test_public_gateway.py`.
+
+| Before | Now |
+| --- | --- |
+| Any resident could sign everyone out | Signing out everywhere ends one's own sessions only |
+| Registering fifty invented assistants locked real ones out | Unused registrations expire oldest first, and used ones stay |
+| An invented "Claude" could collect approvals at its own address | Approvals go only to Claude's and ChatGPT's own addresses, or to an app on the person's computer |
+| A request could be any size | Each address accepts what it needs and no more, also when the size is not declared |
+| Checking passphrases could hold up the whole server | Two at a time, beside the server's other work |
+| The response time told which handles exist | Unknown handles take as long as known ones |
+| Wrong attempts were counted by handle only | Also by network address, in memory and never written down |
+| Pages carried no instructions for the browser | Nothing loads from elsewhere, and no other site can frame the desk |
+
+### 6. The same software that was tested
+
+Each release installs the versions the tests ran with, and only files that match the recorded digests. A release that does not start is replaced by the one before it. Debian's security updates and Tailscale's own install every day, and the machine restarts at 04:30 when one needs it.
+
+### 7. Copies
+
+A copy of every database is made at 03:30, checked, and kept for 14 days inside the machine. `host.sh backup` brings one to the Mac, encrypted, with its key in the Keychain. `host.sh backup --test` unpacks the newest copy, checks every file and starts the API on it. A restore does the same before it replaces anything, moves the old records aside and ends every session. Time Machine skips the machine's disk, because a backup disk may not be encrypted.
+
+### 8. People
+
+An invitation lets someone register and nothing more. The director then lets that handle in with a role and an end date. Someone who lost their passphrase gets a one-time code and chooses the new one, so the director never knows it. Suspending someone ends every session at once.
+
+## Why not
+
+- **A Cloudflare tunnel.** Encryption ends at Cloudflare, which could then read the traffic. The director also ruled Cloudflare out.
+- **Opening a port on the router.** It publishes the home address and leaves certificates, scanning and floods to a laptop.
+- **Running on the Mac directly, or in Docker.** A fault in the gateway would then be a fault on a computer with email, documents and passwords on it.
+
+## What was measured
+
+The full workflow ran over HTTP against the machine with invented people: invitations, enrollment, a source, an assistant's sign-in, a bundle, its podcast, limits, lockout, suspension and a lost passphrase. It ran again with the desk set to its public address and the headers Tailscale adds. The public relay itself was not used.
+
+| Event | Result |
+| --- | --- |
+| Restart after an update | Back in 11 seconds |
+| The machine's process killed | Back in about 13 seconds |
+| Gateway killed | Back in about 4 seconds |
+| Restore of a copy | Cleared gap and its bundle returned, and every session had ended |
+| Lookup in the real library | 7 milliseconds at the median, 0.2 seconds for the broadest questions |
+| Twelve people asking broad questions at once | 1 second at worst |
+| New release | 40 to 70 seconds |
+
+## Limits
+
+- **A laptop is not a server.** Closing the lid puts it to sleep. After an unplanned restart the disk stays locked until someone signs in to the Mac, and the desk stays down until then. This suits a first tester or two. It does not suit 150 residents.
+- Funnel is a beta service with bandwidth limits that Tailscale does not publish. The public name appears in public certificate lists.
+- Someone who knows a handle can keep it from signing in for 15 minutes at a time. People already signed in are not affected.
+- The director can open anything in the machine, records included. No interface offers it, but nothing technical prevents it. Residents should know that.
+- One person operates this. Nobody is alerted when it stops.
+- No institution has approved it. Duke's network, sign-in and records policies have not been applied.

@@ -18,6 +18,8 @@ What is stored, and what is not:
 * Invites, as digests, single use, with an expiry. An invite is how a learner
   comes to exist; there is no open registration.
 * Failed sign-in attempts, per subject, so a guessing loop meets a lockout.
+  Attempts are also counted by network address, in memory only: where someone
+  signs in from is never written down.
 
 Everything here is synchronous SQLite behind one lock. Each call is a handful
 of indexed rows; a thread pool would be more machinery than the work.
@@ -26,6 +28,7 @@ of indexed rows; a thread pool would be more machinery than the work.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import re
 import secrets
@@ -54,7 +57,15 @@ PASSKEY_CHALLENGE_SECONDS = 300
 LOCKOUT_ATTEMPTS = 5
 LOCKOUT_WINDOW_SECONDS = 900
 
-MAX_CLIENTS = 50
+# One address may be a whole hospital, so it gets far more wrong attempts than one person does.
+ADDRESS_ATTEMPTS = 40
+MAX_ADDRESSES = 10_000
+
+# An assistant registers itself before anyone signs in, so anybody can register one. Of those
+# nobody has signed in through, only the newest are kept: a flood can neither fill the disk nor
+# keep a resident's assistant out. One that has been used is never dropped.
+MAX_UNUSED_CLIENTS = 200
+MAX_PENDING = 1000
 OWNER_SUBJECT = "owner"
 
 # A handle is typed by a person and shown back to them; it is never a path.
@@ -68,7 +79,8 @@ CREATE TABLE IF NOT EXISTS app_state (
 CREATE TABLE IF NOT EXISTS oauth_clients (
     client_id  TEXT PRIMARY KEY,
     info       TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    used       INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS pending_authorizations (
     id         TEXT PRIMARY KEY,
@@ -135,7 +147,8 @@ CREATE TABLE IF NOT EXISTS invites (
     created_at TEXT NOT NULL,
     expires_at REAL NOT NULL,
     used_by    TEXT,
-    used_at    TEXT
+    used_at    TEXT,
+    learner_id TEXT
 );
 """
 
@@ -145,6 +158,8 @@ ADDED_COLUMNS = (
     ("tokens", "learner_id", "TEXT"),
     ("authorization_codes", "learner_id", "TEXT"),
     ("consent_attempts", "subject", "TEXT NOT NULL DEFAULT 'owner'"),
+    ("oauth_clients", "used", "INTEGER NOT NULL DEFAULT 1"),
+    ("invites", "learner_id", "TEXT"),  # Whose passphrase the code replaces. Empty for someone new.
 )
 
 
@@ -183,6 +198,9 @@ class LearnerRecord:
     disabled: bool
 
 
+INVALID_INVITE = "That invite code is not valid, has been used, or has expired."
+
+
 class InviteError(ValueError):
     """An invite or a registration that cannot be honoured; ``message`` is shown."""
 
@@ -195,6 +213,15 @@ def _hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def _network(address: str) -> str:
+    """One household or hospital: an IPv4 address, or the /64 an IPv6 one can roam in."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address[:64]
+    return str(ip) if ip.version == 4 else str(ipaddress.ip_network((ip, 64), strict=False))
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -204,6 +231,7 @@ class AccessStore:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         existed = path.exists()
         self._lock = threading.Lock()
+        self._failures: dict[str, list[float]] = {}
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode = WAL")
@@ -281,6 +309,21 @@ class AccessStore:
         """A failed sign-in by another means (a passkey): it counts towards the same lockout."""
         self._record_attempt(subject, False)
 
+    def address_lockout(self, address: str) -> int:
+        """Seconds until anyone at this address may try to sign in again, or 0."""
+        now = time.time()
+        with self._lock:
+            recent = [at for at in self._failures.get(_network(address), ()) if at > now - LOCKOUT_WINDOW_SECONDS]
+        return max(1, int(recent[0] + LOCKOUT_WINDOW_SECONDS - now)) if len(recent) >= ADDRESS_ATTEMPTS else 0
+
+    def record_address_failure(self, address: str) -> None:
+        network = _network(address)
+        with self._lock:
+            attempts = [*self._failures.pop(network, ()), time.time()]
+            self._failures[network] = attempts[-ADDRESS_ATTEMPTS:]      # Popped first, so the latest comes last.
+            while len(self._failures) > MAX_ADDRESSES:
+                del self._failures[next(iter(self._failures))]
+
     # --- passkeys (ADR 0036) ---------------------------------------------------
 
     def new_challenge(self, purpose: str) -> tuple[str, bytes]:
@@ -342,22 +385,35 @@ class AccessStore:
             self._conn.commit()
         return cursor.rowcount > 0
 
-    def revoke_desk_sessions(self, client_id: str = "desk") -> int:
-        """Sign out everywhere: every web app session ends; the assistants stay connected."""
+    def revoke_desk_sessions(self, client_id: str, learner_id: str) -> int:
+        """Sign one person out everywhere: their web app sessions end; their assistants stay connected."""
         with self._lock:
-            cursor = self._conn.execute("UPDATE tokens SET revoked = 1 WHERE client_id = ? AND revoked = 0", (client_id,))
+            cursor = self._conn.execute(
+                "UPDATE tokens SET revoked = 1 WHERE client_id = ? AND learner_id = ? AND revoked = 0", (client_id, learner_id))
             self._conn.commit()
         return int(cursor.rowcount)
 
     # --- learners (multi tenancy) --------------------------------------------
 
-    def create_invite(self, *, ttl_seconds: int = INVITE_TTL_SECONDS) -> str:
-        """A one-time code, shown once. Only its digest is kept."""
+    def create_invite(self, *, ttl_seconds: int = INVITE_TTL_SECONDS, handle: str | None = None) -> str:
+        """A one-time code, shown once. Only its digest is kept.
+
+        With a handle, it is for someone who lost their passphrase. They choose
+        the new one themselves, so that nobody else ever knows it.
+        """
         code = "-".join(secrets.token_hex(2) for _ in range(4))
         with self._lock:
+            owner = None
+            if handle is not None:
+                owner = self._conn.execute(
+                    "SELECT id FROM learners WHERE handle = ? AND disabled = 0", (handle.strip().lower(),)
+                ).fetchone()
+                if owner is None:
+                    raise InviteError("Nobody who may sign in has that handle.")
+                self._conn.execute("DELETE FROM invites WHERE learner_id = ? AND used_by IS NULL", (owner["id"],))
             self._conn.execute(
-                "INSERT INTO invites (code_hash, created_at, expires_at) VALUES (?, ?, ?)",
-                (_hash(code), _now_iso(), time.time() + ttl_seconds),
+                "INSERT INTO invites (code_hash, created_at, expires_at, learner_id) VALUES (?, ?, ?, ?)",
+                (_hash(code), _now_iso(), time.time() + ttl_seconds, owner["id"] if owner else None),
             )
             self._conn.execute(
                 "DELETE FROM invites WHERE used_by IS NULL AND expires_at < ?", (time.time(),)
@@ -366,56 +422,74 @@ class AccessStore:
         return code
 
     def redeem_invite(self, *, code: str, handle: str, passphrase: str) -> str:
-        """Turn a live invite into a learner. Returns the new learner id."""
+        """Turn a live invite into a learner, or a new passphrase for the one it names. Returns the learner id."""
         handle = handle.strip().lower()
         if not HANDLE.match(handle):
             raise InviteError(
                 "Choose a handle of 3 to 32 characters: lowercase letters, digits, "
                 "dots, dashes or underscores, starting with a letter or digit."
             )
+        invitation = _hash(code.strip().lower())
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM invites WHERE code_hash = ? AND used_by IS NULL AND expires_at >= ?",
+                (invitation, time.time()),
+            ).fetchone()
+        if row is None:
+            raise InviteError(INVALID_INVITE)    # Before the slow hash: a stranger must not be able to order one.
         try:
             record = pp.hash_passphrase(passphrase)
         except pp.WeakPassphrase as exc:
             raise InviteError(str(exc)) from None
         learner_id = "lrn_" + secrets.token_hex(8)
-        with self._lock:
+        # Two gateway connections must never both accept the same invitation.
+        # Acquire the write lock before inspecting it, and roll back on any failure.
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
             row = self._conn.execute(
-                "SELECT used_by, expires_at FROM invites WHERE code_hash = ?",
-                (_hash(code.strip().lower()),),
+                "SELECT used_by, expires_at, learner_id FROM invites WHERE code_hash = ?", (invitation,),
             ).fetchone()
             if row is None or row["used_by"] is not None or row["expires_at"] < time.time():
-                raise InviteError("That invite code is not valid, has been used, or has expired.")
-            taken = self._conn.execute(
-                "SELECT 1 FROM learners WHERE handle = ?", (handle,)
+                raise InviteError(INVALID_INVITE)
+            known = self._conn.execute(
+                "SELECT id, disabled FROM learners WHERE handle = ?", (handle,)
             ).fetchone()
-            if taken is not None:
-                raise InviteError("That handle is already taken. Choose another.")
             # Registering is a sign-in: the learner proved the invite and chose
             # the passphrase they will sign in with from now on.
-            self._conn.execute(
-                "INSERT INTO learners (id, handle, passphrase, created_at, last_sign_in)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (learner_id, handle, record, _now_iso(), _now_iso()),
-            )
+            if row["learner_id"] is not None:
+                if known is None or known["id"] != row["learner_id"] or known["disabled"]:
+                    raise InviteError("That code goes with the handle you already have. Type that handle.")
+                learner_id = str(known["id"])
+                self._conn.execute(
+                    "UPDATE learners SET passphrase = ?, last_sign_in = ? WHERE id = ?", (record, _now_iso(), learner_id)
+                )
+                self._conn.execute("UPDATE tokens SET revoked = 1 WHERE learner_id = ? AND revoked = 0", (learner_id,))
+                self._conn.execute("DELETE FROM consent_attempts WHERE subject = ?", (f"handle:{handle}",))
+            elif known is not None:
+                raise InviteError("That handle is already taken. Choose another.")
+            else:
+                self._conn.execute(
+                    "INSERT INTO learners (id, handle, passphrase, created_at, last_sign_in)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (learner_id, handle, record, _now_iso(), _now_iso()),
+                )
             self._conn.execute(
                 "UPDATE invites SET used_by = ?, used_at = ? WHERE code_hash = ?",
-                (learner_id, _now_iso(), _hash(code.strip().lower())),
+                (learner_id, _now_iso(), invitation),
             )
-            self._conn.commit()
         return learner_id
 
     def authenticate(self, *, handle: str, passphrase: str) -> str | None:
         """The learner id for a handle and passphrase, or None. Records the attempt."""
         handle = handle.strip().lower()
+        if not HANDLE.match(handle):
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT id, passphrase, disabled FROM learners WHERE handle = ?", (handle,)
             ).fetchone()
-        ok = (
-            row is not None
-            and not row["disabled"]
-            and pp.verify_passphrase(passphrase, row["passphrase"])
-        )
+        matches = pp.verify_passphrase(passphrase, row["passphrase"] if row is not None else pp.NOBODY)
+        ok = row is not None and not row["disabled"] and matches
         self._record_attempt(f"handle:{handle}", ok)
         if not ok:
             return None
@@ -493,9 +567,14 @@ class AccessStore:
     def save_client(self, info: OAuthClientInformationFull) -> None:
         with self._lock:
             self._conn.execute(
-                "INSERT OR REPLACE INTO oauth_clients (client_id, info, created_at)"
-                " VALUES (?, ?, ?)",
+                "INSERT OR REPLACE INTO oauth_clients (client_id, info, created_at, used)"
+                " VALUES (?, ?, ?, 0)",
                 (info.client_id, info.model_dump_json(exclude_none=True), _now_iso()),
+            )
+            self._conn.execute(
+                "DELETE FROM oauth_clients WHERE used = 0 AND rowid NOT IN"
+                " (SELECT rowid FROM oauth_clients WHERE used = 0 ORDER BY rowid DESC LIMIT ?)",
+                (MAX_UNUSED_CLIENTS,),
             )
             self._conn.commit()
 
@@ -507,10 +586,6 @@ class AccessStore:
         if row is None:
             return None
         return OAuthClientInformationFull.model_validate_json(row["info"])
-
-    def count_clients(self) -> int:
-        with self._lock:
-            return int(self._conn.execute("SELECT COUNT(*) FROM oauth_clients").fetchone()[0])
 
     def client_names(self) -> list[str]:
         with self._lock:
@@ -532,7 +607,9 @@ class AccessStore:
                 (pending_id, client_id, params.model_dump_json(), time.time() + PENDING_TTL_SECONDS),
             )
             self._conn.execute(
-                "DELETE FROM pending_authorizations WHERE expires_at < ?", (time.time(),)
+                "DELETE FROM pending_authorizations WHERE expires_at < ? OR rowid NOT IN"
+                " (SELECT rowid FROM pending_authorizations ORDER BY rowid DESC LIMIT ?)",
+                (time.time(), MAX_PENDING),
             )
             self._conn.commit()
         return pending_id
@@ -576,6 +653,7 @@ class AccessStore:
                 " VALUES (?, ?, ?, ?, ?)",
                 (_hash(code), client_id, params.model_dump_json(), time.time() + CODE_TTL_SECONDS, learner_id),
             )
+            self._conn.execute("UPDATE oauth_clients SET used = 1 WHERE client_id = ?", (client_id,))
             self._conn.execute(
                 "DELETE FROM authorization_codes WHERE expires_at < ?", (time.time() - 3600,)
             )

@@ -1,0 +1,243 @@
+domain	weight_pct	page	focus	concepts
+Allergy and immunology	2	3	Systemic reactions	anaphylaxis~anaphylactic;venom allergy~sting allergy~insect sting;serum sickness;desensitization
+Allergy and immunology	2	3	Airway triggers	asthma;allergic bronchopulmonary aspergillosis~ABPA;exercise induced bronchoconstriction~exercise induced asthma;aspirin exacerbated respiratory disease~AERD
+Allergy and immunology	2	3	Nose and eye allergy	allergic rhinitis;sinusitis~rhinosinusitis;allergic conjunctivitis
+Allergy and immunology	2	3	Food reactions	food allergy~food allergies~peanut allergy
+Allergy and immunology	2	3	Hives and swelling	urticaria~hives;hereditary angioedema;ACE inhibitor~ACE inhibitors+angioedema
+Allergy and immunology	2	3	Eczematous reactions	atopic dermatitis~eczema;contact dermatitis
+Allergy and immunology	2	3	Medication reactions	drug allergy~drug hypersensitivity~penicillin allergy;DRESS syndrome~drug reaction with eosinophilia
+Allergy and immunology	2	3	Inherited immune defects	common variable immunodeficiency~CVID;severe combined immunodeficiency~SCID;complement deficiency~complement deficiencies
+Allergy and immunology	2	3	Transfusion reactions	allergic transfusion reaction~allergic transfusion reactions~transfusion related anaphylaxis;TRALI~transfusion related acute lung injury
+Allergy and immunology	2	4	Immune organ injury	IgG4;interstitial nephritis;eosinophilic esophagitis;hypersensitivity pneumonitis
+Cardiovascular disease	14	4	Blood pressure	hypertension assessment and treatment~hypertension management~essential hypertension~primary hypertension~blood pressure control~primary HTN;hypertensive emergency~hypertensive emergencies~hypertensive crisis~acute hypertension;resistant hypertension;renovascular hypertension~renal artery stenosis;coarctation
+Cardiovascular disease	14	4	Pericardial presentations	pericarditis;pericardial effusion;tamponade;constrictive pericarditis
+Cardiovascular disease	14	4	Coronary syndromes	stable ischemic heart disease~stable angina~chronic coronary disease~angina pectoris~antianginal;acute coronary syndrome~ACS~STEMI~NSTEMI~unstable angina;myocardial infarction~STEMI~NSTEMI;myocardial infarction~STEMI+complication~complications~rupture;chest pain
+Cardiovascular disease	14	4	Rhythm and conduction	atrial fibrillation~AFib;atrial flutter;AV block~heart block~atrioventricular block;ventricular tachycardia;ventricular fibrillation;cardiac arrest~CPR
+Cardiovascular disease	14	4	Adult congenital lesions	atrial septal defect;patent foramen ovale;bicuspid aortic valve;ventricular septal defect;patent ductus arteriosus
+Cardiovascular disease	14	5	Valve decisions	aortic stenosis;aortic regurgitation~aortic insufficiency;mitral regurgitation;mitral stenosis;prosthetic valve~mechanical valve~prosthetic heart valve
+Cardiovascular disease	14	5	Pump failure and myocardium	heart failure~HFrEF~CHF;HFpEF~preserved ejection fraction;hypertrophic cardiomyopathy~HOCM~hypertrophic obstructive cardiomyopathy;myocarditis;dilated cardiomyopathy;restrictive cardiomyopathy
+Cardiovascular disease	14	5	Cardiac infection	endocarditis;endocarditis+prophylaxis;pacemaker~cardiac device~CIED+infection~infections
+Cardiovascular disease	14	5	Arterial and venous disease	carotid stenosis~carotid artery disease;aortic dissection;aortic aneurysm;peripheral arterial disease~peripheral artery disease;deep vein thrombosis~DVT;venous insufficiency
+Cardiovascular disease	14	5	Transient loss of consciousness	syncope;vasovagal~reflex syncope;orthostatic hypotension
+Cardiovascular disease	14	5	Operative risk	preoperative~perioperative+cardiac~cardiovascular~risk assessment~RCRI;preoperative~perioperative+stress testing~stress test~functional capacity
+Cardiovascular disease	14	5	Lipid prevention	statin~statins~lipid lowering;dyslipidemia~hyperlipidemia~hypercholesterolemia~LDL cholesterol
+Cardiovascular disease	14	5	Clot prevention	anticoagulation~oral anticoagulants+atrial fibrillation~AFib~AF;antiplatelet~antiplatelets~DAPT+coronary~stent~PCI~ACS
+Cardiovascular disease	14	5	Bedside cardiac examination	murmur~murmurs;heart sounds;jugular venous pressure~JVP
+Dermatology	3	6	Inflammatory eruptions	eczema~atopic dermatitis;contact dermatitis;drug rash~drug eruption~drug eruptions;seborrheic dermatitis;stasis dermatitis
+Dermatology	3	6	Immune skin disease	leukocytoclastic vasculitis~cutaneous vasculitis;urticaria;angioedema
+Dermatology	3	6	Vascular skin findings	erythema nodosum;erythema multiforme;telangiectasia~telangiectasias
+Dermatology	3	6	Facial eruptions	acne~acne vulgaris;rosacea
+Dermatology	3	6	Scaly plaques	psoriasis;pityriasis rosea;lichen planus
+Dermatology	3	6	Skin infection	cellulitis~erysipelas;zoster~shingles;tinea~dermatophytes;necrotizing fasciitis~necrotizing soft tissue infection;scabies
+Dermatology	3	6	Blistering disease	pemphigus;pemphigoid;dermatitis herpetiformis
+Dermatology	3	7	Pigment change	vitiligo;melasma;acanthosis nigricans
+Dermatology	3	7	Light reactions	photosensitivity~photodermatitis;porphyria cutanea tarda
+Dermatology	3	7	Hair loss	alopecia~telogen effluvium~hair loss
+Dermatology	3	7	Benign and malignant lesions	actinic keratosis;basal cell carcinoma;cutaneous squamous cell carcinoma~skin squamous cell carcinoma;melanoma;melanocytic nevi
+Dermatology	3	7	Skin clues to deficiency	pellagra~scurvy~zinc deficiency+skin~dermatitis~rash~cutaneous
+Dermatology	3	7	Nail changes	onychomycosis;nail dystrophy;paronychia
+Dermatology	3	7	Thermal injury	frostbite;burn injury~thermal burn~burns
+Dermatology	3	7	Pressure-related skin damage	pressure ulcer~pressure ulcers~pressure injury~pressure injuries
+Dermatology	3	7	Severe eruptions	Stevens Johnson~SJS~toxic epidermal necrolysis;erythroderma~exfoliative dermatitis
+Endocrinology and metabolism	9	7	Adrenal syndromes	adrenal insufficiency~adrenal crisis;Cushing syndrome~Cushing s syndrome~hypercortisolism;adrenal incidentaloma~adrenal mass;pheochromocytoma
+Endocrinology and metabolism	9	7	Thyroid decisions	hypothyroidism;hyperthyroidism~Graves disease~Graves s disease~thyrotoxicosis;thyroid nodule~thyroid nodules~nodular thyroid;thyroid cancer~thyroid carcinoma;thyroid storm;myxedema coma;thyroiditis
+Endocrinology and metabolism	9	8	Hormonal hypertension	primary aldosteronism~hyperaldosteronism~Conn syndrome
+Endocrinology and metabolism	9	8	Lipid phenotypes	familial hypercholesterolemia;hypertriglyceridemia
+Endocrinology and metabolism	9	8	Ovarian function	polycystic ovary syndrome~PCOS;ovarian insufficiency~ovarian failure;infertility
+Endocrinology and metabolism	9	8	Testicular function	male hypogonadism~testosterone deficiency;erectile dysfunction;gynecomastia
+Endocrinology and metabolism	9	8	Diabetes care	type 1 diabetes~type I diabetes~T1DM~type 1 DM~T1D;type 2 diabetes~type II diabetes~T2DM~type 2 DM~T2D;diabetes mellitus~diabetes management~inpatient diabetes;insulin therapy~basal insulin~insulin regimen~insulin titration~insulin management~insulin pumps;diabetic ketoacidosis~DKA;hyperosmolar hyperglycemic~hyperglycemic hyperosmolar~HHS;gestational diabetes
+Endocrinology and metabolism	9	8	Mineral balance and fractures	hypercalcemia;hypocalcemia;hyperparathyroidism;osteoporosis~fragility fracture;vitamin D deficiency;osteomalacia
+Endocrinology and metabolism	9	8	Hypothalamic function	hypothalamic amenorrhea~hypothalamic dysfunction~hypothalamic disease
+Endocrinology and metabolism	9	8	Pituitary hormone excess and loss	acromegaly;prolactinoma~hyperprolactinemia;hypopituitarism
+Endocrinology and metabolism	9	8	Water handling	diabetes insipidus~arginine vasopressin deficiency;SIADH~inappropriate antidiuretic hormone
+Endocrinology and metabolism	9	9	Hormone-secreting tumors	insulinoma;carcinoid syndrome
+Endocrinology and metabolism	9	9	Low glucose	hypoglycemia~hypoglycemic episodes
+Endocrinology and metabolism	9	9	Multiple gland failure	polyglandular~autoimmune polyendocrine~polyendocrinopathy
+Gastroenterology	9	9	Swallowing and reflux	GERD~gastroesophageal reflux;achalasia~esophageal dysmotility;dysphagia;Barrett esophagus~Barrett s esophagus~Barretts esophagus;esophagitis
+Gastroenterology	9	9	Ulcers and dyspepsia	peptic ulcer~gastric ulcer~duodenal ulcer;Helicobacter pylori~H pylori;dyspepsia;gastroparesis
+Gastroenterology	9	9	Malabsorption and enteritis	celiac disease~coeliac disease;malabsorption;small bowel obstruction;Crohn disease~Crohn s disease
+Gastroenterology	9	10	Colon and rectum	ulcerative colitis;inflammatory bowel disease~IBD;irritable bowel syndrome~IBS;diverticulitis;colorectal~colon cancer+screening~colonoscopy;constipation
+Gastroenterology	9	10	Pancreatic inflammation	acute pancreatitis;pancreatic necrosis~necrotizing pancreatitis;chronic pancreatitis;pancreatic insufficiency
+Gastroenterology	9	10	Biliary obstruction	cholecystitis;cholangitis;choledocholithiasis;cholelithiasis
+Gastroenterology	9	10	Hepatology	cirrhosis~cirrhotic;portal hypertension;ascites~ascitic fluid;spontaneous bacterial peritonitis;hepatitis B~HBV;hepatitis C~HCV;fatty liver~MASLD~NAFLD;acute liver failure
+Gastroenterology	9	11	GI disease with HIV	HIV~AIDS+diarrhea~enteropathy;HIV~AIDS+esophagitis~colitis
+Gastroenterology	9	11	Bleeding sources	upper GI bleeding~upper gastrointestinal bleeding~upper GI bleed~upper GI hemorrhage~UGIB~hematemesis~melena;variceal bleeding~variceal hemorrhage;lower GI bleeding~lower gastrointestinal bleeding~lower GI bleed~lower GI hemorrhage~LGIB~hematochezia
+Hematology	6	11	Low red cell production	iron deficiency anemia~iron deficiency;anemia of chronic disease~anemia of inflammation;B12 deficiency~cobalamin deficiency~vitamin B 12 deficiency;aplastic anemia
+Hematology	6	11	Red cell destruction	hemolytic anemia~hemolysis;autoimmune hemolytic anemia~cold agglutinin;G6PD
+Hematology	6	11	Inherited red cell disease	sickle cell;thalassemia
+Hematology	6	11	White cell counts	neutropenia;leukocytosis;eosinophilia
+Hematology	6	11	Platelet abnormalities	immune thrombocytopenia~ITP;heparin induced thrombocytopenia~HIT;thrombotic thrombocytopenic purpura~TTP
+Hematology	6	12	Hemostasis and thrombosis	von Willebrand~VWD;hemophilia;disseminated intravascular coagulation~DIC;venous thromboembolism~VTE~deep vein thrombosis~DVT;thrombophilia;antiphospholipid
+Hematology	6	12	Heme synthesis	porphyria~porphyrias
+Hematology	6	12	Myeloid proliferation	polycythemia vera;essential thrombocythemia;myelofibrosis
+Hematology	6	12	Dysplastic marrow	myelodysplasia~myelodysplastic~MDS
+Hematology	6	12	Blood cancers	leukemia~AML~CML~CLL~leukemias;lymphoma;multiple myeloma~plasma cell myeloma;MGUS~monoclonal gammopathy
+Hematology	6	12	Blood product safety	transfusion threshold~transfusion thresholds~transfusion indication~transfusion indications;transfusion reaction~transfusion reactions~TACO~TRALI
+Hematology	6	12	Blood changes with HIV	HIV~AIDS+cytopenia~thrombocytopenia~anemia
+Hematology	6	12	Late transplant effects	graft versus host~GVHD;stem cell transplant~HSCT+late effects~survivorship~long term
+Infectious disease	9	12	Skin and soft tissue	cellulitis;cutaneous abscess~skin abscess~soft tissue abscess;necrotizing fasciitis~necrotizing soft tissue infection;diabetic foot
+Infectious disease	9	12	Brain and meninges	meningitis;encephalitis;brain abscess;epidural abscess
+Infectious disease	9	13	Upper airway infection	sinusitis~rhinosinusitis;pharyngitis;otitis media;otitis externa
+Infectious disease	9	13	Ocular infection	keratitis;endophthalmitis;conjunctivitis
+Infectious disease	9	13	Respiratory infection	community acquired pneumonia~CAP;hospital acquired pneumonia~HAP;ventilator associated pneumonia~VAP;influenza;bronchitis
+Infectious disease	9	13	Cardiovascular infection	endocarditis;device infection~CIED infection~cardiac implantable electronic device infection;infectious pericarditis~purulent pericarditis
+Infectious disease	9	13	Liver infection	hepatitis B~HBV;hepatitis C~HCV;liver abscess~hepatic abscess
+Infectious disease	9	13	Bowel and abdominal infection	infectious diarrhea~gastroenteritis;Clostridioides difficile~Clostridium difficile~C difficile~CDI;spontaneous bacterial peritonitis;intra abdominal abscess~abdominal abscess
+Infectious disease	9	14	HIV care	antiretroviral therapy~antiretroviral~HIV treatment~antiretrovirals;HIV~AIDS+prophylaxis~prevention;immune reconstitution~IRIS;HIV~AIDS+opportunistic
+Infectious disease	9	14	Sexual health infection	syphilis;gonorrhea~Neisseria gonorrhoeae~N gonorrhoeae~gonococcal urethritis~gonococcal cervicitis;Chlamydia trachomatis~C trachomatis~chlamydial infection~chlamydial urethritis;pelvic inflammatory disease~PID;genital herpes
+Infectious disease	9	14	Urinary infection	cystitis;pyelonephritis;asymptomatic bacteriuria;prostatitis
+Infectious disease	9	14	Joint infection	septic arthritis~infectious arthritis;prosthetic joint infection~PJI
+Infectious disease	9	14	Bone infection	osteomyelitis;vertebral osteomyelitis~discitis
+Infectious disease	9	14	Bloodstream infection	bacteremia~bloodstream infection;sepsis;septic shock
+Infectious disease	9	15	Post-streptococcal cardiac disease	rheumatic fever~rheumatic heart disease
+Infectious disease	9	15	Post-streptococcal renal disease	poststreptococcal glomerulonephritis~post streptococcal glomerulonephritis~PSGN
+Infectious disease	9	15	Infection after procedures	catheter associated infection~catheter associated infections~catheter related infection~catheter related bloodstream~CLABSI~CAUTI;procedural infection~surgical site infection
+Infectious disease	9	15	Health care transmission	nosocomial~hospital acquired~healthcare associated;infection control~contact precautions~isolation precautions
+Infectious disease	9	15	Infection prevention	vaccination~vaccinations~vaccine~vaccines~immunization~immunizations;postexposure prophylaxis~post exposure prophylaxis~PEP;antibiotic prophylaxis~antimicrobial prophylaxis
+Infectious disease	9	15	Travel exposure	malaria;travelers diarrhea~traveler s diarrhea;travel medicine~returned traveler~travel related
+Infectious disease	9	15	Outbreak response	outbreak~outbreaks;contact tracing;public health reporting
+Infectious disease	9	15	Pathogen recognition	Staphylococcus aureus~S aureus;tuberculosis~mycobacterium tuberculosis~TB;nontuberculous mycobacteria~NTM~mycobacterium avium;Candida~candidiasis;cytomegalovirus~CMV;parasitic infection~parasites
+Infectious disease	9	15	Prolonged unexplained fever	fever of unknown origin~FUO~prolonged fever
+Methods, ethics and safety	2	15	Interpreting studies	test sensitivity~sensitivity and specificity~specificity and sensitivity;likelihood ratio~predictive value;absolute risk~relative risk~number needed to treat;confidence interval~confidence intervals~statistical significance;confounding~selection bias~lead time bias
+Methods, ethics and safety	2	15	Ethical decisions	informed consent;decision making capacity~decisional capacity~surrogate decision;confidentiality;patient autonomy
+Methods, ethics and safety	2	15	Quality and safety	quality improvement~PDSA;patient safety~medical error~root cause analysis;medication reconciliation;handoff~hand off
+Nephrology and urology	6	15	Acute renal dysfunction	acute kidney injury~AKI;acute tubular necrosis~ATN;prerenal~pre renal;postrenal~post renal~obstructive uropathy
+Nephrology and urology	6	16	Progressive kidney disease	chronic kidney disease~CKD+progression~albuminuria~proteinuria;dialysis~hemodialysis~peritoneal dialysis;kidney transplant~renal transplant~kidney transplantation
+Nephrology and urology	6	16	Tubular and interstitial injury	acute interstitial nephritis~tubulointerstitial nephritis~AIN
+Nephrology and urology	6	16	Glomerular syndromes	nephrotic syndrome;IgA nephropathy;membranous nephropathy;minimal change disease;focal segmental glomerulosclerosis~FSGS;lupus nephritis;anti GBM~Goodpasture~anti glomerular basement membrane;glomerulonephritis~nephritic syndrome
+Nephrology and urology	6	16	Renal blood pressure	essential hypertension~primary hypertension~hypertension assessment and treatment~blood pressure control~primary HTN;renovascular hypertension~renal artery stenosis;primary aldosteronism~hyperaldosteronism
+Nephrology and urology	6	16	Urinary infection patterns	cystitis~urinary tract infection~UTI;pyelonephritis;asymptomatic bacteriuria
+Nephrology and urology	6	16	Stones	nephrolithiasis~kidney stones~renal calculi
+Nephrology and urology	6	16	Structural and metabolic disease	polycystic kidney disease~ADPKD;diabetic nephropathy~diabetic kidney disease;renal vein thrombosis
+Nephrology and urology	6	17	Genitourinary screening	prostate~PSA+screening~early detection
+Nephrology and urology	6	17	Prostatic disease	benign prostatic hyperplasia~BPH;prostatitis
+Nephrology and urology	6	17	Scrotal and sexual symptoms	testicular torsion;scrotal mass~testicular mass;erectile dysfunction
+Nephrology and urology	6	17	Leakage syndromes	urinary incontinence~stress incontinence~urge incontinence~overactive bladder
+Nephrology and urology	6	17	Fluids, electrolytes and acid-base	hyponatremia;hypernatremia;hyperkalemia;hypokalemia;metabolic acidosis~anion gap;metabolic alkalosis;acid base~arterial blood gas
+Nephrology and urology	6	17	Blood in urine	hematuria~haematuria
+Neurology	4	17	Seizure presentations	seizure~seizures~epilepsy;status epilepticus
+Neurology	4	17	Cerebrovascular events	ischemic stroke~acute stroke~cerebral infarction;transient ischemic attack~TIA;intracerebral hemorrhage;subarachnoid hemorrhage
+Neurology	4	18	Head and facial pain	migraine;cluster headache;trigeminal neuralgia;secondary headache
+Neurology	4	18	Spine and roots	radiculopathy~sciatica;spinal stenosis;disc herniation;cauda equina
+Neurology	4	18	Peripheral nerves	peripheral neuropathy~polyneuropathy;Guillain Barre~Guillain Barre syndrome;carpal tunnel
+Neurology	4	18	Cranial nerves	Bell palsy~Bell s palsy~facial palsy;vestibular neuritis~vestibular neuronitis;cranial nerve palsy~oculomotor palsy
+Neurology	4	18	Cognition and language	dementia~Alzheimer~Alzheimer s disease;aphasia;delirium
+Neurology	4	18	Abnormal movement	Parkinson disease~Parkinson s disease~parkinsonism;essential tremor;restless legs;tardive dyskinesia;chorea
+Neurology	4	18	Neurologic infection	meningitis;encephalitis;brain abscess
+Neurology	4	19	Intracranial and spinal cancer	brain tumor~brain tumors~glioma;cord compression~spinal cord tumor;leptomeningeal disease~leptomeningeal metastases~leptomeningeal carcinomatosis~carcinomatous meningitis
+Neurology	4	19	Muscle and junction	myasthenia gravis;Lambert Eaton;myopathy~myositis~muscular dystrophy
+Neurology	4	19	Demyelination	multiple sclerosis~demyelinating disease
+Neurology	4	19	Other neurologic presentations	head injury~traumatic brain injury~concussion;idiopathic intracranial hypertension;amyotrophic lateral sclerosis~motor neuron disease;ataxia
+Neurology	4	19	Visual pathways	optic neuritis~optic neuropathy;papilledema;anisocoria~pupillary abnormality
+Neurology	4	19	Balance symptoms	vertigo~BPPV;gait disorder~gait instability~balance disorder
+Obstetrics and gynecology	3	19	Vulvar disease	vulvar~vulva~lichen sclerosus
+Obstetrics and gynecology	3	19	Breast symptoms	breast mass~breast lump;nipple discharge;mastalgia;mastitis
+Obstetrics and gynecology	3	19	Adnexal disease	ovarian cyst~adnexal mass~ovarian torsion;polycystic ovary syndrome~PCOS
+Obstetrics and gynecology	3	20	Uterine symptoms	uterine bleeding~abnormal vaginal bleeding;uterine fibroids~leiomyoma~fibroids;adenomyosis;endometriosis
+Obstetrics and gynecology	3	20	Vaginal symptoms	vaginal atrophy~atrophic vaginitis~vaginal prolapse
+Obstetrics and gynecology	3	20	Medical disorders of pregnancy	preeclampsia~pre eclampsia~gestational hypertension;ectopic pregnancy;peripartum cardiomyopathy;pregnancy~pregnant+thyroid~asthma~liver;gestational diabetes
+Obstetrics and gynecology	3	20	Cycle disorders	amenorrhea;dysmenorrhea;menorrhagia~heavy menstrual bleeding
+Obstetrics and gynecology	3	20	Menopausal care	menopause~menopausal+therapy~hormone~vasomotor
+Obstetrics and gynecology	3	20	Contraception	contraception~contraceptive~contraceptives;intrauterine device~IUD;emergency contraception
+Obstetrics and gynecology	3	20	Genital infection	vaginitis~vulvovaginitis~bacterial vaginosis;pelvic inflammatory disease;Chlamydia trachomatis~C trachomatis~chlamydial infection~chlamydial urethritis;gonorrhea~gonococcal cervicitis~Neisseria gonorrhoeae
+Medical oncology	6	20	Lung malignancy	lung cancer~lung carcinoma~NSCLC~SCLC
+Medical oncology	6	20	Breast malignancy	breast cancer~breast carcinoma;mammography~mammogram
+Medical oncology	6	20	Head and neck tumors	thyroid cancer~thyroid carcinoma;head and neck cancer~oral cancer~laryngeal cancer
+Medical oncology	6	20	Digestive tract tumors	colorectal cancer~colon cancer;esophageal cancer;gastric cancer;pancreatic cancer~pancreatic adenocarcinoma;hepatocellular carcinoma~HCC
+Medical oncology	6	21	Genitourinary tumors	prostate cancer;bladder cancer~urothelial carcinoma;renal cell carcinoma;testicular cancer~seminoma
+Medical oncology	6	21	Gynecologic tumors	ovarian cancer;cervical cancer;endometrial cancer~endometrial carcinoma
+Medical oncology	6	21	Skeletal tumors	osteosarcoma~bone tumor~bone metastases
+Medical oncology	6	21	Neurologic tumors	brain tumor~glioblastoma~brain metastases;spinal cord compression~malignant cord compression;leptomeningeal disease~leptomeningeal metastases~leptomeningeal carcinomatosis
+Medical oncology	6	21	Cutaneous cancer	melanoma;basal cell carcinoma;cutaneous squamous cell carcinoma
+Medical oncology	6	21	Hematologic cancer	leukemia~AML~CML~CLL~leukemias;lymphoma;multiple myeloma
+Medical oncology	6	21	Soft tissue tumors	soft tissue sarcoma~soft tissue tumor
+Medical oncology	6	21	HIV-associated cancer	HIV~AIDS+Kaposi sarcoma~Kaposi s sarcoma;HIV~AIDS+lymphoma
+Medical oncology	6	21	Unknown primary site	unknown primary~occult primary
+Medical oncology	6	21	Preventing cancer	smoking cessation~tobacco cessation;BRCA1~BRCA2~Lynch syndrome~hereditary cancer;cancer prevention~cancer screening
+Medical oncology	6	21	Cancer emergencies	tumor lysis;febrile neutropenia~neutropenic fever;superior vena cava syndrome;malignant cord compression~metastatic spinal cord compression;hypercalcemia of malignancy
+Medical oncology	6	22	Adverse effects of treatment	immune checkpoint~immunotherapy+toxicity~adverse~colitis~pneumonitis;chemotherapy~cancer+cardiotoxicity~neuropathy~nausea;radiation injury~radiation toxicity~radiation pneumonitis
+Medical oncology	6	22	After cancer treatment	survivorship~cancer survivor~cancer survivors;cancer surveillance~surveillance after~post treatment surveillance~second malignancy~second cancer~late effects of treatment
+Ophthalmology	1	22	Red eye	conjunctivitis~pink eye
+Ophthalmology	1	22	High eye pressure	glaucoma~angle closure
+Ophthalmology	1	22	Lens opacity	cataract~cataracts
+Ophthalmology	1	22	Corneal injury or infection	keratitis~corneal ulcer~corneal abrasion
+Ophthalmology	1	22	Nerve and pupil findings	optic neuritis~optic neuropathy;anisocoria~papilledema~ocular motility
+Ophthalmology	1	22	Retinal disorders	macular degeneration;retinal detachment;retinal artery occlusion~retinal vein occlusion;diabetic retinopathy
+Ophthalmology	1	22	Ocular inflammation	uveitis~iritis
+Ophthalmology	1	23	Orbital and scleral disease	scleritis~episcleritis;orbital cellulitis~preseptal cellulitis;endophthalmitis
+ENT and dental medicine	1	23	Nasal symptoms	rhinitis~sinusitis;epistaxis;nasal polyps
+ENT and dental medicine	1	23	Ear and vestibular symptoms	otitis media;otitis externa;hearing loss~presbycusis~tinnitus;vertigo~Meniere~labyrinthitis;acoustic neuroma~cholesteatoma
+ENT and dental medicine	1	23	Mouth, salivary and dental problems	oral ulcer~aphthous~leukoplakia;dental infection~dental abscess~periodontal~dental caries;sialadenitis~parotitis;pharyngitis~tonsillitis
+ENT and dental medicine	1	23	Voice and airway	hoarseness~dysphonia~laryngitis;stridor~epiglottitis
+Psychiatry	4	23	Mood	major depression~major depressive disorder~depression;bipolar disorder~mania
+Psychiatry	4	23	Eating behavior	anorexia nervosa;bulimia
+Psychiatry	4	24	Addiction	alcohol use disorder~alcohol dependence~alcohol withdrawal;opioid use disorder~opioid withdrawal~opioid dependence;stimulant use~cocaine use disorder~amphetamine use
+Psychiatry	4	24	Psychotic illness	schizophrenia~psychosis;delusional disorder
+Psychiatry	4	24	Anxiety and trauma	generalized anxiety~anxiety disorder;panic disorder~panic attacks;PTSD~posttraumatic stress~post traumatic stress;obsessive compulsive disorder~OCD
+Psychiatry	4	24	Physical symptoms and distress	somatic symptom~illness anxiety~hypochondriasis;conversion disorder~functional neurologic disorder
+Psychiatry	4	24	Sexual and gender concerns	sexual dysfunction;gender dysphoria
+Psychiatry	4	24	Sleep and mood	insomnia~parasomnia
+Psychiatry	4	24	Factitious illness	factitious disorder~Munchausen
+Psychiatry	4	24	Personality patterns	personality disorder~personality disorders
+Psychiatry	4	24	Antipsychotic emergencies	neuroleptic malignant syndrome~NMS
+Pulmonary disease	9	24	Obstruction	asthma;COPD~chronic obstructive pulmonary disease;COPD~chronic obstructive pulmonary disease+exacerbation~exacerbations;asthma+exacerbation~exacerbations~acute attack
+Pulmonary disease	9	24	Work and environment	hypersensitivity pneumonitis;silicosis~pneumoconiosis~asbestosis;occupational asthma;altitude illness~altitude sickness;carbon monoxide poisoning
+Pulmonary disease	9	24	Extrapulmonary restriction	obesity hypoventilation;restrictive lung disease~chest wall disease~neuromuscular weakness
+Pulmonary disease	9	25	Parenchymal disease	interstitial lung disease~ILD;idiopathic pulmonary fibrosis~IPF;sarcoidosis;eosinophilic pneumonia;drug induced pneumonitis
+Pulmonary disease	9	25	Pulmonary circulation	pulmonary embolism~acute pulmonary emboli~pulmonary thromboembolism;pulmonary hypertension~pulmonary arterial hypertension;chronic thromboembolic~CTEPH
+Pulmonary disease	9	25	Pleural processes	pleural effusion;pleural empyema~parapneumonic effusion~thoracic empyema;pneumothorax
+Pulmonary disease	9	25	Lung infection	pneumonia;lung abscess;tuberculosis
+Pulmonary disease	9	25	Suppurative airway disease	bronchiectasis
+Pulmonary disease	9	25	Inherited lung conditions	cystic fibrosis;alpha 1 antitrypsin~alpha1 antitrypsin
+Pulmonary disease	9	25	Acute lung injury	ARDS~acute respiratory distress syndrome
+Pulmonary disease	9	25	Thoracic malignancy	lung cancer~NSCLC~SCLC;paraneoplastic+lung~pulmonary
+Pulmonary disease	9	25	Sleep and breathing	obstructive sleep apnea~OSA~sleep apnoea;central sleep apnea;insomnia
+Pulmonary disease	9	25	Ventilator decisions	mechanical ventilation~ventilator management~lung protective ventilation;ventilator weaning~weaning~spontaneous breathing trial~ventilator liberation~extubation readiness;noninvasive ventilation~non invasive ventilation~BiPAP
+Pulmonary disease	9	26	Lung complications with HIV	HIV~AIDS+Pneumocystis~pneumonia~pulmonary
+Pulmonary disease	9	26	Undifferentiated respiratory symptoms	cough~chronic cough;dyspnea~shortness of breath;hemoptysis;pulmonary nodule~lung nodule
+Pulmonary disease	9	26	Pulmonary testing	spirometry~pulmonary function test~pulmonary function tests~PFTs
+Rheumatology and orthopedics	9	26	Crystal disease	gout~gouty arthritis;calcium pyrophosphate~CPPD~pseudogout
+Rheumatology and orthopedics	9	26	Regional musculoskeletal pain	back pain~radiculopathy;rotator cuff~shoulder pain~adhesive capsulitis;epicondylitis~elbow pain;hand pain~wrist pain;carpal tunnel~de Quervain;hip pain~trochanteric;knee pain~meniscus~meniscal;plantar fasciitis~ankle pain~foot pain
+Rheumatology and orthopedics	9	26	Axial and peripheral inflammation	ankylosing spondylitis~axial spondyloarthritis;psoriatic arthritis;reactive arthritis
+Rheumatology and orthopedics	9	26	Inflammatory polyarthritis	rheumatoid arthritis;rheumatoid arthritis+DMARD~methotrexate~biologic~TNF
+Rheumatology and orthopedics	9	26	Lupus spectrum	systemic lupus~SLE~systemic lupus erythematosus;lupus nephritis;antiphospholipid
+Rheumatology and orthopedics	9	27	Scleroderma spectrum	systemic sclerosis~scleroderma;Raynaud
+Rheumatology and orthopedics	9	27	Vascular inflammation	giant cell arteritis~temporal arteritis;ANCA~granulomatosis with polyangiitis;polyarteritis nodosa;Takayasu;leukocytoclastic vasculitis~IgA vasculitis
+Rheumatology and orthopedics	9	27	Pain and systemic disease	dermatomyositis;polymyositis;Sjogren~sicca;fibromyalgia;Still disease~Still s disease;Behcet;Marfan;Ehlers Danlos
+Rheumatology and orthopedics	9	27	Infected joints	septic arthritis~infectious arthritis~gonococcal arthritis
+Rheumatology and orthopedics	9	27	Bone lesions	Paget disease~Paget s disease;osteonecrosis~avascular necrosis;hyperparathyroidism
+Rheumatology and orthopedics	9	27	Degenerative disease	osteoarthritis~degenerative joint disease
+Rheumatology and orthopedics	9	27	Sports and traumatic injury	sprain~sports injury;tendon rupture~Achilles tendon injury;ACL tear~meniscal tear~ligament injury
+Rheumatology and orthopedics	9	27	Hereditary motor neuropathy	Charcot Marie Tooth
+Rheumatology and orthopedics	9	27	Overlap syndromes	mixed connective tissue disease~MCTD
+Rheumatology and orthopedics	9	27	Rheumatology practice	polymyalgia rheumatica;inflammatory arthritis~polyarthralgia~arthrocentesis
+Geriatric syndromes	3	27	Immobility and skin	pressure ulcer~pressure ulcers~pressure injury~pressure injuries+OLDER
+Geriatric syndromes	3	27	Chronic wounds	venous ulcer~chronic wound~stasis ulcer+OLDER
+Geriatric syndromes	3	27	Palliation in later life	palliative care~hospice~end of life~goals of care+OLDER
+Geriatric syndromes	3	28	Capacity in later life	decision making capacity~surrogate~competency~decisional capacity+OLDER
+Geriatric syndromes	3	28	Bowel symptoms	constipation~fecal impaction+OLDER
+Geriatric syndromes	3	28	Swallowing safety	dysphagia~aspiration risk~swallowing+OLDER
+Geriatric syndromes	3	28	Urinary symptoms	urinary tract infection~UTI~asymptomatic bacteriuria+OLDER
+Geriatric syndromes	3	28	Continence	incontinence~overactive bladder+OLDER
+Geriatric syndromes	3	28	Cognitive decline	dementia~Alzheimer~mild cognitive impairment+OLDER
+Geriatric syndromes	3	28	Acute confusion	delirium~acute confusion+OLDER
+Geriatric syndromes	3	28	Posture and balance	dizziness~vertigo~orthostatic hypotension+OLDER
+Geriatric syndromes	3	28	Nutrition and weight	malnutrition~weight loss~sarcopenia+OLDER
+Geriatric syndromes	3	28	Vision in later life	cataract~cataracts~glaucoma~macular degeneration+OLDER
+Geriatric syndromes	3	28	Mental health in later life	depression~insomnia~psychosis+OLDER
+Geriatric syndromes	3	28	Hip injury	hip fracture~hip fractures+OLDER
+Geriatric syndromes	3	28	Foot care	foot pain~foot care~foot ulcer+OLDER
+Geriatric syndromes	3	28	Function and frailty	geriatric assessment~comprehensive geriatric assessment;frailty~frail;activities of daily living~IADL~ADLs;fall risk~falls~fall prevention+OLDER
+Geriatric syndromes	3	28	Recovery of function	rehabilitation~physical therapy~functional decline+OLDER
+Geriatric syndromes	3	28	Medication and social risks	polypharmacy~Beers criteria;deprescribing;elder abuse~elder mistreatment;presbycusis;nursing home~long term care+OLDER
+Cross-cutting themes	0	2	Critical illness	shock~septic shock;respiratory failure~ARDS;mechanical ventilation~ventilator management
+Cross-cutting themes	0	2	Prevention	cancer screening~cervical screening~colorectal screening~breast screening~HPV screening;aneurysm screening~AAA screening;vaccination~vaccines~immunization~immunizations;smoking cessation~tobacco cessation;primary prevention
+Cross-cutting themes	0	2	Clinical epidemiology	likelihood ratio~predictive value;absolute risk~relative risk;bias~confounding
+Cross-cutting themes	0	2	Ethics	informed consent;surrogate~decision making capacity;confidentiality
+Cross-cutting themes	0	2	Nutrition	malnutrition~protein calorie malnutrition;enteral nutrition;parenteral nutrition;refeeding syndrome
+Cross-cutting themes	0	2	End-of-life care	palliative care~hospice;goals of care~advance directives;end of life~terminal care
+Cross-cutting themes	0	2	Adolescent health	adolescent~adolescents+confidentiality~consent;adolescent~adolescents+vaccination~vaccine~immunization;adolescent~adolescents+screening~contraception
+Cross-cutting themes	0	2	Workplace illness	occupational exposure~needlestick;occupational asthma~pneumoconiosis~silicosis;return to work
+Cross-cutting themes	0	2	Patient safety	medical error~patient safety;handoff~hand off~medication reconciliation;quality improvement~root cause analysis
+Cross-cutting themes	0	2	Substance use	opioid use disorder~opioid dependence;alcohol use disorder~alcohol withdrawal;nicotine dependence~tobacco use disorder
+Cross-cutting themes	0	2	Health equity	health disparities~health care disparities~health equity;social determinants;structural racism;language barrier;interpreter services;access to care

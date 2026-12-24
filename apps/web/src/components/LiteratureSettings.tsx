@@ -9,6 +9,7 @@
 import { useState } from 'react'
 import { ApiError, api, asApiError } from '../lib/api'
 import { momentLabel } from '../lib/format'
+import { inChat } from '../lib/host'
 import type { CheckReport, LiteratureSettings as Settings, Topic } from '../lib/types'
 import { useLoad } from '../lib/useLoad'
 import { LITERATURE_DISCLOSURE, TransmissionDisclosure } from './TransmissionDisclosure'
@@ -60,14 +61,14 @@ function TopicRow({ topic, onChanged }: { topic: Topic; onChanged: () => void })
         >
           {topic.enabled ? 'Stop watching' : 'Watch again'}
         </button>
-        <button
+        {!inChat() && <button
           type="button"
           className="button ghost small"
           disabled={busy}
           onClick={() => void act(() => api.deleteLiteratureTopic(topic.id))}
         >
           Delete
-        </button>
+        </button>}
       </div>
       {failure ? (
         <p className="failure" role="alert">
@@ -133,11 +134,11 @@ function WatchTable({
   )
 }
 
-export function LiteratureSettings({ onChecked }: { onChecked: () => void }) {
+export function LiteratureSettings({ onChecked, hosted = false }: { onChecked: () => void; hosted?: boolean }) {
   const [token, setToken] = useState(0)
   const topics = useLoad(() => api.literatureTopics(), [token])
   const settings = useLoad(() => api.literatureSettings(), [token])
-  const suggestions = useLoad(() => api.literatureSuggestions(), [token])
+  const suggestions = useLoad(() => hosted ? Promise.resolve([]) : api.literatureSuggestions(), [token, hosted])
   const [label, setLabel] = useState('')
   const [queryWords, setQueryWords] = useState('')
   const [busy, setBusy] = useState(false)
@@ -245,10 +246,10 @@ export function LiteratureSettings({ onChecked }: { onChecked: () => void }) {
 
       {current ? (
         <p className="body">
-          {current.weekly_enabled
-            ? 'Weekly checks are enabled and run only while Vademecum is running.'
-            : 'Automatic checks are off. You can still check by hand below.'}
-          {!current.enabled ? ' The literature provider is unavailable.' : null}
+          {!current.enabled ? 'The literature provider is unavailable. You can still choose topics.'
+            : current.weekly_enabled
+              ? 'Weekly checks are enabled and run only while Vademecum is running.'
+              : 'Automatic checks are off. You can still check by hand below.'}
           {current.running ? ' The weekly watcher is active.' : null}
         </p>
       ) : null}
@@ -354,7 +355,7 @@ export function LiteratureSettings({ onChecked }: { onChecked: () => void }) {
       {settings.result.state === 'failed' ? <Unavailable error={settings.result.error} onRetry={refresh} /> : null}
 
       <div className="actions">
-        <button type="button" className="button" disabled={busy} onClick={() => void check()}>
+        <button type="button" className="button" disabled={busy || current?.enabled === false} onClick={() => void check()}>
           {busy && action === 'check' ? 'Checking…' : 'Check for new literature now'}
         </button>
       </div>

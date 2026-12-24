@@ -69,7 +69,8 @@ describe('Board questions where you need them most', () => {
     window.history.pushState(null, '', '/tutor')
     takePendingTutor() // the step followed in the first test is not this one's
     const urls: string[] = []
-    const question = { id: 'bq_1', entry_id: 'ency_1', topic: 'cirrhosis', stem: 'A stem?', options: ['a', 'b', 'c', 'd', 'e'], point_ids: [] }
+    const options = ['A', 'B', 'C', 'D', 'E'].map(letter => ({ letter, text: 'Option ' + letter }))
+    const question = { id: 'bq_1', entry_id: 'ency_1', topic: 'cirrhosis', stem: 'A stem?', options, point_ids: [] }
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {

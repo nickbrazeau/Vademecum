@@ -1,0 +1,25 @@
+# The gateway: the only process the internet can reach, through the tunnel. It keeps sign-ins.
+# Residents' records and the library are not visible to it. It asks the API, with the
+# person's own session, like any browser.
+[Unit]
+Description=Vademecum gateway
+Requires=vademecum-api.service
+After=vademecum-api.service
+
+[Service]
+User=vademecum
+EnvironmentFile=/etc/vademecum/vademecum.env
+ExecStartPre=/usr/bin/curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8765/api/health
+ExecStart=/opt/vademecum/current/venv/bin/python -m vademecum_mcp serve --http
+Restart=always
+RestartSec=3
+MemoryMax=700M
+# Of the records folder it sees the sign-ins and the pilot marker. The rest is not there.
+TemporaryFileSystem=/var/lib/vademecum:ro
+BindPaths=/var/lib/vademecum/mcp
+BindReadOnlyPaths=/var/lib/vademecum/.hosted-pilot
+PrivatePIDs=yes
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target

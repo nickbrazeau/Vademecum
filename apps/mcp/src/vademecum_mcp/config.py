@@ -25,7 +25,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from vademecum.config import BIND_HOST, ConfigError
 from vademecum.config import Settings as ApiSettings
-from vademecum.config import is_loopback
+from vademecum.config import check_pilot_directory, is_loopback
 
 ACCESS_DIRNAME = "mcp"
 ACCESS_DB_FILENAME = "access.sqlite3"
@@ -56,6 +56,7 @@ class McpSettings(BaseSettings):
     # accounts of their own, created by invitation (ADR 0010). The same
     # variable the API reads, so the two agree by construction.
     tenancy: Literal["single", "multi"] = "single"
+    pilot_enabled: bool = False
 
     # --- this server ---
     mcp_port: int = Field(default=8766, ge=1, le=65535)
@@ -83,6 +84,12 @@ class McpSettings(BaseSettings):
     mcp_listen_all: bool = False
     # A week: Face ID makes signing in again a glance (ADR 0036).
     mcp_desk_session_ttl: int = Field(default=7 * 86400, ge=600, le=90 * 86400)
+    # Hosted pilot only: the assistants' own sites, the only ones an approval is
+    # sent back to. An assistant on the resident's computer uses localhost.
+    mcp_assistant_hosts: str = "claude.ai,claude.com,chatgpt.com"
+
+    def assistant_hosts(self) -> frozenset[str]:
+        return frozenset(host.strip().lower() for host in self.mcp_assistant_hosts.split(",") if host.strip())
 
     def resolve_desk_dist(self) -> Path | None:
         candidate = self.mcp_desk_dist
@@ -174,6 +181,10 @@ class McpSettings(BaseSettings):
     def prepare(self) -> Path:
         """Validate the boundaries and create the access directory."""
         self.check_bind()
+        if self.pilot_enabled and (self.tenancy != "multi" or self.data_dir is None):
+            raise ConfigError("The hosted pilot requires multi tenancy and a dedicated VADEMECUM_DATA_DIR.")
         root = self.resolve_data_dir()
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        check_pilot_directory(root, self.pilot_enabled)
         (root / ACCESS_DIRNAME).mkdir(parents=True, exist_ok=True, mode=0o700)
         return root

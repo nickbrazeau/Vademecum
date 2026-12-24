@@ -14,7 +14,8 @@ dependencies = [
     "pydantic-settings>=2.4",
     # Reads PDF page text. Pure Python, no native build, no network, and it
     # opens nothing but the file object it is handed (ingest/extract.py).
-    "pypdf>=5.1",
+    # Versions before 7.2 have published flaws a hostile file can use.
+    "pypdf>=7.2",
     # Parses OOXML parts and PubMed XML with DTDs and entity expansion refused.
     # The alternative is trusting expat's defaults, which is the whole XXE and
     # billion-laughs surface (ingest/extract.py, literature/pubmed.py).
@@ -24,7 +25,8 @@ dependencies = [
     "python-multipart>=0.0.9",
     # Pictures in a document (ADR 0013): decodes what pypdf and the OOXML
     # archives hand over, bounds it, and writes PNG or JPEG. No network.
-    "pillow>=10",
+    # Versions before 13 have published flaws a hostile picture can use.
+    "pillow>=13",
     # On-device page rendering and text recognition on macOS (ADR 0013): thin
     # bindings to Quartz and Vision, the frameworks Preview uses. Imported
     # lazily; without them there is no OCR and the coverage record says so.
@@ -41,6 +43,9 @@ dependencies = [
 # Installed by scripts/voices.sh, which also fetches the model files once.
 voices = [
     "kokoro-onnx>=0.6,<0.7",
+    # Writes a bundle's podcast as an MP3 (ADR 0046). Every browser plays it, and
+    # it needs no ffmpeg on the server and no afconvert, which only a Mac has.
+    "lameenc>=1.9,<2",
 ]
 dev = [
     "pytest>=8.2",
@@ -53,7 +58,7 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-vademecum = ["db/migrations/*.sql"]
+vademecum = ["db/migrations/*.sql", "db/common_migrations/*.sql", "storage/*.tsv", "model/*.tsv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

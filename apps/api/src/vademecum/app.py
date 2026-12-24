@@ -11,7 +11,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Any
 
@@ -44,19 +44,21 @@ from .api import (
     routes_tutor,
     routes_workspace,
     routes_notes,
+    routes_learning,
 )
 from .appserver import ModelBridge
 from .appserver.transport import Transport
 from .appserver.turns import TurnRunner
 from .config import DATABASE_FILENAME, Settings, find_repo_root, get_settings, settings_file_path
-from .db import connect
+from .db import COMMON_DATABASE_FILENAME, connect, connect_reader, prepare_common_database
 from .ingest import folder as folder_intake
 from .literature import ALLOWED_HOSTS, HttpsFetcher, LiteratureWatcher, PubMedProvider
 from .literature.pubmed import HOST as PUBMED_HOST
 from .logging_setup import log_requests
 from .model import BuildService
 from .model.host import HostTurns
-from .storage import learning, literature as literature_store
+from .model.narrator import Narrator
+from .storage import learning, literature as literature_store, membership
 from .tenancy import (
     OWNER_ID,
     SharedStoreResolver,
@@ -98,6 +100,7 @@ def prepare_database(settings: Settings) -> tuple[Path, Path]:
     data_dir = settings.prepare()
     database_path = data_dir / DATABASE_FILENAME
     prepare_workspace_database(database_path, settings)
+    prepare_common_database(data_dir / COMMON_DATABASE_FILENAME)
     return database_path, data_dir
 
 
@@ -602,14 +605,16 @@ def create_app(
     transport_factory: Callable[[], Transport] | None = None,
     provider_factory: Callable[[], object | None] | None = None,
     token_resolver: TokenResolver | None = None,
+    narrator: Narrator | None = None,
 ) -> FastAPI:
     """Build the application.
 
-    ``transport_factory``, ``provider_factory`` and ``token_resolver`` are the
-    seams the test suite uses: a scripted transport substitutes for the managed
-    ``codex app-server`` child, a fake provider substitutes for PubMed, and a
-    static resolver substitutes for the MCP server's access store, so the whole
-    stack runs with no process, no socket and no model call anywhere.
+    ``transport_factory``, ``provider_factory``, ``token_resolver`` and
+    ``narrator`` are the seams the test suite uses: a scripted transport
+    substitutes for the managed ``codex app-server`` child, a fake provider
+    substitutes for PubMed, a static resolver substitutes for the MCP server's
+    access store, and a stand-in voice for the speech model, so the whole stack
+    runs with no socket and no model call anywhere.
     """
     _stack_dumps_on_signal()
     resolved = settings or get_settings()
@@ -619,6 +624,8 @@ def create_app(
         root = resolved.prepare()
         app.state.settings = resolved
         app.state.model_mode = resolved.model_provider
+        app.state.common_database_path = root / COMMON_DATABASE_FILENAME
+        prepare_common_database(app.state.common_database_path)
         # Multi tenancy: who a token belongs to. The production resolver reads
         # the MCP server's access store beside this data directory (ADR 0010);
         # the path is the MCP server's convention, pinned by a test over there.
@@ -628,7 +635,9 @@ def create_app(
 
         # The owner's Codex bridge. Constructed, not started: nothing spawns
         # until a request needs it, and in multi tenancy no request may.
-        if resolved.model_provider == "claude":
+        if resolved.pilot_enabled:
+            app.state.model_bridge = None
+        elif resolved.model_provider == "claude":
             # Claude through the Claude Code CLI (ADR 0019): the same shape,
             # signed in by the owner in a terminal, started per turn.
             from .model.claude_cli import ClaudeCliBridge
@@ -655,8 +664,15 @@ def create_app(
             lambda: build_provider(resolved, app.state.literature_fetcher)
         )
 
-        async def open_services(workspace: Workspace) -> None:
-            """Per-workspace services: who does the model work, and the watch."""
+        def personal_services(workspace: Workspace, workspace_provider) -> None:
+            """Compatibility builds and model turns are absent from the hosted pilot."""
+            from .storage import knowledge as knowledge_store
+
+            with closing(connect(app.state.common_database_path)) as common:
+                knowledge_store.ensure_site_and_resident(
+                    common, site_id=resolved.site_id, site_name=resolved.site_name,
+                    resident_id=workspace.learner_id,
+                )
             # Who does the model work (ADR 0009). In host mode this process has
             # no turn runner at all: the pipeline files pending turns for the
             # learner's ChatGPT.
@@ -696,6 +712,21 @@ def create_app(
                 pipeline_turns = codex_turn_factory
             workspace.host_turns = host_turns
             workspace.turn_factory = pipeline_turns
+            workspace.build_service = BuildService(
+                database_path=workspace.database_path,
+                turn_factory=pipeline_turns,
+                provider_factory=workspace_provider,
+            )
+
+        async def open_services(workspace: Workspace) -> None:
+            """Opt-in literature checks run only during an active enrollment."""
+            def enrolled() -> bool:
+                if workspace.closed:
+                    return False
+                with closing(connect_reader(app.state.common_database_path)) as db:
+                    member = membership.active(db, workspace.learner_id)
+                    return member is not None and member.role == "resident"
+
             def workspace_provider():
                 """The provider, told where this workspace's preferences live."""
                 provider = make_provider()
@@ -710,13 +741,8 @@ def create_app(
                     provider.preference_reader = read_preferences
                 return provider
 
-            workspace.build_service = BuildService(
-                database_path=workspace.database_path,
-                turn_factory=pipeline_turns,
-                provider_factory=workspace_provider,
-            )
-            # The encyclopedia's literature review uses the same provider, with
-            # the same preferences (ADR 0023).
+            if not resolved.pilot_enabled:
+                personal_services(workspace, workspace_provider)
             workspace.provider_factory = workspace_provider  # type: ignore[attr-defined]
             watcher: LiteratureWatcher | None = None
             if resolved.literature_enabled:
@@ -734,12 +760,15 @@ def create_app(
                     # Opt-in: the periodic sweep runs only if the learner
                     # switched it on. A manual "Check now" works regardless.
                     enabled=bool(preferences.get("weekly_enabled")),
-                    on_status_change=_status_change_handler(workspace.database_path),
+                    on_status_change=None if resolved.pilot_enabled else _status_change_handler(workspace.database_path),
+                    access_active=enrolled if resolved.pilot_enabled else None,
                 )
                 await watcher.start()
             workspace.watcher = watcher
 
         app.state.workspaces = Workspaces(resolved, open_services=open_services)
+        # Reads the podcast in each gap bundle aloud on this machine (ADR 0046).
+        app.state.narrator = narrator or Narrator(resolved.resolve_voices_dir()) if resolved.pilot_enabled else None
 
         def refusing_turn_factory() -> TurnRunner:
             raise RuntimeError("this process does not run model turns")
@@ -923,16 +952,19 @@ def create_app(
             scan_pool = getattr(app.state, "scan_pool", None)
             if scan_pool:
                 scan_pool.shutdown(wait=False, cancel_futures=True)
+            if app.state.narrator is not None:
+                await asyncio.to_thread(app.state.narrator.close)
             await app.state.workspaces.aclose()
-            await app.state.model_bridge.aclose()
+            if app.state.model_bridge is not None:
+                await app.state.model_bridge.aclose()
 
     app = FastAPI(
         title="Vademecum",
         version=__version__,
-        description=DESCRIPTION,
+        description="Program teaching material and resident-owned learning plans." if resolved.pilot_enabled else DESCRIPTION,
         lifespan=lifespan,
-        openapi_url="/api/openapi.json",
-        docs_url="/api/docs",
+        openapi_url=None if resolved.pilot_enabled else "/api/openapi.json",
+        docs_url=None if resolved.pilot_enabled else "/api/docs",
         redoc_url=None,
     )
 
@@ -941,7 +973,12 @@ def create_app(
     @app.middleware("http")
     async def no_store_for_api(request: Request, call_next) -> Response:
         """Private content is never cacheable, by any layer."""
-        response = await call_next(request)
+        # The API can restart independently of the gateway. A pilot request
+        # must never fall through to a local, implicit owner after a restart.
+        if not resolved.pilot_enabled and request.headers.get("x-vademecum-profile") == "hosted-pilot":
+            response = Response(status_code=503)
+        else:
+            response = await call_next(request)
         if request.url.path.startswith(API_PREFIX):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Pragma"] = "no-cache"
@@ -955,6 +992,14 @@ def create_app(
     )
 
     errors.install(app)
+
+    if resolved.pilot_enabled:
+        # A positive list, independent of the compatibility routers and SPA fallback.
+        # The gateway serves the desk and authenticates its requests.
+        from .api import routes_pilot
+
+        routes_pilot.install(app)
+        return app
 
     for router in (
         routes_health.router,
@@ -980,6 +1025,7 @@ def create_app(
         routes_notes.router,
         routes_media.router,
         routes_sync.router,
+        routes_learning.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 

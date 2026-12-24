@@ -121,6 +121,7 @@ describe('Today', () => {
 
 describe('the Encyclopedia tab', () => {
   it('compiles from Construction, lists pages by subject in toggleable sections, and opens one', async () => {
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
     const UNSHELVED = { ...PAGE, id: 'ency_2', topic: 'gout', title: 'Gout', specialty_id: null }
     const calls = stub({
       '/api/encyclopedia': { entries: [UNSHELVED, PAGE], specialties: [{ id: 'cardiology', name: 'Cardiology' }, { id: 'infectious-disease', name: 'Infectious Disease' }], counts: COUNTS, can_compile: true, running: false, last_refresh: null, note: '', disclosure: 'Compiling sends, per topic, the learning points already built from your sources.' },
@@ -145,6 +146,7 @@ describe('the Encyclopedia tab', () => {
     expect(screen.queryByText('Lactate above 2 mmol/L marks hypoperfusion.')).not.toBeInTheDocument()
     await userEvent.click(within(contents).getByRole('link', { name: 'Lactate in sepsis' }))
     expect(await screen.findByText('A lactate above 2 mmol/L is abnormal in sepsis.')).toBeInTheDocument()
+    expect(scroll).toHaveBeenCalledWith({ top: 0 })
     await userEvent.click(screen.getByRole('button', { name: /All pages/ }))
     expect(await screen.findByRole('heading', { name: 'Pages' })).toBeInTheDocument()
   })

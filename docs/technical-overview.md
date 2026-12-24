@@ -1,7 +1,36 @@
 # Vademecum — technical overview
 
-A private clinical-learning workspace that runs on your own Mac. It holds the material you learn
-from, the gaps you notice while working, and a plain description of where those gaps are.
+Vademecum pairs resident-owned learning records with site-owned teaching material.
+
+## Current hosted pilot
+
+The approved architecture is now a multi-site hosted service for approximately 150 residents.
+Each resident has a sealed workspace with an owned learning plan, explicit gap flags, learning
+outcomes and board-score history. Each site has a separate common repository of licensed or
+institution-owned text, indexed once and accessible to directors only. Under
+[ADR 0045](adr/0045-gap-bundles-built-from-sources.md), the resident's assistant builds a bundle
+for each open flag from sections of active sources: an explanation, flashcards and a podcast,
+which the server [reads aloud](adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md). The
+server checks every quote, and a bundle is shown only after a separate second check. A hold or a
+newer version of a source withdraws every bundle built on it. Reading and gap resolution remain
+resident-controlled. ABIM-style questions are planned as temporary reinforcement for open flags.
+Residents are hosted in a [virtual machine behind a tunnel](hosting.md).
+Socratic tutoring is experimental. The server
+does not call a model provider or hold a provider key; model turns remain assistant-side
+pending/submit exchanges. The accepted details are in [ADR 0041](adr/0041-cloud-pilot-gap-centered-architecture.md).
+
+[ADR 0042](adr/0042-hosted-pilot-workflow.md) adds the opt-in hosted profile.
+The gateway checks the invitation session. The API resolves active membership before
+opening any resident workspace. The director browser uses the shared store exclusively.
+The resident desk and assistant share an explicit set of routes for the pilot. See the
+[rollout guide](hosted-pilot.md) for a reproducible rehearsal and decision gates.
+
+## Personal workspace compatibility
+
+The remainder of this document describes the compatibility implementation while the hosted
+surface is being migrated. Legacy encyclopedia, flashcard-bank, automatic-gap-discovery and
+production-Socratic routes are not the target release and will be deleted after migration and
+export coverage is in place.
 
 It is educational. It is not a clinical-decision-support tool, and nothing it shows is a substitute
 for clinical judgment, current institutional guidance, or an appropriate specialist.

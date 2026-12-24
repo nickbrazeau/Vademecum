@@ -1,0 +1,46 @@
+#!/usr/sbin/nft -f
+# The machine's own firewall (ADR 0047). Nothing may connect in from a network. Going out, the
+# system may fetch updates, set its clock and reach Tailscale. It may not reach the Mac, or anything
+# on the network the Mac is on. Vademecum's own account may not go out at all.
+table inet vademecum
+delete table inet vademecum
+
+table inet vademecum {
+  set private4 {
+    type ipv4_addr
+    flags interval
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
+                 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 }
+  }
+
+  chain in {
+    type filter hook input priority filter; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+    iifname "eth0" ip saddr 192.168.5.2 udp dport 68 accept comment "this machine's address, from the Mac"
+    iifname "eth0" ip saddr 192.168.5.2 tcp dport 22 accept comment "the Mac's console, with its own key"
+    iifname "tailscale0" tcp dport { 443, 32768-65535 } accept comment "the public address, handed over by Tailscale"
+  }
+
+  chain through {
+    type filter hook forward priority filter; policy drop;
+  }
+
+  chain out {
+    type filter hook output priority filter; policy drop;
+    # Vademecum looks nothing up either. A name lookup can carry words out.
+    meta skuid "vademecum" meta l4proto { tcp, udp } th dport 53 reject
+    oifname "lo" accept
+    ct state established,related accept
+    meta skuid "vademecum" limit rate 6/minute log prefix "vademecum blocked going out: "
+    meta skuid "vademecum" reject
+    ip daddr { 192.168.5.2, 192.168.5.3 } udp dport { 53, 67 } accept comment "names and address, from the Mac"
+    ip daddr { 192.168.5.2, 192.168.5.3 } tcp dport 53 accept
+    ip daddr @private4 reject
+    meta nfproto ipv6 reject
+    tcp dport { 80, 443 } accept comment "updates and Tailscale"
+    udp dport 123 accept comment "clock"
+    meta skuid "root" meta l4proto udp accept comment "Tailscale's encrypted packets"
+    reject
+  }
+}

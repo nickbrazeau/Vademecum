@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from vademecum.db import apply_migrations, connect
+from vademecum.db import COMMON_DATABASE_FILENAME, apply_migrations, common_migrations_dir, connect, prepare_common_database
 from vademecum.db.migrate import MigrationError, discover
 
 EXPECTED_TABLES = {
@@ -31,6 +31,9 @@ EXPECTED_TABLES = {
     "literature_topics",
     "piles",
     "schema_migrations",
+    "learner_profile",
+    "gap_bundles",
+    "gap_bundle_turns",
     "source_segments",
     "sources",
     "specialties",
@@ -60,6 +63,11 @@ EXPECTED_TABLES = {
     "notes",
     "page_topics",
     "socratic_openings",
+    "resident_learning_plans",
+    "resident_plan_items",
+    "gap_sessions",
+    "learning_events",
+    "board_scores",
 }
 
 # Pinned so a future migration that changes a column has to say so here.
@@ -377,6 +385,14 @@ EXPECTED_COLUMNS = {
     "specialties": {"id", "name", "sort_order"},
     "topic_specialties": {"topic", "specialty_id", "assigned_by", "updated_at"},
     "map_positions": {"topic", "x", "y", "updated_at"},
+    "resident_learning_plans": {"id", "title", "status", "created_at", "updated_at"},
+    "resident_plan_items": {
+        "id", "plan_id", "origin", "title", "description", "status", "due_on", "created_at", "updated_at",
+    },
+    "gap_sessions": {"id", "flag_id", "mode", "status", "created_at", "expires_at", "completed_at"},
+    "learning_events": {"id", "flag_id", "session_id", "event_type", "outcome", "score", "created_at",
+                        "source_chunk_id", "source_revision", "review_key"},
+    "board_scores": {"id", "exam_name", "score_value", "score_label", "taken_on", "created_at"},
 }
 
 
@@ -419,6 +435,9 @@ def test_applying_every_migration_produces_the_expected_schema(tmp_path: Path) -
         "0021_page_topics",
         "0022_socratic_focus",
         "0023_socratic_openings",
+        "0024_gap_centered_learning",
+        "0025_passage_reviews",
+        "0026_gap_bundles",
     ]
     assert _tables(connection) == EXPECTED_TABLES
     for table, columns in EXPECTED_COLUMNS.items():
@@ -468,7 +487,7 @@ def test_upgrade_preserves_existing_notes_flags_and_confidence(
     # Reopen as startup does, apply forward-only migrations, and verify repeat startup.
     connection = connect(database)
     applied = apply_migrations(connection)
-    assert applied[-1] == "0023_socratic_openings"
+    assert applied[-1] == "0026_gap_bundles"
     assert apply_migrations(connection) == []
     for name in tables:
         assert [tuple(row) for row in connection.execute(f"SELECT * FROM {name}")] == before[name]
@@ -521,6 +540,30 @@ def test_a_failing_migration_leaves_no_partial_schema(tmp_path: Path) -> None:
     with pytest.raises(sqlite3.Error):
         apply_migrations(connection, staging)
     assert "good" not in _tables(connection)
+
+
+def test_the_old_notes_table_goes_only_when_nobody_wrote_one(tmp_path: Path) -> None:
+    before = tmp_path / "before"
+    before.mkdir()
+    for migration in discover(common_migrations_dir())[:7]:
+        (before / migration.path.name).write_bytes(migration.path.read_bytes())
+    library = tmp_path / COMMON_DATABASE_FILENAME
+    db = connect(library)
+    apply_migrations(db, before)
+    db.executescript("""
+        INSERT INTO sites (id, name, created_at, updated_at) VALUES ('east', 'East', '2026', '2026');
+        INSERT INTO knowledge_documents (id, site_id, title, source_kind, license, content_hash, created_at, updated_at)
+            VALUES ('d', 'east', 'Seminar', 'note', 'institution_owned', 'h', '2026', '2026');
+        INSERT INTO knowledge_chunks (id, document_id, chunk_index, locator, body, content_hash, created_at)
+            VALUES ('c', 'd', 0, 'Page 1', 'Text', 'h', '2026');
+        INSERT INTO study_addenda VALUES ('n', 'c', 1, 'h', 'h', 'Topic', 'topic', 'Written by a person', '2026', 'h');
+    """)
+    with pytest.raises(sqlite3.IntegrityError, match="approved_notes_exist"):
+        prepare_common_database(library)
+    assert db.execute("SELECT teaching_text FROM study_addenda").fetchone()[0] == "Written by a person"
+    db.execute("DELETE FROM study_addenda")
+    prepare_common_database(library)
+    assert "study_addenda" not in _tables(db) and db.execute("SELECT count(*) FROM knowledge_chunks").fetchone()[0] == 1
 
 
 def test_migration_filenames_are_well_formed() -> None:

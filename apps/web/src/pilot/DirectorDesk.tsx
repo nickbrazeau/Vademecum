@@ -1,0 +1,191 @@
+import { useEffect, useRef, useState } from 'react'
+import { pilot, type Access, type DocumentDetail, type Objective, type Publication } from '../lib/pilot'
+import { useLoad } from '../lib/useLoad'
+import { Curriculum } from './Curriculum'
+import { HeldSearch } from './HeldSearch'
+import { NewMaterial } from './NewMaterial'
+import { TopicPreview } from './TopicPreview'
+import { SourceEditor } from './SourceEditor'
+import { StudyReferences } from './StudyReferences'
+import { Masthead, Pending, useAction } from './shared'
+
+const states = { active: 'Active', held: 'On hold', superseded: 'Replaced' }
+
+const pageSize = 25
+const emptyFilters = { title: '', area: '', state: '', page: 0 }
+type Filters = typeof emptyFilters
+
+function Library({ open, add, filters, setFilters }: {
+  open: (id: string, index?: number, topic?: string) => void; add: () => void; filters: Filters; setFilters: (next: Filters) => void
+}) {
+  const { result, reload } = useLoad(pilot.sources)
+  const { title, area, state } = filters
+  const change = (next: Partial<Filters>) => setFilters({ ...filters, page: 0, ...next })
+  if (result.state !== 'ready') return <Pending result={result} reload={reload} />
+  const areas = [...new Set(result.value.flatMap(doc => doc.study_area ? [doc.study_area] : []))].sort()
+  const search = title.trim().toLowerCase()
+  const held = result.value.filter(d => d.status === 'held').length
+  const docs = result.value.filter(doc => (!state || state === doc.status
+    || (state === 'eligible' && doc.eligible_count > 0)) && (!area || area === doc.study_area)
+    && doc.title.toLowerCase().includes(search))
+  const page = Math.max(0, Math.min(filters.page, Math.ceil(docs.length / pageSize) - 1))
+  const start = page * pageSize
+  const stop = Math.min(start + pageSize, docs.length)
+  return <section className="stack">
+    <div className="pilot-heading">
+      <h2>Program library</h2>
+      <div className="actions">
+        <button className="button ghost" onClick={reload}>Refresh library</button>
+        <button className="button primary" onClick={add}>Add source</button>
+      </div>
+    </div>
+    <p className="pilot-lead">Only directors can open sources. A resident’s assistant receives matching sections of active sources to build a study bundle for a flagged gap. You never see who asked.</p>
+    {result.value.length === 0 ? <div className="card">
+      <h3>Your library is empty</h3>
+      <p>Add a teaching note or import a document you have permission to share.</p>
+    </div> : <div className="card">
+      <div className="pilot-row small muted">
+        <strong>{result.value.length.toLocaleString()} sources</strong>
+        <span>{held.toLocaleString()} on hold</span>
+        <span>{result.value.filter(d => d.status === 'active').length.toLocaleString()} active</span>
+        <span>{result.value.filter(d => d.eligible_count > 0).length.toLocaleString()} with eligible text</span>
+        {areas.length > 0 && <span>{areas.length} specialties</span>}
+      </div>
+      <TopicPreview open={open} />
+      {held > 0 && <HeldSearch open={open} />}
+      <div className={'pilot-filters' + (areas.length ? ' with-areas' : '')}>
+        <label className="field"><span>Filter by title</span>
+          <input type="search" value={title} onChange={e => change({ title: e.target.value })}
+            autoComplete="off" placeholder="No patient identifiers" />
+        </label>
+        {areas.length > 0 && <label className="field"><span>Specialty</span>
+          <select value={area} onChange={e => change({ area: e.target.value })}>
+            <option value="">All specialties</option>
+            {areas.map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label>}
+        <label className="field"><span>Visibility</span>
+          <select value={state} onChange={e => change({ state: e.target.value })}>
+            <option value="">All versions</option>
+            <option value="eligible">With eligible text</option>
+            {Object.entries(states).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      {docs.length === 0 && <p className="muted">No titles match this filter.</p>}
+      {docs.length > 0 && <div className="pilot-heading small">
+        <span role="status">Showing {start + 1}–{stop} of {docs.length.toLocaleString()}</span>
+        {docs.length > pageSize && <div className="actions">
+          <button className="button small" disabled={!page} onClick={() => change({ page: page - 1 })}>Previous</button>
+          <button className="button small" disabled={stop >= docs.length} onClick={() => change({ page: page + 1 })}>Next</button>
+        </div>}
+      </div>}
+      <ul className="list">
+        {docs.slice(start, stop).map(doc => <li key={doc.id} className="pilot-heading">
+          <div>
+            <button className="pilot-link" onClick={() => open(doc.id)}>{doc.title}</button>
+            <p className="muted small">Version {doc.version} · {doc.passage_count} passage{doc.passage_count === 1 ? '' : 's'} · {doc.attribution}</p>
+          </div>
+          <Visibility doc={doc} />
+        </li>)}
+      </ul>
+    </div>}
+  </section>
+}
+
+function Visibility({ doc }: { doc: Publication }) {
+  return <span className={'pilot-tag ' + doc.status}>{states[doc.status]}</span>
+}
+
+function SourceReview({ id, index: match, replace, back }: {
+  id: string; index?: number; replace: (doc: DocumentDetail) => void; back: () => void
+}) {
+  const { result, reload } = useLoad(() => pilot.source(id), [id])
+  const action = useAction()
+  const [confirmed, confirm] = useState(false)
+  const target = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (result.state === 'ready' && target.current) target.current.focus()
+  }, [result.state, match])
+  if (result.state !== 'ready') return <Pending result={result} reload={reload} />
+  const doc = result.value
+  const latest = doc.version === doc.latest_version
+  const visible = doc.status === 'active'
+  return <div className="stack">
+    <div className="pilot-heading">
+      <h2>{doc.title}</h2>
+      <Visibility doc={doc} />
+    </div>
+    <div className="card">
+      <p>Version {doc.version} · {doc.source_kind} · {doc.study_area && 'Declared rights · '}{doc.license.replaceAll('_', ' ')}</p>
+      <p className="muted">{doc.attribution}</p>
+      {doc.study_area && <>
+        <p className="small">Historical citations remain here for source review. Check the teaching text and permission against the original. The library excludes slides and figures.</p>
+        {latest && !visible && <label className="pilot-consent">
+          <input type="checkbox" checked={confirmed} onChange={e => confirm(e.target.checked)} />
+          I checked this article and its references. Our program has permission for teaching and assistant use.
+        </label>}
+      </>}
+      {latest && doc.status === 'held' && <p className="warn">
+        Check each passage and its attribution before activation. Active text can be sent to a resident’s assistant.{doc.version > 1 && ' Activation replaces the earlier version.'}
+      </p>}
+      {visible && <p>A hold removes this version from matching. Bundles not yet checked that used it must be built again.</p>}
+      <div className="actions">
+        {(visible || latest && doc.status === 'held') &&
+          <button className="button primary" disabled={action.busy || Boolean(doc.study_area && !visible && !confirmed)}
+            onClick={() => void action.run(async () => {
+              await pilot.change(doc, visible ? 'held' : 'active', confirmed)
+              confirm(false)
+              reload()
+            })}>{visible ? 'Put on hold' : 'Activate source'}</button>}
+        {latest && <button className="button" disabled={action.busy} onClick={() => replace(doc)}>New version</button>}
+        <button className="button ghost" onClick={back}>Back to library</button>
+      </div>
+      {action.alert}
+    </div>
+    {doc.chunks.map((chunk, index) => <article className="card pilot-passage" key={index}
+      ref={index === match ? target : null} tabIndex={index === match ? -1 : undefined}>
+      {index === match && <div className="pilot-heading">
+        <span className="pilot-tag active">Search match</span>
+        <button className="button small ghost" onClick={back}>Return to sources</button>
+      </div>}
+      <h3>{chunk.locator}</h3>
+      <blockquote>{chunk.body}</blockquote>
+      {doc.study_area && <StudyReferences doc={doc} index={index} />}
+      {visible && !doc.eligible?.includes(index) && <p className="muted small">
+        Excluded from matching. Legacy articles need a permitted text citation for every paragraph in the section.
+      </p>}
+    </article>)}
+  </div>
+}
+
+type Page = { name: 'library' | 'coverage' | 'material' } | { name: 'review'; id: string; index?: number; topic?: string } |
+  { name: 'edit'; doc?: DocumentDetail; goal?: Objective }
+
+export function DirectorDesk({ access }: { access: Access }) {
+  const [page, show] = useState<Page>({ name: 'library' })
+  const [filters, setFilters] = useState(emptyFilters)
+  const library = () => show({ name: 'library' })
+  const coverage = () => show({ name: 'coverage' })
+  const open = (id: string, index?: number, topic?: string) => show({ name: 'review', id, index, topic })
+  return <>
+    <header className="header">
+      <Masthead access={access} />
+      <nav className="nav" aria-label="Program">
+        <button aria-current={page.name !== 'coverage' && page.name !== 'material' ? 'page' : undefined} onClick={library}>Sources</button>
+        <button aria-current={page.name === 'coverage' ? 'page' : undefined} onClick={coverage}>Curriculum coverage</button>
+        <button aria-current={page.name === 'material' ? 'page' : undefined} onClick={() => show({ name: 'material' })}>New material</button>
+      </nav>
+    </header>
+    <main id="main">
+      {page.name === 'library' && <Library open={open} add={() => show({ name: 'edit' })}
+        filters={filters} setFilters={setFilters} />}
+      {page.name === 'material' && <NewMaterial open={open} />}
+      {page.name === 'coverage' && <Curriculum add={goal => show({ name: 'edit', goal })} />}
+      {page.name === 'review' && <SourceReview id={page.id} index={page.index} back={library}
+        replace={doc => show({ name: 'edit', doc })} />}
+      {page.name === 'edit' && <SourceEditor previous={page.doc} goal={page.goal}
+        cancel={() => page.doc ? open(page.doc.id) : page.goal ? coverage() : library()} saved={doc => open(doc.id)} />}
+    </main>
+  </>
+}

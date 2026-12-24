@@ -494,10 +494,10 @@ describe('accessibility', () => {
 })
 
 describe('the shell', () => {
-  it('is reached through Settings, not a tab of its own', () => {
+  it('is reached through Settings, not a tab of its own', async () => {
     stubApi()
     render(<App />)
-    const nav = screen.getByRole('navigation', { name: /sections/i })
+    const nav = await screen.findByRole('navigation', { name: /sections/i })
     expect(nav).not.toHaveTextContent('Model')
     expect(nav).toHaveTextContent('Settings')
   })
@@ -506,9 +506,9 @@ describe('the shell', () => {
     stubApi()
     const user = userEvent.setup()
     render(<App />)
-    await user.click(screen.getByRole('link', { name: 'Settings' }))
+    await user.click(await screen.findByRole('link', { name: 'Settings' }))
     expect(window.location.pathname).toBe('/settings')
-    expect(await screen.findByRole('heading', { name: /model connection/i })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: /literature settings/i })).toBeVisible()
   })
 })
 

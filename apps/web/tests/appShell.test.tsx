@@ -73,43 +73,37 @@ describe('the quick-flag shortcut', () => {
     stubApi()
     const user = userEvent.setup()
     render(<App />)
-    await user.click(screen.getByRole('button', { name: /flag a gap/i }))
+    await user.click(await screen.findByRole('button', { name: /flag a gap/i }))
     expect(await screen.findByRole('heading', { name: /flag a knowledge gap/i })).toBeVisible()
   })
 })
 
 describe('the shell', () => {
-  it('offers the tabs in the owner’s order, with Foundation and Settings, and no Case Series tab', () => {
+  it('shows the resident navigation', async () => {
     stubApi()
     render(<App />)
-    const nav = screen.getByRole('navigation', { name: /sections/i })
-    expect(nav).toHaveTextContent('Today')
-    expect(nav).toHaveTextContent('Foundation')
-    expect(nav).not.toHaveTextContent('Sources')
-    expect(nav).toHaveTextContent('Tutor')
-    expect(nav).toHaveTextContent('Improvement Map')
-    expect(nav).not.toHaveTextContent('Case Series')
-    expect(nav).not.toHaveTextContent('Construction')
-    expect(nav).toHaveTextContent('Encyclopedia')
-    // Flashcards are inside the Tutor; the Socratic tutor is on Experimental (feedback of 16 October).
-    expect(nav).not.toHaveTextContent('Flashcards')
-    expect(nav).toHaveTextContent('Experimental')
-    expect(nav).toHaveTextContent('Settings')
+    const nav = await screen.findByRole('navigation', { name: /sections/i })
+    for (const active of ['Today', 'Tutor', 'Improvement Map', 'Settings', 'ArXive']) {
+      expect(nav).toHaveTextContent(active)
+    }
+    for (const retired of ['Encyclopedia', 'Podcast', 'Notes', 'Experimental', 'Foundation']) {
+      expect(nav).not.toHaveTextContent(retired)
+    }
   })
 
   it('navigates without a page load', async () => {
     stubApi()
     const user = userEvent.setup()
     render(<App />)
-    await user.click(screen.getByRole('link', { name: 'Foundation' }))
-    expect(window.location.pathname).toBe('/foundation')
-    expect(await screen.findByRole('heading', { name: /an empty pile/i })).toBeVisible()
+    await user.click(await screen.findByRole('link', { name: 'Settings' }))
+    expect(window.location.pathname).toBe('/settings')
+    expect(await screen.findByRole('heading', { name: /literature settings/i })).toBeVisible()
   })
 
-  it('says it is educational, not a substitute for clinical judgment', () => {
+  it('says it is educational, not a substitute for clinical judgment', async () => {
     stubApi()
     render(<App />)
-    expect(screen.getByRole('contentinfo')).toHaveTextContent(
+    expect(await screen.findByRole('contentinfo')).toHaveTextContent(
       /not a substitute for clinical judgment/i
     )
   })

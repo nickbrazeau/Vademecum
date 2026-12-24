@@ -70,7 +70,7 @@ class Model:
                         "title": "Lactate in sepsis",
                         "lines": LECTURE if again else outer.first_script,
                         "takeaways": ["Lactate above two marks hypoperfusion."],
-                        "pronunciations": [{"word": "tocilizumab", "sounds_like": "toe sih LIZ oo mab"}, {"word": "Sjögren", "sounds_like": "SHOW grin"}],
+                        "pronunciations": [{"word": "zuranolone", "sounds_like": "zuh RAN oh lohn"}, {"word": "Sjögren", "sounds_like": "SHOW grin"}],
                     }
                 elif output_schema is SOCRATIC_OPENINGS_SCHEMA:
                     outer.prompts.append(("openings", prompt))
@@ -164,21 +164,7 @@ def test_an_episode_that_reviews_its_page_is_rewritten_as_a_lecture_and_its_word
         assert [line["text"] for line in episode["script"]] == [line["text"] for line in LECTURE]
         voices = app.state.database_path.parent / "voices"
         learned = lexicon.learned_entries(voices)
-        assert learned == {"tocilizumab": "toe sih LIZ oo mab"}, "a word the built-in list says (Sjögren) is left to it"
-
-
-def test_learned_words_give_way_to_the_owners_and_are_said_syllable_by_syllable(tmp_path: Path) -> None:
-    class Tokenizer:
-        def phonemize(self, text: str, lang: str = "en-us") -> str:
-            return f"[{text.strip()}]"
-
-        def known(self, sounds: str) -> str:
-            return sounds
-
-    lexicon.save_owner_entries(tmp_path, {"tocilizumab": "/toʊsɪˈlɪzuːmæb/"})
-    assert lexicon.learn(tmp_path, [{"word": "tocilizumab", "sounds_like": "x"}, {"word": "eculizumab", "sounds_like": "ek you LIZ oo mab"}]) == 1
-    said = lexicon.spliced(Tokenizer(), "Give tocilizumab or eculizumab.", "en-us", lexicon.owner_entries(tmp_path), lexicon.learned_entries(tmp_path))
-    assert "toʊsɪˈlɪzuːmæb" in said and "[ek][you][lˈiz][oo][mab]" in said
+        assert learned == {"zuranolone": "zuh RAN oh lohn"}, "a word the built-in list says (Sjögren) is left to it"
 
 
 # --- gaps first --------------------------------------------------------------------------

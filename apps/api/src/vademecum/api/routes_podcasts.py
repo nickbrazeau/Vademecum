@@ -249,8 +249,9 @@ async def hear_pronunciation(payload: HearIn, source_dir: Path = Depends(get_sou
     staging = Path(tempfile.mkdtemp(prefix="vademecum-hear-"))
     if trial != owner:
         lexicon.save_owner_entries(staging, trial)
-        for name in (kokoro.MODEL, kokoro.VOICE_PACK, kokoro.ESPEAK_DATA):
-            (staging / name).symlink_to(directory / name)
+        for name in kokoro.FILES:
+            if (directory / name).exists():
+                (staging / name).symlink_to(directory / name)
         directory = staging
     target = staging / "word.wav"
     await lexicon.hear(directory, payload.word.strip(), service.default_voices(_voices_dir(source_dir))["A"], target)

@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from ..db import transaction
+from . import terminology
 from .common import NotFoundError, new_id, utc_now
 
 STATUSES: tuple[str, ...] = ("open", "addressed")
@@ -55,16 +56,17 @@ def list_flags(
     *,
     status: str | None = None,
     limit: int | None = None,
+    offset: int = 0,
 ) -> list[Flag]:
     sql = "SELECT * FROM knowledge_gap_flags"
     params: list[Any] = []
     if status is not None:
         sql += " WHERE status = ?"
         params.append(status)
-    sql += " ORDER BY created_at DESC"
+    sql += " ORDER BY created_at DESC, id DESC"
     if limit is not None:
-        sql += " LIMIT ?"
-        params.append(limit)
+        sql += " LIMIT ? OFFSET ?"
+        params.extend((limit, offset))
     return [_flag(row) for row in connection.execute(sql, params).fetchall()]
 
 
@@ -75,6 +77,15 @@ def get_flag(connection: sqlite3.Connection, flag_id: str) -> Flag:
     if row is None:
         raise NotFoundError("flag", flag_id)
     return _flag(row)
+
+
+def own_label(connection: sqlite3.Connection, topic: str) -> str:
+    """The resident's own earlier label for the same subject, so "DKA" joins "Diabetic ketoacidosis"."""
+    key = terminology.same(topic)
+    earlier = connection.execute(
+        "SELECT topic FROM knowledge_gap_flags WHERE topic IS NOT NULL GROUP BY topic ORDER BY max(created_at) DESC"
+    )
+    return next((row["topic"] for row in earlier if terminology.same(row["topic"]) == key), topic)
 
 
 def create_flag(
@@ -128,6 +139,8 @@ def update_flag(
                 flag_id,
             ),
         )
+        if next_status != "open" or (text is not None and text != current.text) or (topic is not None and topic != current.topic):
+            tx.execute("UPDATE gap_sessions SET status = 'expired' WHERE flag_id = ? AND status = 'active'", (flag_id,))
     return get_flag(connection, flag_id)
 
 

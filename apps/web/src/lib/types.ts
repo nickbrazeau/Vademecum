@@ -607,6 +607,20 @@ export interface EncyclopediaEntry {
   edited_at: string | null
 }
 
+/** A topic the resident reviewed and cleared from the active surface. */
+export interface ArXiveEntry {
+  id: string
+  topic: string
+  title: string
+  specialty_id: string | null
+  reviewed_at: string
+  review_count: number
+}
+
+export interface ArXiveList {
+  entries: ArXiveEntry[]
+}
+
 /** The Socratic tutor and the podcast (ADR 0025). */
 export interface SocraticTurn {
   role: 'tutor' | 'learner'
@@ -1215,6 +1229,7 @@ export interface WrittenFile {
 }
 
 export interface Health {
+  pilot_enabled?: boolean
   status: string
   version: string
   /** Reached through the gateway's sign-in: Sign out and Face ID apply (ADR 0036). */

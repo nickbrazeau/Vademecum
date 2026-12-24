@@ -113,6 +113,7 @@ class LiteratureWatcher:
         weekly_enabled: bool | None = None,
         enabled: bool | None = None,
         on_status_change: Callable[[list[dict[str, Any]]], None] | None = None,
+        access_active: Callable[[], bool] | None = None,
     ) -> None:
         """``weekly_enabled`` governs the sweep only; ``provider`` governs both.
 
@@ -125,6 +126,7 @@ class LiteratureWatcher:
         self._interval_hours = float(interval_hours)
         self._weekly_enabled = _first_not_none(weekly_enabled, enabled)
         self._on_status_change = on_status_change
+        self._access_active = access_active
         # A prefix, not an identity: each run mints its own lease below.
         self._holder = f"watcher-{uuid.uuid4().hex[:12]}"
         self._task: asyncio.Task[None] | None = None
@@ -365,6 +367,8 @@ class LiteratureWatcher:
     # -- one cycle, on a worker thread ---------------------------------------
 
     def _run_cycle(self, trigger: str, topic_id: str | None) -> dict[str, Any]:
+        if not self._permitted():
+            return {"status": "off", "results": []}
         connection = connect(self._database_path)
         try:
             return self._cycle(connection, trigger, topic_id)
@@ -379,6 +383,15 @@ class LiteratureWatcher:
             return {"status": "failed", "results": []}
         finally:
             connection.close()
+
+    def _permitted(self) -> bool:
+        if self._access_active is None:
+            return True
+        try:
+            return self._access_active()
+        except sqlite3.Error:
+            logger.warning("literature_enrollment_unavailable")
+            return False
 
     def _cycle(
         self, connection: sqlite3.Connection, trigger: str, topic_id: str | None
@@ -402,8 +415,12 @@ class LiteratureWatcher:
 
         try:
             topics = self._topics(connection, trigger, topic_id, now)
-            results = [self._check_topic(connection, topic, trigger) for topic in topics]
-            refresh = self._refresh(connection)
+            results = []
+            for topic in topics:
+                if not self._permitted():
+                    break
+                results.append(self._check_topic(connection, topic, trigger))
+            refresh = self._refresh(connection) if self._permitted() else {}
         finally:
             self._surrender(connection, lease)
 

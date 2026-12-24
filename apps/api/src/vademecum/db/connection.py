@@ -57,7 +57,7 @@ _savepoints = count()
 
 
 @contextmanager
-def transaction(connection: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+def transaction(connection: sqlite3.Connection, *, immediate: bool = False) -> Iterator[sqlite3.Connection]:
     """Run a block in one transaction, rolling back on any exception.
 
     Nests: an inner ``transaction()`` inside an outer one becomes a SAVEPOINT.
@@ -78,7 +78,8 @@ def transaction(connection: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         connection.execute(f"RELEASE {name}")
         return
 
-    connection.execute("BEGIN")
+    # Reserve a write before a read/compare/write sequence such as publication.
+    connection.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
     try:
         yield connection
     except BaseException:

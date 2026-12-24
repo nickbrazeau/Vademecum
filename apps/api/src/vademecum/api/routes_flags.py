@@ -13,6 +13,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, Request, Query, Response, status
 
 from ..storage import flags as store
+from ..storage.sources import ConflictError
 from . import schemas
 from .deps import get_connection, get_workspace
 
@@ -27,8 +28,6 @@ async def file_flags(request: Request, workspace=Depends(get_workspace)) -> dict
     Pressing this is the explicit act; the map says so beside the button.
     """
     from ..model import flags_filing
-    from ..storage.sources import ConflictError
-
     if request.app.state.model_mode not in ("codex", "claude"):
         raise ConflictError("needs_model", flags_filing.WAITING)
     # One filing at a time: a second press while one runs joins it rather than filing twice.
@@ -55,11 +54,15 @@ def list_flags(
 @router.post("/flags", response_model=schemas.Flag, status_code=status.HTTP_201_CREATED)
 def create_flag(
     payload: schemas.FlagCreate,
+    request: Request,
     connection: sqlite3.Connection = Depends(get_connection),
 ) -> dict:
-    return store.create_flag(
-        connection, text=payload.text, topic=payload.topic, pile_id=payload.pile_id
-    ).as_dict()
+    if request.app.state.settings.pilot_enabled and payload.pile_id is not None:
+        raise ConflictError("personal_sources_unavailable", "Flag a general learning question without a personal source.")
+    topic = payload.topic
+    if topic and request.app.state.settings.pilot_enabled:
+        topic = store.own_label(connection, topic)
+    return store.create_flag(connection, text=payload.text, topic=topic, pile_id=payload.pile_id).as_dict()
 
 
 @router.get("/flags/{flag_id}", response_model=schemas.Flag)
@@ -73,8 +76,11 @@ def get_flag(
 def update_flag(
     flag_id: str,
     payload: schemas.FlagUpdate,
+    request: Request,
     connection: sqlite3.Connection = Depends(get_connection),
 ) -> dict:
+    if request.app.state.settings.pilot_enabled and payload.pile_id is not None:
+        raise ConflictError("personal_sources_unavailable", "Flag a general learning question without a personal source.")
     return store.update_flag(
         connection,
         flag_id,

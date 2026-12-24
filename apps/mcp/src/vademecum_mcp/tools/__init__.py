@@ -22,10 +22,16 @@ from mcp.server import MCPServer
 
 from ..api_client import ApiClient
 from ..config import McpSettings
-from . import app, build, dashboard, encyclopedia, folder, gaps, library, literature, media, socratic, tutor
+from . import app, build, bundles, dashboard, encyclopedia, folder, gaps, learning, library, literature, media, socratic, tutor
 
 
 def register(mcp: MCPServer, api: ApiClient, settings: McpSettings | None = None) -> None:
+    if settings is not None and settings.pilot_enabled:
+        app.register(mcp, api, pilot=True)
+        gaps.register(mcp, api, pilot=True)
+        learning.register(mcp, api, pilot=True)
+        bundles.register(mcp, api)
+        return
     # The Socratic tutor first: a client that reads only the head of a long tool
     # list still finds it (feedback of 6 October).
     socratic.register(mcp, api)
@@ -35,6 +41,7 @@ def register(mcp: MCPServer, api: ApiClient, settings: McpSettings | None = None
     dashboard.register(mcp, api, settings)
     app.register(mcp, api)
     gaps.register(mcp, api)
+    learning.register(mcp, api)
     build.register(mcp, api)
     tutor.register(mcp, api)
     encyclopedia.register(mcp, api)

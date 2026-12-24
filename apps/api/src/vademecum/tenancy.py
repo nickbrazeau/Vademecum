@@ -55,6 +55,9 @@ class Unauthenticated(Exception):
 
 
 class TokenResolver(Protocol):
+    def is_desk_token(self, token: str) -> bool:
+        """Whether the token was issued for the browser desk."""
+
     def resolve(self, token: str) -> str | None:
         """The learner id a live access token belongs to, or None."""
 
@@ -71,6 +74,9 @@ class StaticResolver:
 
     def resolve(self, token: str) -> str | None:
         return self._tokens.get(token)
+
+    def is_desk_token(self, token: str) -> bool:
+        return token in self._tokens
 
     def revoke_all_for(self, learner_id: str) -> int:
         gone = [token for token, learner in self._tokens.items() if learner == learner_id]
@@ -95,6 +101,33 @@ class SharedStoreResolver:
         connection = sqlite3.connect(str(self._path))
         connection.row_factory = sqlite3.Row
         return connection
+
+    def account_for_enrollment(self, handle: str) -> str | None:
+        """Operator-only lookup of a previously verified invitation account."""
+        if not self._path.is_file():
+            return None
+        connection = self._open()
+        try:
+            row = connection.execute(
+                "SELECT id FROM learners WHERE handle = ? AND disabled = 0", (handle.strip().lower(),)
+            ).fetchone()
+            return row["id"] if row and LEARNER_ID.fullmatch(row["id"]) else None
+        finally:
+            connection.close()
+
+    def is_desk_token(self, token: str) -> bool:
+        """Director actions stay behind the gateway's browser sign-in."""
+        if not token or not self._path.is_file():
+            return False
+        connection = self._open()
+        try:
+            return connection.execute(
+                "SELECT 1 FROM tokens WHERE token_hash = ? AND client_id = 'desk' AND kind = 'access'"
+                " AND revoked = 0 AND expires_at > ?",
+                (hashlib.sha256(token.encode("utf-8")).hexdigest(), int(time.time())),
+            ).fetchone() is not None
+        finally:
+            connection.close()
 
     def resolve(self, token: str) -> str | None:
         if not token or not self._path.exists():
@@ -153,7 +186,8 @@ class Workspace:
         if self.closed:
             return
         self.closed = True
-        await self.build_service.aclose()
+        if self.build_service is not None:
+            await self.build_service.aclose()
         if self.watcher is not None:
             await self.watcher.aclose()
 
@@ -164,7 +198,7 @@ def prepare_workspace_database(database_path: Path, settings: Settings) -> None:
     try:
         applied = apply_migrations(connection)
         interrupted = jobs.sweep_interrupted(connection)
-        tidied = encyclopedia_store.drop_stored_disclaimers(connection)
+        tidied = 0 if settings.pilot_enabled else encyclopedia_store.drop_stored_disclaimers(connection)
         literature_store.seed_settings(connection, interval_hours=settings.literature_interval_hours)
     finally:
         connection.close()
@@ -226,10 +260,13 @@ class Workspaces:
     async def _create(self, learner_id: str) -> Workspace:
         data_dir = self.layout(learner_id)
         data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        for name in DATA_SUBDIRECTORIES:
-            (data_dir / name).mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not self._settings.pilot_enabled:
+            for name in DATA_SUBDIRECTORIES:
+                (data_dir / name).mkdir(parents=True, exist_ok=True, mode=0o700)
         database_path = data_dir / DATABASE_FILENAME
-        prepare_workspace_database(database_path, self._settings)
+        # First access applies every migration. Keep the event loop available
+        # for other residents and the site library while it runs.
+        await asyncio.to_thread(prepare_workspace_database, database_path, self._settings)
         workspace = Workspace(
             learner_id=learner_id,
             data_dir=data_dir,

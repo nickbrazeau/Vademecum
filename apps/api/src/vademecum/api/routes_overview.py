@@ -27,10 +27,10 @@ FILED_ON_THE_MAC = (
 
 
 @router.get("/improvement-map")
-def improvement_map(connection: sqlite3.Connection = Depends(get_connection), mode: str = Depends(get_model_mode)) -> dict:
-    data = store.improvement_map(connection)
+def improvement_map(request: Request, connection: sqlite3.Connection = Depends(get_connection), mode: str = Depends(get_model_mode)) -> dict:
+    data = store.improvement_map(connection, include_legacy=not request.app.state.settings.pilot_enabled)
     data["can_file_flags"] = mode in ("codex", "claude")
-    data["filing_note"] = "" if data["can_file_flags"] else FILED_ON_THE_MAC
+    data["filing_note"] = "" if data["can_file_flags"] or request.app.state.settings.pilot_enabled else FILED_ON_THE_MAC
     return data
 
 
@@ -42,12 +42,52 @@ def learner_model(connection: sqlite3.Connection = Depends(get_connection)) -> d
     return learner.model(connection)
 
 
+@router.get("/arxive")
+def arxive(connection: sqlite3.Connection = Depends(get_connection)) -> dict:
+    """Topics the learner has reviewed and cleared from the active surface.
+
+    A topic enters ArXive only after a page-review event and only while it has no
+    open gap flag. The response is deliberately a light index: no source text or
+    private material is returned.
+    """
+    rows = connection.execute(
+        """
+        SELECT e.id, e.topic, e.title, e.specialty_id,
+               MAX(r.created_at) AS reviewed_at,
+               COUNT(DISTINCT r.id) AS review_count
+        FROM review_events r
+        JOIN encyclopedia_entries e ON e.id = r.ref_id
+        LEFT JOIN knowledge_gap_flags f
+          ON f.status = 'open'
+         AND f.topic IS NOT NULL
+         AND lower(trim(f.topic)) = lower(trim(e.topic))
+        WHERE r.kind = 'page' AND e.status = 'current'
+        GROUP BY e.id, e.topic, e.title, e.specialty_id
+        HAVING COUNT(DISTINCT f.id) = 0
+        ORDER BY reviewed_at DESC, e.title COLLATE NOCASE
+        """
+    ).fetchall()
+    return {
+        "entries": [
+            {
+                "id": row["id"],
+                "topic": row["topic"],
+                "title": row["title"],
+                "specialty_id": row["specialty_id"],
+                "reviewed_at": row["reviewed_at"],
+                "review_count": int(row["review_count"]),
+            }
+            for row in rows
+        ]
+    }
+
+
 @router.get("/improvement-map/strengths")
-def strengths(connection: sqlite3.Connection = Depends(get_connection)) -> dict:
+def strengths(request: Request, connection: sqlite3.Connection = Depends(get_connection)) -> dict:
     """Strong and weak, topic by topic, with the reasons and the evidence (ADR 0026)."""
     from ..storage import strengths as strengths_store
 
-    return strengths_store.strengths(connection)
+    return strengths_store.strengths(connection, include_legacy=not request.app.state.settings.pilot_enabled)
 
 
 @router.put("/improvement-map/topics/specialty")

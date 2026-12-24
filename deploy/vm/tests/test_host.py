@@ -1,0 +1,275 @@
+"""The hosting kit (ADR 0047). No virtual machine starts here. These hold the settings that keep it
+closed, and exercise the parts that handle records: the library's copy, the backups and their seal."""
+
+import ast
+import importlib.util
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tarfile
+import time
+import tomllib
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
+from scripts import director_library, host
+from vademecum import pilot
+from vademecum.config import Settings
+from vademecum.db import COMMON_DATABASE_FILENAME, apply_migrations, connect
+from vademecum_mcp.auth.store import AccessStore
+
+KIT = Path(__file__).resolve().parents[1]
+SERVICES = ("vademecum-api", "vademecum-gateway", "vademecum-backup")
+PASSPHRASE = "correct horse battery staple"
+
+
+def kit(name: str) -> str:
+    return (KIT / name).read_text()
+
+
+def values() -> dict[str, str]:
+    return dict(line.split("=", 1) for line in kit("vademecum.env").splitlines() if line and not line.startswith("#"))
+
+
+# --- what keeps it closed -------------------------------------------------------------------
+
+
+def test_the_machine_sees_nothing_of_the_mac_and_opens_no_port_on_it():
+    text = kit("machine.yaml")
+    for setting in ("mounts: []", "propagateProxyEnv: false", "  loadDotSSHPubKeys: false", "  forwardAgent: false", "  hostLoopback: false"):
+        assert f"\n{setting}" in text, setting
+    assert "\nbase: template:_images/debian-13 " in text          # The full template would share the home folder.
+    rules = text.partition("portForwards:\n")[2].partition("containerd:")[0]
+    assert rules == "- guestIP: 0.0.0.0\n  guestIPMustBeZero: false\n  proto: any\n  ignore: true\n"
+
+
+def test_the_firewall_keeps_strangers_out_and_vademecum_in():
+    chains = {name: [line.partition(" comment ")[0].strip() for line in body.splitlines() if line.strip() and "#" not in line]
+              for name, body in re.findall(r"  chain (\w+) \{\n(.*?)\n  \}", kit("firewall.nft"), re.S)}
+    assert set(chains) == {"in", "through", "out"}
+    assert all("policy drop;" in rules[0] for rules in chains.values()) and len(chains["through"]) == 1
+    for rule in chains["in"][1:]:
+        assert rule in ('iifname "lo" accept', "ct state established,related accept") or re.match(
+            r'iifname "(eth0" ip saddr 192\.168\.5\.2|tailscale0") ', rule), rule
+    out = chains["out"]
+    assert out[1] == 'meta skuid "vademecum" meta l4proto { tcp, udp } th dport 53 reject'     # Before even this machine's own.
+    to_a_network = [n for n, rule in enumerate(out) if rule.endswith("accept") and "established" not in rule and '"lo"' not in rule]
+    assert out.index('meta skuid "vademecum" reject') < min(to_a_network)
+    assert out.index("ip daddr @private4 reject") < out.index("tcp dport { 80, 443 } accept")
+    assert out[-1] == "reject"
+
+
+def test_every_service_is_confined_and_the_gateway_never_sees_a_record():
+    confined, installs = kit("confined.conf"), kit("provision.sh")
+    for setting in ("NoNewPrivileges=yes", "CapabilityBoundingSet=", "ProtectSystem=strict", "ProtectHome=yes", "IPAddressDeny=any",
+                    "IPAddressAllow=localhost", "ProtectProc=invisible", "SystemCallFilter=~@privileged"):
+        assert f"\n{setting}\n" in confined, setting
+    assert 'put 0644 confined.conf "/etc/systemd/system/$unit.d/confined.conf"' in installs
+    for name in SERVICES:
+        text = kit(f"{name}.service")
+        assert "\nUser=vademecum\n" in text and "\nMemoryDenyWriteExecute=yes\n" in text and f"{name}.service" in installs
+    gateway = kit("vademecum-gateway.service")
+    assert "\nTemporaryFileSystem=/var/lib/vademecum:ro\n" in gateway and "ReadWritePaths" not in gateway
+    assert re.findall(r"^Bind\w*Paths=(.*)$", gateway, re.M) == ["/var/lib/vademecum/mcp", "/var/lib/vademecum/.hosted-pilot"]
+    assert "InaccessiblePaths=/var/lib/vademecum /var/backups/vademecum" in kit("tunnel.sh")
+
+
+def test_the_settings_are_the_pilots_and_hold_no_secret(tmp_path, monkeypatch):
+    assert not [name for name in values() if re.search("KEY|TOKEN|SECRET|PASS", name)]
+    for name, value in values().items():
+        monkeypatch.setenv(name, value)
+    settings = Settings(data_dir=tmp_path / "records")
+    assert settings.pilot_enabled and settings.tenancy == "multi" and settings.model_provider == "host"
+    assert not (settings.literature_enabled or settings.cases_enabled or settings.sources_folder_enabled)
+    settings.prepare()
+
+
+def test_every_package_is_pinned_to_a_digest_and_is_one_the_code_accepts():
+    pinned = {}
+    for line in kit("requirements.txt").splitlines():
+        if not line.startswith("#"):
+            name, version = re.fullmatch(r"([a-z0-9._-]+)==(\S+) --hash=sha256:[0-9a-f]{64}", line).groups()
+            pinned[canonicalize_name(name)] = version
+    for part in ("api", "mcp"):
+        project = tomllib.loads((host.ROOT / "apps" / part / "pyproject.toml").read_text())["project"]
+        for text in project["dependencies"] + project.get("optional-dependencies", {}).get("voices", []):
+            wanted = Requirement(text)
+            if wanted.marker and not wanted.marker.evaluate({"sys_platform": "linux", "platform_system": "Linux"}):
+                continue
+            if not wanted.name.startswith("vademecum"):
+                assert wanted.specifier.contains(pinned[canonicalize_name(wanted.name)]), f"{text}: run ./scripts/host.sh lock"
+
+
+def test_the_scripts_parse_and_the_backup_needs_nothing_installed():
+    for script in (*KIT.glob("*.sh"), host.ROOT / "scripts/host.sh"):
+        subprocess.run(["bash", "-n", str(script)], check=True)
+    tree = ast.walk(ast.parse(kit("backup.py")))
+    used = {name.partition(".")[0] for node in tree if isinstance(node, (ast.Import, ast.ImportFrom))
+            for name in ([node.module] if isinstance(node, ast.ImportFrom) else [alias.name for alias in node.names])}
+    assert used <= sys.stdlib_module_names
+
+
+@pytest.mark.parametrize("words", [
+    ["tunnel", "--name", "Desk"], ["tunnel", "--name", "a b"], ["tunnel", "--name", "x;reboot"],
+    ["enroll", "resident", "reader", "--through", "tomorrow"], ["enroll", "owner", "reader"], ["nonsense"],
+])
+def test_a_wrong_word_stops_before_the_machine_is_asked(words, monkeypatch, capsys):
+    monkeypatch.setattr(host, "run", lambda *_, **__: pytest.fail("nothing may run"))
+    with pytest.raises(SystemExit):
+        host.main(words)
+    assert "error" in capsys.readouterr().err
+
+
+# --- the library's copy -----------------------------------------------------------------------
+
+
+def test_the_library_is_copied_without_sign_ins_and_the_original_is_only_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(director_library, "BASE", tmp_path / "private")
+    root = director_library.prepare(tmp_path / "private")
+    drafts = tmp_path / "drafts"
+    drafts.mkdir()
+    (drafts / "seminar.txt").write_text("Commit to a prediction before looking at the result.")
+    assert director_library.run(["--stage", "--rights", "public_domain", "--attribution", "Fictional source",
+                                 "--confirm-rights", str(drafts)]) == 0
+    original = tmp_path / "left" / COMMON_DATABASE_FILENAME
+    original.parent.mkdir()
+    with closing(connect(root / COMMON_DATABASE_FILENAME)) as db:
+        db.execute("INSERT INTO site_residents (resident_id, site_id, role, created_at, updated_at)"
+                   " VALUES ('lrn_local', ?, 'director', '2026-01-01', '2026-01-01')", (host.SITE,))
+        db.commit()
+        # As the Mac would leave it after losing power: the last change is only in the journal beside it.
+        for file in (COMMON_DATABASE_FILENAME, f"{COMMON_DATABASE_FILENAME}-wal"):
+            shutil.copy(root / file, original.parent)
+    before = {file: file.read_bytes() for file in original.parent.iterdir()}
+
+    copy = tmp_path / "copy" / COMMON_DATABASE_FILENAME
+    copy.parent.mkdir()
+    totals = host.hosted_library(original, copy)
+    assert totals["documents"] == 1 and totals["held"] == 1
+    assert {file: file.read_bytes() for file in before} == before
+    with closing(connect(copy)) as db:
+        assert [tuple(row) for row in db.execute("SELECT id, name FROM sites")] == [(host.SITE, host.LABEL)]
+        assert not db.execute("SELECT 1 FROM site_residents").fetchall()
+        assert db.execute("SELECT count(*) FROM knowledge_chunks").fetchone()[0] == 1
+    with closing(connect(tmp_path / "other.sqlite3")) as empty:
+        empty.commit()
+    with pytest.raises(host.Stop, match="not the director library"):
+        host.hosted_library(tmp_path / "other.sqlite3", tmp_path / "second.sqlite3")
+
+
+# --- copies of the records --------------------------------------------------------------------
+
+
+def test_a_sealed_copy_opens_only_unchanged_with_its_own_name_and_key():
+    key, name, records = os.urandom(32), "vademecum-20261223T010000Z.tar.gz", b"a resident's own words"
+    sealed = host.seal(key, name, records)
+    assert records not in sealed and host.unseal(key, name, sealed) == records
+    changed = sealed[:-1] + bytes([sealed[-1] ^ 1])
+    for wrong in ((os.urandom(32), name, sealed), (key, "vademecum-20250101T010000Z.tar.gz", sealed), (key, name, changed), (key, name, records)):
+        with pytest.raises(host.Stop, match="changed, renamed"):
+            host.unseal(*wrong)
+
+
+@pytest.fixture
+def backup(tmp_path, monkeypatch):
+    """The machine's backup script, pointed at a small set of hosted records."""
+    spec = importlib.util.spec_from_file_location("hosted_backup", KIT / "backup.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    data = tmp_path / "records"
+    for name, value in values().items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("VADEMECUM_DATA_DIR", str(data))
+    settings = Settings()
+    monkeypatch.setattr(pilot, "get_settings", lambda: settings)
+    assert pilot.run(["--site", "east", "create-site", "--name", "East"]) == 0
+    with closing(AccessStore(data / "mcp" / "access.sqlite3")) as store:
+        module.learner = store.redeem_invite(code=store.create_invite(), handle="reader", passphrase=PASSPHRASE)
+        module.token = store.issue_tokens(client_id="assistant", scopes=["vademecum"], resource="https://desk.example/mcp", access_ttl=600,
+                                          refresh_ttl=600, learner_id=module.learner).access_token
+    own = data / "learners" / module.learner
+    (own / "podcasts").mkdir(parents=True)
+    (own / "podcasts" / "bundle.mp3").write_bytes(b"recording")
+    with closing(connect(own / "vademecum.sqlite3")) as db:
+        apply_migrations(db)
+    (tmp_path / "copies").mkdir()
+    with closing(socket.socket()) as free:
+        free.bind(("127.0.0.1", 0))
+        port = str(free.getsockname()[1])
+    for name, value in (("DATA", data), ("COPIES", tmp_path / "copies"), ("PYTHON", sys.executable), ("TEST_PORT", port)):
+        monkeypatch.setattr(module, name, value)
+    return module
+
+
+def test_a_copy_opens_somewhere_else_and_replaces_nothing_it_does_not_keep(backup, capsys):
+    assert backup.main(["test"]) == 64                            # There is no copy yet, and it says so.
+    assert backup.main(["make"]) == 0
+    copy = backup.copies()[-1]
+    assert copy.stat().st_mode & 0o077 == 0
+    with tarfile.open(copy) as pack:
+        names = {name.removeprefix("./") for name in pack.getnames()}
+    own = f"learners/{backup.learner}/vademecum.sqlite3"
+    assert {own, "mcp/access.sqlite3", COMMON_DATABASE_FILENAME, ".hosted-pilot", "manifest.json"} <= names
+    assert not [name for name in names if "podcasts" in name]
+
+    assert backup.main(["test"]) == 0
+    assert "3 databases, 1 of them residents' own" in capsys.readouterr().out
+
+    with closing(connect(backup.DATA / own)) as db:
+        db.execute("INSERT INTO learner_profile (id, preferences, podcast_minutes, updated_at) VALUES (1, 'after the copy', 5, '2026-01-01')")
+        db.commit()
+    assert backup.main(["restore", copy.name]) == 0
+    with closing(connect(backup.DATA / own)) as db:
+        assert not db.execute("SELECT 1 FROM learner_profile").fetchall()
+    aside = next(backup.COPIES.glob("replaced-*"))                # What was there is moved aside, not lost.
+    with closing(connect(aside / own)) as db:
+        assert db.execute("SELECT preferences FROM learner_profile").fetchone()[0] == "after the copy"
+    assert (backup.DATA / ".hosted-pilot").exists() and not list(backup.COPIES.glob(".*"))
+    with closing(AccessStore(backup.DATA / "mcp" / "access.sqlite3")) as store:
+        assert store.load_token(backup.token, "access") is None and [who.handle for who in store.list_learners()] == ["reader"]
+
+
+def test_a_changed_or_incomplete_copy_is_refused_and_the_records_stay(backup, tmp_path):
+    copy = backup.make()
+    for change in ("changed", "missing"):
+        place = tmp_path / change
+        with tarfile.open(copy) as pack:
+            pack.extractall(place, filter="data")
+        if change == "changed":
+            with closing(connect(place / COMMON_DATABASE_FILENAME)) as db:
+                db.execute("UPDATE sites SET name = 'Elsewhere'")
+                db.commit()
+        else:
+            (place / "mcp/access.sqlite3").unlink()
+        with tarfile.open(backup.COPIES / f"vademecum-{change}.tar.gz", "w:gz") as pack:
+            pack.add(place, arcname=".")
+        with pytest.raises(SystemExit, match="incomplete or changed"):
+            backup.restore(backup.COPIES / f"vademecum-{change}.tar.gz")
+    cut = backup.COPIES / "vademecum-cut.tar.gz"
+    cut.write_bytes(copy.read_bytes()[:-2000])
+    with pytest.raises(SystemExit, match="incomplete or changed"):
+        backup.restore(cut)
+    with pytest.raises(SystemExit, match="no copy with that name"):
+        backup.main(["restore", "../../etc/passwd"])
+    assert (backup.DATA / COMMON_DATABASE_FILENAME).exists() and not list(backup.COPIES.glob("replaced-*"))
+
+
+def test_old_copies_go_but_never_the_last_three(backup, tmp_path):
+    ages = (40, 30, 20, 16, 15)
+    for folder, name in ((backup.COPIES, "vademecum-{}.tar.gz"), (tmp_path / "mac", "vademecum-{}.tar.gz.sealed")):
+        folder.mkdir(exist_ok=True)
+        for number, days in enumerate(ages):
+            file = folder / name.format(number)
+            file.touch()
+            os.utime(file, (time.time() - days * 86400,) * 2)
+    backup.prune()
+    host.prune(tmp_path / "mac")
+    for folder in (backup.COPIES, tmp_path / "mac"):
+        assert [file.name.split("-")[1][0] for file in sorted(folder.iterdir())] == ["2", "3", "4"]

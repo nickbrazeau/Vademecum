@@ -5,6 +5,10 @@
 #   ./scripts/dev.sh            backend + web app, ready to use
 #   ./scripts/dev.sh --check    set everything up, prove /health answers, exit
 #   ./scripts/dev.sh --api-only backend only
+#   ./scripts/dev.sh --pilot    disposable resident and director demo
+#   ./scripts/dev.sh --library  persistent, director-only local library
+#   ./scripts/dev.sh --library --inventory FOLDER  count files without reading contents
+#   ./scripts/dev.sh --rehearse verify 150 synthetic residents on loopback
 #
 # It creates the Python virtualenv and installs node modules the first time,
 # applies any outstanding migrations, waits until /health actually answers, and
@@ -25,15 +29,46 @@ MODE="full"
 case "${1:-}" in
   --check) MODE="check" ;;
   --api-only) MODE="api" ;;
+  --pilot) MODE="pilot" ;;
+  --library) MODE="library"; shift ;;
+  --rehearse) MODE="rehearse" ;;
   "") ;;
   *)
-    echo "usage: $0 [--check|--api-only]" >&2
+    echo "usage: $0 [--check|--api-only|--pilot|--library [--help]|--rehearse]" >&2
     exit 64
     ;;
 esac
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m==> %s\033[0m\n' "$*" >&2; exit 1; }
+
+find_node() {
+  if command -v node >/dev/null 2>&1; then
+    command -v node
+    return 0
+  fi
+  for candidate in /opt/homebrew/bin/node /usr/local/bin/node; do
+    if [ -x "$candidate" ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+find_npm() {
+  if command -v npm >/dev/null 2>&1; then
+    command -v npm
+    return 0
+  fi
+  for candidate in /opt/homebrew/bin/npm /usr/local/bin/npm; do
+    if [ -x "$candidate" ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
 
 find_python() {
   for candidate in python3.13 python3.12 python3; do
@@ -72,14 +107,55 @@ if [ ! -x "$VENV/bin/python" ]; then
   "$VENV/bin/python" -m pip install --quiet -e "$ROOT/apps/mcp"
 fi
 
+# An existing virtualenv may be an editable install from a different checkout
+# of Vademecum. In that case the interpreter exists, but `python -m vademecum`
+# resolves to the old absolute path and fails after the checkout moves. Rebind
+# both editable packages to this checkout before starting the server.
+if ! VDM_API_DIR="$API_DIR" "$VENV/bin/python" -c 'from pathlib import Path; import importlib.util, os, sys; expected = Path(os.environ["VDM_API_DIR"]).resolve() / "src" / "vademecum" / "__init__.py"; spec = importlib.util.find_spec("vademecum"); sys.exit(0 if spec is not None and spec.origin is not None and Path(spec.origin).resolve() == expected else 1)' >/dev/null 2>&1 \
+  || ! VDM_MCP_DIR="$ROOT/apps/mcp" "$VENV/bin/python" -c 'from pathlib import Path; import importlib.util, os, sys; expected = Path(os.environ["VDM_MCP_DIR"]).resolve() / "src" / "vademecum_mcp" / "__init__.py"; spec = importlib.util.find_spec("vademecum_mcp"); sys.exit(0 if spec is not None and spec.origin is not None and Path(spec.origin).resolve() == expected else 1)' >/dev/null 2>&1; then
+  say "Rebinding editable packages to this checkout"
+  "$VENV/bin/python" -m pip install --quiet -e "$API_DIR[dev]"
+  "$VENV/bin/python" -m pip install --quiet -e "$ROOT/apps/mcp"
+fi
+
 # --- web ---------------------------------------------------------------------
+
+if [ "$MODE" = "rehearse" ]; then
+  exec "$VENV/bin/python" "$ROOT/scripts/pilot_demo.py" --rehearse
+fi
+
+if [ "$MODE" = "library" ] && [ "$#" -gt 0 ]; then
+  # Folder imports need only Python. Resolve relative input paths from the caller.
+  PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec "$VENV/bin/python" -m scripts.director_library "$@"
+fi
+
+VAD_NODE_BIN=""
+VAD_NPM_BIN=""
+if [ "$MODE" = "full" ] || [ "$MODE" = "pilot" ] || [ "$MODE" = "library" ]; then
+  VAD_NODE_BIN="$(find_node || true)"
+  VAD_NPM_BIN="$(find_npm || true)"
+  [ -n "$VAD_NODE_BIN" ] || die "Node.js is required for the web app and was not found on PATH, /opt/homebrew/bin, or /usr/local/bin."
+  # Both npm and the Vite launcher use /usr/bin/env node. Include Homebrew's
+  # resolved directory even in shells that started with a minimal PATH.
+  export PATH="$(dirname "$VAD_NODE_BIN"):$PATH"
+fi
 
 # The launcher runs Vite's own binary, so that is what has to be present: a
 # node_modules directory left half-installed would otherwise look ready.
-if [ "$MODE" = "full" ] && [ ! -x "$WEB_DIR/node_modules/.bin/vite" ]; then
-  command -v npm >/dev/null 2>&1 || die "npm is required for the web app and was not found on PATH."
+if { [ "$MODE" = "full" ] || [ "$MODE" = "pilot" ] || [ "$MODE" = "library" ]; } && [ ! -x "$WEB_DIR/node_modules/.bin/vite" ]; then
+  [ -n "$VAD_NPM_BIN" ] || die "npm is required to install the web app dependencies and was not found on PATH, /opt/homebrew/bin, or /usr/local/bin."
   say "Installing node modules"
-  (cd "$WEB_DIR" && npm install --no-audit --no-fund)
+  (cd "$WEB_DIR" && "$VAD_NPM_BIN" install --no-audit --no-fund)
+fi
+
+if [ "$MODE" = "pilot" ] || [ "$MODE" = "library" ]; then
+  [ -n "$VAD_NPM_BIN" ] || die "npm is required to build the pilot desk."
+  (cd "$WEB_DIR" && "$VAD_NPM_BIN" run build)
+  if [ "$MODE" = "library" ]; then
+    cd "$ROOT"
+    exec "$VENV/bin/python" -m scripts.director_library
+  fi
+  exec "$VENV/bin/python" "$ROOT/scripts/pilot_demo.py"
 fi
 
 # --- run ---------------------------------------------------------------------
@@ -128,9 +204,6 @@ if [ "$MODE" = "api" ]; then
 fi
 
 say "Starting the web app on http://127.0.0.1:$WEB_PORT"
-# Vite directly rather than `npm run dev`: npm is one more layer between the
-# recorded pid and the server, and it does not pass a terminating signal on to
-# what it started. This is exactly the `dev` script in apps/web/package.json.
 (cd "$WEB_DIR" && exec "$WEB_DIR/node_modules/.bin/vite" --port "$WEB_PORT") &
 WEB_PID=$!
 

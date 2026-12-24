@@ -1,0 +1,158 @@
+# From a resident question to a better program library
+
+**Next release decision** — Let one program rehearse the private flag and shared library workflow with synthetic material. Advance to a small invited group only after the program has approved identity, content, storage, privacy and support arrangements. The current checkout supports the rehearsal. It has no live Duke integration or clinical content bundled with it.
+
+**Changed 23 December 2026.** [ADR 0045](adr/0045-gap-bundles-built-from-sources.md) replaces study-note delivery. For each flagged gap the resident's assistant builds an explanation, flashcards and a podcast from active sources. The server checks every quote, and the bundle is shown only after a second check. It then [reads the podcast aloud](adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md). No person reads a bundle before the resident does. Statements beyond the sources go to the director's **New material** page, where a second assistant reviews them. Residents are hosted in a [virtual machine behind a tunnel](hosting.md), not on the Cloudflare copy.
+
+A resident flags a private question and reads a bundle built for it. A director improves the curriculum using independently selected topics and sees no resident queries. [ADR 0044](adr/0044-director-context-and-gap-notes.md) describes the source boundary.
+
+## Try both roles locally
+
+Use the [local evaluation checklist](local-evaluation.md) to test both roles in order, compare the expected results and record any issues.
+
+Use `./scripts/dev.sh --library` for the [persistent director preparation copy](director-library.md). Keep its files and credentials separate from the disposable practice session below.
+
+From the checkout, on a development machine with Python 3.12 or newer, Node and npm, run
+
+```sh
+./scripts/dev.sh --pilot
+```
+
+The launcher checks the local Python environment, builds the desk and starts the API and gateway on temporary loopback ports. It prints the URL and two randomly generated passphrases to your interactive terminal. Use separate browser profiles for **resident** and **north-director**. Both profiles use the normal sign-in form. Use only fictional, nonclinical material. Ctrl-C stops the servers and removes the temporary directory. A forced process kill can leave temporary data behind.
+
+1. As the resident, open **Today**. There is a personal goal, three program objectives and three sample flags. **Recall before feedback** shows **Study bundle ready**. The practice session builds that one sample through the same requests an assistant makes. Open it and read the explanation, flashcards and podcast script. If the [voices](adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md) are installed and `VADEMECUM_VOICES_DIR` names their folder, the podcast also plays. **Comparison group** shows **No study bundle yet**. Leave it open.
+2. As the director, open **Curriculum coverage**. Expand **Test reference questions**. Paste the four rows from the [demo reference sheet](pilot-reference-questions.tsv) and choose **Run reference check**. The first run should find three of the four expected results. The missing handout is deliberate.
+3. Find **Describe a comparison group** and choose **Add missing material**. Enter “Methods handout”, location “Section 4”, attribution “Original program handout” and the fictional passage “Write down the comparison group before discussing the exercise.” Confirm rights and **Save for review**. Review the passage and choose **Activate source**. The reference sheet now returns four expected results.
+4. In **Sources → Test a gap topic**, enter “Comparison group”. The new section is listed. These are the sections a resident's assistant would receive for that gap.
+5. Open **New material**. The sample bundle made one statement beyond the sources, and it is waiting without the resident or the question. **Stage on hold** turns it into a held source. **Dismiss** closes it.
+6. As the resident, open **Recall before feedback** and choose **Clear this gap**. The topic moves into **ArXive** when no open flag shares it. Reopen the question there. Its bundle is still attached.
+7. As the director, put **North teaching seminar** on hold. As the resident, choose **Check for a study bundle**. The page now says **A source changed** and the bundle is no longer shown.
+8. In **Settings**, fill in **How you learn** and a podcast length. In **Improvement Map**, add a fictional report area and score. Only flags and report areas affect the map. The footer offers JSON export and confirmed workspace deletion.
+
+No assistant is connected to the practice session, so only the sample flag has a bundle. Building one for another flag, and the second assistant's review of new material, need an assistant signed in to a staging instance.
+
+The demo has no live PubMed access. It uses the real invitation store, two application servers, the real database migrations and the same browser assets as the hosted desk. It never uses your configured records directory. The original `./scripts/dev.sh` still runs the compatibility workspace.
+
+The **See what other learners are reviewing** panel is optional. Try its labelled fictional example in the demo. A resident can choose one broad topic after recording a review. The [weekly release policy](adr/0043-director-library-and-review-topics.md) keeps participation in one process, discards it on restart and withholds small groups. Assess disclosure risk and obtain program approval before using the panel with real residents.
+
+## Delivery plan and current scope
+
+| Step | What ships or needs approval | Acceptance check |
+| --- | --- | --- |
+| 1. Enroll a program | Implemented with invitations, verified operator enrollment, one role and one site per account, dated access, suspension and graduation | A registered account has no records access until enrolled. A director cannot open a resident workspace. |
+| 2. Establish the shared curriculum | Implemented with attributed passages, held drafts, revisions, activation, shared objectives and a queue of machine-written proposals | Held and replaced versions disappear from new builds, and bundles already built on them stop being shown. A stale tab cannot activate an outdated source. |
+| 3. Close a learning gap | Implemented for private flags, learning preferences, study bundles with a second check, ArXive, manually entered report lines, outcomes, exam history and resident export and deletion. Not yet run with a real assistant against the full library | A resident controls every flag and clearing decision. No shared copy of a question, preference, score or bundle is created. A statement beyond the sources reaches the director with no resident or question attached. |
+| 4. Rehearse the rollout | Local synthetic workflows and browser checks are included below | Confirm isolation, recovery from suspension and stable behavior with the program's own environment and representative corpus before expansion. |
+| 5. Approve a live pilot | Still open. Institutional identity, infrastructure, content review, consent, privacy, support and restore rehearsal need owners and sign-off | Use the staged rollout below. Do not treat successful local tests as a launch decision. |
+| 6. Introduce verified reinforcement | Partly implemented. Flashcards and a spoken podcast are part of each bundle. ABIM-style questions are still open | Use only open flags. Verify quotes, mark statements beyond the sources and keep the second check. No automatic gap discovery. |
+
+**Matching limits.** Faculty coverage uses up to twelve distinct terms and five candidate passages, including partial matches. An exact title or section improves ranking. A bundle build takes only an owned, open flag. It looks up the flag's topic and then its wording. A section qualifies when it carries every search word of a short query or most of a longer one, and passes the site, revision, rights, credit and section checks. Up to five sections are sent, each with its title and text only. With no qualifying section nothing is built. Residents have no search access and receive no attribution, location or identifier. **Test a gap topic** runs the same lookup for a director. The [curriculum inventory](curriculum-coverage.md) uses public topics independently of resident activity.
+
+**Data boundaries.** The access database holds credentials and invites, the common database holds enrollment and site teaching material, and each resident has a separate database. Shared objectives are projected into the plan when read. A bundle, the resident's learning preferences and the clearing receipt stay in the resident database and leave with its export or deletion. A bundle keeps source titles and the quotes it used. No other source text is copied there. A proposal in the common database holds a statement, the source beside it and a date. A director sees no learner dashboard. There is no program score feed. Score reporting for evaluation needs a separate consent and privacy decision. A resident may transcribe a short de-identified report line and select its standing. No report parsing or original report upload is enabled here.
+
+**Conversation boundary.** In ChatGPT, each tool result becomes part of the resident's conversation under the terms for their edition. That now includes the source sections sent for a build and the resident's learning preferences. Deleting the workspace does not remove that transcript. The assistant can open the resident desk, read or update a plan, work with explicit flags, save stated learning preferences, build and check a bundle for an open gap, and clear a gap when asked. A director's assistant can only review machine-written proposals, and that text enters the director's conversation. Source administration, file uploads, export, workspace deletion and report entry stay in the browser. The server has no model credentials and makes no provider model calls. No production Socratic tool is registered.
+
+## Reproducible preflight
+
+```sh
+./scripts/dev.sh --rehearse
+(cd apps/web && npm test && npm run build)
+apps/api/.venv/bin/python -m pytest -o addopts='' -q apps/api/tests/test_browser_flows.py
+apps/api/.venv/bin/python -m pytest -o addopts='' -q --ignore=apps/api/tests/test_browser_flows.py apps/api/tests apps/mcp/tests deploy/cloudflare/tests deploy/vm/tests
+```
+
+The rehearsal creates 150 residents at one site and a control resident at another, with two directors and 12 concurrent clients. Each resident signs in, creates a personal plan item and flag, makes the build and check requests an assistant would make, reads the bundle, clears the gap and checks the archive. No model runs. The run checks that each resident receives only their own site's sections, that 150 identical new statements reach the director as one proposal, that another resident's flag is refused, and that suspension and reactivation work.
+
+The director then activates another 10,000 synthetic passages through the normal review and activation routes. The run checks the first result for 50 known source locations. Twelve residents simultaneously request a page of 20 open questions each. The script checks each resident's own 20 flag identifiers and the expected availability. It reports the median and slowest gateway request for that run. These times exclude sign-in, seeding and browser rendering. Correctness failures exit nonzero. Timing thresholds belong to the program's staging review.
+
+The separate browser tests use installed Chrome at desktop and 390-pixel widths with external requests blocked. These tests do not establish performance for 150 simultaneous users, a representative clinical library, an actual phone, a hospital network or an institutional login.
+
+### Evaluate the program library
+
+Before using real content, have faculty write a de-identified reference set of representative questions, including acronyms, negations, ambiguous phrasing, outdated editions, the same titles at different sites and deliberate no-answer cases. Keep this set separate from resident flags. Agree with faculty on minimum retrieval performance and how to assess misleading results before running it.
+
+In **Curriculum coverage → Test reference questions**, paste 1 to 50 rows from a spreadsheet. Leave out the header and use at most 200 characters per cell. The four columns are the question, exact active title, integer version and exact location. For an expected empty result enter `NONE` in the title column and leave version and location empty. The browser sends these examples to the site's API in one request. The API checks a single snapshot and saves neither questions nor results.
+
+A positive example passes if its title, version and location appear together in the first five results, even if only some question terms matched. A negative example passes only if the search found no passages. The label describes the closest passage. Check the actual text separately with **Test search**. Inspect misleading matches as well as missing ones. Correct the program material or terminology and rerun the same examples. Keep a dated record of aggregate results and faculty review outside resident workspaces. Never infer mastery from a match.
+
+## Run an isolated staging instance
+
+On the director's Mac, use the [hosting guide](hosting.md) and `./scripts/host.sh`, which do all of this in a virtual machine. The rest of this section is for another server.
+
+Use a dedicated service account with a new private directory on a local volume. Keep the same environment for the API, gateway and enrollment commands. Use a separately built desk from the same revision. The sample origin below is for a local rehearsal. Staging needs an approved HTTPS origin forwarding only to the gateway. Do not expose the API port or point any command at an existing personal installation.
+
+```sh
+export VADEMECUM_DATA_DIR="$HOME/vademecum-pilot-staging"
+export VADEMECUM_TENANCY=multi
+export VADEMECUM_MODEL_PROVIDER=host
+export VADEMECUM_PILOT_ENABLED=true
+export VADEMECUM_LITERATURE_ENABLED=false
+export VADEMECUM_MCP_PUBLIC_URL=http://127.0.0.1:8766
+export VADEMECUM_MCP_DESK_DIST="$PWD/apps/web/dist"
+python_bin="$PWD/apps/api/.venv/bin/python"
+"$python_bin" -m vademecum.pilot --site north create-site --name "North Teaching Program"
+```
+
+Start the API first. After its loopback `/api/health` reports the hosted profile, start the gateway. Use one process per command under a supervisor or in separate terminals with the same environment and `python_bin` path.
+
+```sh
+"$python_bin" -m vademecum
+"$python_bin" -m vademecum_mcp serve --http
+```
+
+Only the gateway serves the hosted desk. Use the configured origin to sign in. A directory marked `.hosted-pilot` refuses a compatibility-mode restart. Never remove the marker to work around an error. Keep request bodies, query strings, credentials, handles and private paths out of proxy and application logs. Serve one API and one gateway per volume for this rehearsal.
+
+### Operator enrollment and offboarding
+
+Generate one short-lived invitation per person. Deliver codes through an approved private channel. The invite creates a sign-in only. Independently verify the redeemed handle, role, program and dates with the program roster before granting access. The example handles below are fictional. The final access date is inclusive in UTC and must be in the future or today. Repeating enrollment renews the date only for the same active site and role.
+
+```sh
+"$python_bin" -m vademecum_mcp invite
+"$python_bin" -m vademecum.pilot --site north enroll --role director --handle faculty-demo
+"$python_bin" -m vademecum.pilot --site north enroll --role resident --handle resident-demo --through 2028-06-30
+"$python_bin" -m vademecum.pilot --site north member-status --handle resident-demo suspended
+"$python_bin" -m vademecum.pilot --site north member-status --handle resident-demo active
+"$python_bin" -m vademecum.pilot --site north member-status --handle resident-demo graduated
+```
+
+Suspension and graduation deny subsequent record access and revoke that member's existing tokens. Date expiry is checked on each request. Offer a personal export before ending access. Expiry does not delete records. Establish retention, deletion of backup copies, recovery and post-graduation export procedures before onboarding. A role or site transfer requires a separate reviewed procedure.
+
+## Proposed rollout gates
+
+**Current decision — synthetic rehearsal only.** Before the first invited resident, record the release revision, named owners, review dates and evidence for each open item below. Store the sign-off with the program's deployment records. Leave resident records and credentials out of it.
+
+| Proposed owner | Evidence required before a live pilot |
+| --- | --- |
+| Program leadership and identity team | Approved Duke NetID/SSO integration or a documented invitation exception. Demonstrate identity proofing, separate roles, correct entitlement dates, immediate suspension and graduation with test accounts. |
+| Faculty lead and content owner | Document rights for each source including assistant use. Review teaching quality, currency and location accuracy. Accept a reference set with empty, partial and misleading matches. Assign responsibility for withdrawals and updates. |
+| Privacy and institutional IT | Approve the hosting boundary, assistant edition, transcript disclosure, consent, retention, secure deletion, access logging and incident process. Publish terms, privacy information and a support contact. |
+| Infrastructure team | Demonstrate HTTPS, loopback isolation, encrypted storage, disk monitoring, a timed restore and a rollback on the target host. Resolve the brief's 100 GB per resident assumption. At full allocation 150 residents would require 15 TB before shared content, backups and overhead. The rehearsal reserves no capacity and enforces no quota. |
+| Pilot lead | Record faculty acceptance, a support owner and a decision to proceed or pause. For any isolation failure or publication without permission, stop enrollment and use the withdrawal steps below. |
+
+### Expand in stages
+
+- **First 5 residents** — One site and one trained director. Observe flagging, bundle reading, gaps with no bundle, reopening, export and voluntary deletion. Review interviews and voluntary feedback without collecting flags or scores. Verify support and revocation with a test account. Continue only if isolation, rights and deletion checks remain clean and faculty accept retrieval quality.
+- **Expand to 25** — Exercise simultaneous sign-ins, publication during reading, warm and cold starts, connection loss, long documents, device accessibility and restore on staging. Record request latency, lock errors, disk growth and recovery time without free text. Have IT approve target limits and a rollback owner.
+- **Expand to 150** — Rehearse peak concurrent use and the projected corpus on the intended host, repeat the cross-site tests, and sign off on monitoring, support and graduation offboarding. Add sites one at a time. Keep ABIM-style questions off until they pass their own review.
+
+## Withdrawal and recovery
+
+For questionable material, choose **Put on hold** in Sources. Every bundle built on it stops being shown at once and is built again on request. Review the corrected draft before activating a new version. For suspected access failures, stop enrollment and suspend the affected site immediately.
+
+```sh
+"$python_bin" -m vademecum.pilot --site north site-status suspended
+```
+
+Confirm denial from an already signed-in browser and assistant. If containment is uncertain, stop the gateway. Preserve redacted event logs. A site pause preserves every resident workspace and can be reversed with `site-status active` after review. It does not erase information already read or revoke every cookie.
+
+Before a release, drain traffic and stop both processes. Take a consistent protected snapshot of the whole dedicated directory, including the marker, access store, shared database, individual databases and any journals. Restore a synthetic snapshot to a different directory, verify migrations, revoke restored sessions and test both roles, site isolation, changed publications, JSON export and deletion. Apply the deletion and offboarding records made since the snapshot before reconnecting any restored service. Never overwrite the only copy or run an old compatibility build against a pilot directory. Roll back to a tested pilot build with a compatible schema or keep service suspended until the recovery drill passes.
+
+Run the automated recovery drill with isolated synthetic installations using
+
+```sh
+apps/api/.venv/bin/python -m pytest -o addopts='' -q apps/mcp/tests/test_pilot_gateway.py -k offline_restore
+```
+
+On an offline recovery copy only, set `VADEMECUM_DATA_DIR` to the restored directory and run `"$python_bin" -m vademecum_mcp revoke-all` before starting the gateway. This invalidates browser and assistant sessions and clears assistant client registrations. Verify that an old session is refused and sign in afresh. The local drill does not exercise an institution's backup service or its retention rules.
+
+On the hosted machine, `./scripts/host.sh backup --test` and `./scripts/host.sh restore` do these steps in order.

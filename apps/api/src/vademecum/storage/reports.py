@@ -4,17 +4,20 @@ A report is a file the learner uploaded -- an in-training exam report, a
 Step score report, a board feedback letter -- kept as text here and as the
 original beside the other stored files. Its areas are what a model read out
 of that text, each with a quote the server checked against the text itself.
-The Improvement Map draws them; nothing here judges the learner.
+The hosted pilot also accepts an individual line and standing entered by the
+resident. These records have no original file and carry their manual provenance.
 """
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from dataclasses import asdict, dataclass
 from typing import Any
 
 from ..db import transaction
 from .common import NotFoundError, new_id, utc_now
+from .sources import ConflictError
 
 MAX_REPORT_TEXT = 200_000
 STANDINGS = ("below", "at", "above")
@@ -98,6 +101,27 @@ def create_report(
             (report_id, display_name, media_type, sha256, byte_size, stored_name, text[:MAX_REPORT_TEXT], now, now),
         )
     return get_report(connection, report_id)
+
+
+def record_excerpt(
+    connection: sqlite3.Connection, *, report: str, topic: str, standing: str, line: str
+) -> ExamReport:
+    """Store exactly one de-identified report line in the resident's database."""
+    data = line.encode("utf-8")
+    digest = hashlib.sha256(data).hexdigest()
+    with transaction(connection, immediate=True) as tx:
+        if tx.execute(
+            "SELECT 1 FROM exam_reports WHERE display_name = ? COLLATE NOCASE AND sha256 = ?",
+            (report, digest),
+        ).fetchone():
+            raise ConflictError("duplicate_area", "You already recorded that line from this report.")
+        item = create_report(
+            tx, display_name=report, media_type="text/plain", sha256=digest,
+            byte_size=len(data), stored_name="", text=line,
+        )
+        return set_parsed(tx, item.id, [{
+            "topic": topic, "standing": standing, "quote": line, "note": "Entered by the resident.",
+        }])
 
 
 def get_report(connection: sqlite3.Connection, report_id: str) -> ExamReport:

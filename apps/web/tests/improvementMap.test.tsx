@@ -173,6 +173,9 @@ describe('the Improvement Map page', () => {
   it('draws a node per flagged topic, keeps the full list, and selects a topic to show its flags', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => json(String(url).includes('/flags') ? flags : map)))
     render(<ImprovementMap reloadToken={0} />)
+    expect(await screen.findByRole('heading', { name: 'Improvement Finder' })).toBeInTheDocument()
+    const sectionHeadings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+    expect(sectionHeadings.indexOf('Everything you have flagged')).toBeLessThan(sectionHeadings.indexOf('Improvement Finder'))
     const graph = await screen.findByRole('group', { name: 'Topic graph' })
     const nodes = within(graph).getAllByRole('button')
     expect(nodes.map((node) => node.getAttribute('aria-label'))).toEqual(

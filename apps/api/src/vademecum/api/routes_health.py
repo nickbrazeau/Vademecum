@@ -58,6 +58,7 @@ async def health(
         schema_version = _latest_migration_version()
     return schemas.Health(
         status="ok",
+        pilot_enabled=settings.pilot_enabled,
         version=__version__,
         schema_version=schema_version,
         database="ok",

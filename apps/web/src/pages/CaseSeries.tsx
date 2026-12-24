@@ -128,8 +128,57 @@ export function HubSettings({ onChanged }: { onChanged: () => void }) {
     )
   }
   const settings: CaseSettings = result.value
-  // Only the Mac gathers cases; anywhere else there is nothing here to set.
-  if (!settings.fetches_here) return null
+  // Residents choose which director-provided case series they want to see.
+  // Fetching, feeds and synthesis remain outside the resident surface.
+  if (!settings.fetches_here) {
+    const series = chosen ?? settings.series
+    const saveResidentPreferences = async () => {
+      setBusy(true)
+      setFailure(null)
+      try {
+        await api.saveCaseSettings({ enabled: settings.enabled, interval_hours: settings.interval_hours, series })
+        setChosen(null)
+        reload()
+        onChanged()
+      } catch (error) {
+        setFailure(asApiError(error))
+      } finally {
+        setBusy(false)
+      }
+    }
+
+    return (
+      <section className="card" aria-labelledby="case-preferences-heading">
+        <h2 id="case-preferences-heading">Case series</h2>
+        <p className="muted small">Choose the series you want included when your program provides cases.</p>
+        <fieldset className="case-series-picker">
+          <legend>Case series to include</legend>
+          {settings.catalogue.filter((entry) => !entry.custom).map((entry) => (
+            <div key={entry.id} className="case-source">
+              <Switch
+                label={entry.name}
+                hint={entry.publisher}
+                checked={series[entry.id] !== false}
+                disabled={busy}
+                onChange={(on) => setChosen({ ...series, [entry.id]: on })}
+              />
+            </div>
+          ))}
+        </fieldset>
+        {settings.catalogue.every((entry) => entry.custom) ? <p className="muted small">No case series are available yet.</p> : null}
+        <div className="actions">
+          <button type="button" className="button primary" disabled={busy || chosen === null} onClick={() => void saveResidentPreferences()}>
+            {busy ? 'Saving…' : 'Save case preferences'}
+          </button>
+        </div>
+        {failure ? (
+          <p className="failure" role="alert">
+            {failure.message}
+          </p>
+        ) : null}
+      </section>
+    )
+  }
   const series = chosen ?? settings.series
   const hoursText = hours ?? String(settings.interval_hours)
 

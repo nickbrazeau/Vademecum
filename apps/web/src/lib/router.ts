@@ -1,6 +1,7 @@
 /**
- * Seven views and a browser history entry each. A router library would be more
- * code than this and would not do anything else this app needs.
+ * The current pilot has a deliberately small desk. Legacy route names remain
+ * available for direct/bookmarked compatibility URLs, but they are not part
+ * of the active navigation.
  */
 
 import { useCallback, useEffect, useState } from 'react'
@@ -16,54 +17,54 @@ export type RouteName =
   | 'notes'
   | 'experimental'
   | 'settings'
+  | 'arxive'
 
-/**
- * The tabs, in the owner's order (ADR 0026): Foundation second to last, Settings
- * last. The Model page lives inside Settings, and the Case Series reaches
- * Today when a new case is published, so neither is a tab of its own.
- */
+/** The resident desk. Director/source administration is a separate surface. */
 export const ROUTES: { name: RouteName; path: string; label: string }[] = [
   { name: 'today', path: '/', label: 'Today' },
   { name: 'tutor', path: '/tutor', label: 'Tutor' },
-  { name: 'encyclopedia', path: '/encyclopedia', label: 'Encyclopedia' },
   { name: 'map', path: '/map', label: 'Improvement Map' },
-  { name: 'podcasts', path: '/podcasts', label: 'Podcast' },
-  { name: 'notes', path: '/notes', label: 'Notes' },
-  // The Socratic tutor (feedback of 16 October).
-  { name: 'experimental', path: '/experimental', label: 'Experimental' },
-  { name: 'foundation', path: '/foundation', label: 'Foundation' },
+  { name: 'arxive', path: '/arxive', label: 'ArXive' },
   { name: 'settings', path: '/settings', label: 'Settings' }
 ]
 
-/** Tabs the owner cannot hide: the cover sheet, and the way back to this choice. */
-export const FIXED_ROUTES: RouteName[] = ['today', 'settings']
+const LEGACY_ROUTES: { name: RouteName; path: string; label: string }[] = [
+  { name: 'encyclopedia', path: '/encyclopedia', label: 'Encyclopedia' },
+  { name: 'podcasts', path: '/podcasts', label: 'Podcast' },
+  { name: 'notes', path: '/notes', label: 'Notes' },
+  { name: 'experimental', path: '/experimental', label: 'Experimental' },
+  { name: 'foundation', path: '/foundation', label: 'Foundation' }
+]
+
+const ALL_ROUTES = [...ROUTES, ...LEGACY_ROUTES]
 
 /**
  * Old addresses still land somewhere correct: Piles became Sources, and Sources and
  * Construction became Foundation (feedback of 10 October).
  */
 export const ALIASES: Record<string, RouteName> = {
+  // Retired desk URLs remain readable for migration and bookmarked links, but
+  // no longer appear as navigation headers.
   '/piles': 'foundation',
   '/sources': 'foundation',
   '/construction': 'foundation',
   '/model': 'settings',
   '/cases': 'settings',
-  // Flashcards moved inside the Tutor (feedback of 16 October).
   '/flashcards': 'tutor'
 }
 
 export function isRouteName(value: unknown): value is RouteName {
-  return typeof value === 'string' && ROUTES.some((route) => route.name === value)
+  return typeof value === 'string' && ALL_ROUTES.some((route) => route.name === value)
 }
 
 export function routeFor(pathname: string): RouteName {
-  const match = ROUTES.find((route) => route.path === pathname)
+  const match = ALL_ROUTES.find((route) => route.path === pathname)
   if (match !== undefined) return match.name
   return ALIASES[pathname] ?? 'today'
 }
 
 export function pathFor(name: RouteName): string {
-  return ROUTES.find((route) => route.name === name)?.path ?? '/'
+  return ALL_ROUTES.find((route) => route.name === name)?.path ?? '/'
 }
 
 export function useRoute(): [RouteName, (name: RouteName) => void] {

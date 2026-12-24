@@ -40,7 +40,8 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("passphrase", help="set or replace the owner's passphrase")
     commands.add_parser("status", help="show configuration and connections")
     commands.add_parser("revoke-all", help="sign every connected assistant out")
-    commands.add_parser("invite", help="print a one-time invite code for a new learner")
+    invite = commands.add_parser("invite", help="print a one-time invite code for a new learner")
+    invite.add_argument("--for", dest="handle", help="someone who lost their passphrase, to choose a new one")
     commands.add_parser("learners", help="list learners")
     disable = commands.add_parser("disable", help="stop a learner signing in and revoke their tokens")
     disable.add_argument("handle")
@@ -80,7 +81,7 @@ def run(argv: list[str] | None = None) -> int:
     if command == "revoke-all":
         return _revoke_all(settings)
     if command == "invite":
-        return _invite(settings)
+        return _invite(settings, args.handle)
     if command == "learners":
         return _learners(settings)
     if command == "disable":
@@ -151,17 +152,23 @@ def _status(settings: McpSettings) -> int:
     return 0
 
 
-def _invite(settings: McpSettings) -> int:
+def _invite(settings: McpSettings, handle: str | None) -> int:
+    from .auth.store import InviteError
+
     if settings.tenancy != "multi":
         print("Invites are for multi tenancy (VADEMECUM_TENANCY=multi). Nothing created.", file=sys.stderr)
         return 2
     store = AccessStore(settings.access_db_path)
     try:
-        code = store.create_invite()
+        code = store.create_invite(handle=handle)
+    except InviteError as exc:
+        print(exc.message, file=sys.stderr)
+        return 1
     finally:
         store.close()
     print(f"Invite code (valid 7 days, single use, shown once): {code}")
-    print("The learner enters it on the sign-in page the first time they connect an assistant.")
+    print("They enter it on the sign-in page with their handle and a new passphrase, which ends every session they had."
+          if handle else "The learner enters it on the sign-in page the first time they connect an assistant.")
     return 0
 
 
@@ -432,7 +439,8 @@ def _serve_http(settings: McpSettings, data_dir) -> int:
     logger.info("http_start port=%d", settings.mcp_port)
     try:
         bind = "0.0.0.0" if settings.mcp_listen_all else settings.host  # noqa: S104 - a container's private network
-        uvicorn.run(app, host=bind, port=settings.mcp_port, access_log=False)
+        # uvicorn believes X-Forwarded-For from this machine only: the tunnel's word for who is calling.
+        uvicorn.run(app, host=bind, port=settings.mcp_port, access_log=False, server_header=False, limit_concurrency=500)
     finally:
         store.close()
     return 0

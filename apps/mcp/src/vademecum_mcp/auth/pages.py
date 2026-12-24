@@ -93,7 +93,8 @@ def learner_forms(action_path: str, hidden_fields: str, *, approve_label: str, r
 <form method="post" action="{action_path}" autocomplete="off">
   {hidden_fields}
   <h2>First time here?</h2>
-  <p class="muted">You need an invite code from the person who runs this Vademecum.</p>
+  <p class="muted">You need an invite code from the person who runs this Vademecum. They can also give you one if
+  you lost your passphrase. Type the handle you already have with it.</p>
   <label for="invite">Invite code</label>
   <input id="invite" name="invite" type="text" autocapitalize="none" spellcheck="false">
   <label for="new_handle">Choose a handle</label>

@@ -1,12 +1,10 @@
-"""Strong and weak, and why (ADR 0026): the Improvement Map's evidence, topic by topic.
+"""Improvement Finder evidence, topic by topic.
 
-Every signal already recorded about a topic is gathered and shown with its
-reason: board questions answered right and wrong (with the stems of the ones
-missed), flashcards asked for again, open flags (including gaps a Socratic
-session named), and exam-report areas above or below the mark. A topic's
-standing is a simple sum of those signals, said as weak, mixed or strong with
-the reasons beside it, so a learner can drill from a specialty to a topic to
-the very question that was missed. It describes; it assigns nothing.
+Improvement areas originate only from resident flags and parsed exam-report
+areas. Board questions and flashcards are reinforcement evidence for an area
+already identified there. Only flags and reports affect standing. A topic's
+standing is a simple sum of those signals, described as weak, mixed or
+strong with the reasons beside it. It describes; it assigns nothing.
 """
 
 from __future__ import annotations
@@ -16,6 +14,7 @@ from collections import defaultdict
 from typing import Any
 
 from . import map as map_store
+from . import terminology
 from .flags import UNSORTED_TOPIC
 
 MAX_EVIDENCE = 6
@@ -29,14 +28,49 @@ def _label(score: float) -> str:
     return "mixed"
 
 
-def strengths(connection: sqlite3.Connection) -> dict[str, Any]:
-    topics: dict[str, dict[str, Any]] = defaultdict(
-        lambda: {"score": 0.0, "reasons": [], "missed": [], "flags": [], "areas": [], "answered": 0, "correct": 0, "again": 0}
-    )
+def _areas(connection: sqlite3.Connection, *, link_names: bool) -> dict[str, dict[str, Any]]:
+    """Evidence per topic. With `link_names`, "DKA" and "Diabetic ketoacidosis" are one topic under the newest label."""
+    topics: dict[str, dict[str, Any]] = {}
+    labels: dict[str, str] = {}
 
+    def area(name: str) -> dict[str, Any]:
+        label = labels.setdefault(terminology.same(name), name) if link_names else name
+        entry = topics.setdefault(label, {
+            "names": [], "missed": [], "flags": [], "areas": [], "flag_count": 0, "answered": 0, "correct": 0, "again": 0,
+        })
+        if name not in entry["names"]:
+            entry["names"].append(name)
+        return entry
+
+    for row in connection.execute(
+        "SELECT topic, text FROM knowledge_gap_flags WHERE status = 'open' AND topic IS NOT NULL AND topic != '' ORDER BY created_at DESC"
+    ).fetchall():
+        if row["topic"].casefold() == UNSORTED_TOPIC:
+            continue
+        entry = area(row["topic"])
+        if len(entry["flags"]) < MAX_EVIDENCE:
+            entry["flags"].append(row["text"])
+        entry["flag_count"] += 1
+
+    for row in connection.execute(
+        "SELECT a.topic, a.standing, a.quote FROM exam_areas a JOIN exam_reports r ON r.id = a.report_id WHERE r.status = 'parsed' ORDER BY r.created_at DESC"
+    ).fetchall():
+        entry = area(row["topic"])
+        if len(entry["areas"]) < MAX_EVIDENCE:
+            entry["areas"].append({"standing": row["standing"], "quote": row["quote"]})
+    return topics
+
+
+def _personal_history(
+    connection: sqlite3.Connection, topics: dict[str, dict[str, Any]]
+) -> tuple[dict[str, str], dict[str, dict[str, Any]]]:
+    # These signals can reinforce an area the resident or an exam report already
+    # identified, but must never discover a new improvement area by themselves.
     for row in connection.execute(
         "SELECT q.topic, q.stem, a.correct FROM board_attempts a JOIN board_questions q ON q.id = a.question_id ORDER BY a.created_at DESC"
     ).fetchall():
+        if row["topic"] not in topics:
+            continue
         entry = topics[row["topic"]]
         entry["answered"] += 1
         if row["correct"]:
@@ -47,28 +81,9 @@ def strengths(connection: sqlite3.Connection) -> dict[str, Any]:
     for row in connection.execute(
         "SELECT c.topic, COUNT(*) AS n FROM flashcard_reviews r JOIN flashcards c ON c.id = r.card_id WHERE r.rating = 'again' GROUP BY c.topic"
     ).fetchall():
-        topics[row["topic"]]["again"] += int(row["n"])
+        if row["topic"] in topics:
+            topics[row["topic"]]["again"] += int(row["n"])
 
-    for row in connection.execute(
-        "SELECT topic, text FROM knowledge_gap_flags WHERE status = 'open' AND topic IS NOT NULL AND topic != '' ORDER BY created_at DESC"
-    ).fetchall():
-        if row["topic"].casefold() == UNSORTED_TOPIC:
-            continue
-        entry = topics[row["topic"]]
-        if len(entry["flags"]) < MAX_EVIDENCE:
-            entry["flags"].append(row["text"])
-        entry.setdefault("flag_count", 0)
-        entry["flag_count"] = entry.get("flag_count", 0) + 1
-
-    for row in connection.execute(
-        "SELECT a.topic, a.standing, a.quote FROM exam_areas a JOIN exam_reports r ON r.id = a.report_id WHERE r.status = 'parsed' ORDER BY r.created_at DESC"
-    ).fetchall():
-        entry = topics[row["topic"]]
-        if len(entry["areas"]) < MAX_EVIDENCE:
-            entry["areas"].append({"standing": row["standing"], "quote": row["quote"]})
-
-    assigned = map_store.topic_specialties(connection)
-    specialties = map_store.list_specialties(connection)
     page_specialty = {
         row["topic"]: row["specialty_id"]
         for row in connection.execute("SELECT topic, specialty_id FROM encyclopedia_entries WHERE specialty_id IS NOT NULL").fetchall()
@@ -80,25 +95,30 @@ def strengths(connection: sqlite3.Connection) -> dict[str, Any]:
     known = learner.model(connection)
     unit_state = {unit["key"]: unit for unit in known["units"]}
 
-    def learner_state(topic: str) -> dict[str, Any] | None:
+    states = {}
+    for topic in topics:
         unit = unit_state.get(known["by_name"].get(topic.casefold(), ""))
-        if unit is None:
-            return None
-        return {"state": unit["state"], "label": unit["state_label"], "recall": unit["recall"], "next": unit["next"]}
+        if unit is not None:
+            states[topic] = {"state": unit["state"], "label": unit["state_label"], "recall": unit["recall"], "next": unit["next"]}
+    return page_specialty, states
 
+
+def strengths(connection: sqlite3.Connection, *, include_legacy: bool = True) -> dict[str, Any]:
+    topics = _areas(connection, link_names=not include_legacy)
+    if not topics:
+        return {"specialties": [], "topic_count": 0}
+    page_specialty, states = _personal_history(connection, topics) if include_legacy else ({}, {})
+    assigned = map_store.topic_specialties(connection)
+    specialties = map_store.list_specialties(connection)
     shaped: list[dict[str, Any]] = []
     for topic, entry in topics.items():
         reasons: list[str] = []
         score = 0.0
         if entry["answered"]:
-            accuracy = entry["correct"] / entry["answered"]
-            weight = min(1.0, entry["answered"] / 4)
-            score += (accuracy - 0.6) * 2.5 * weight
             reasons.append(f"Board questions: {entry['correct']} of {entry['answered']} right.")
         if entry["again"]:
-            score -= min(1.0, 0.25 * entry["again"])
             reasons.append(f"Flashcards asked for again {entry['again']} time{'s' if entry['again'] != 1 else ''}.")
-        flag_count = entry.get("flag_count", 0)
+        flag_count = entry["flag_count"]
         if flag_count:
             score -= min(1.5, 0.5 * flag_count)
             reasons.append(f"{flag_count} open flag{'s' if flag_count != 1 else ''}.")
@@ -109,9 +129,9 @@ def strengths(connection: sqlite3.Connection) -> dict[str, Any]:
             elif area["standing"] == "above":
                 score += 1.0
                 reasons.append(f"Exam report: above the mark (“{area['quote']}”).")
-        if not reasons:
-            continue
-        specialty = assigned.get(topic)
+            else:
+                reasons.append("Exam report places this area at the benchmark.")
+        specialty = next((assigned[name] for name in entry["names"] if name in assigned), None)
         specialty_id = specialty.id if specialty is not None else page_specialty.get(topic)
         if specialty_id is None:
             matched = map_store.specialty_for(topic, assigned, specialties)
@@ -124,7 +144,7 @@ def strengths(connection: sqlite3.Connection) -> dict[str, Any]:
                 "label": _label(score),
                 "reasons": reasons,
                 "evidence": {"missed_questions": entry["missed"], "flags": entry["flags"], "exam_areas": entry["areas"]},
-                "learner": learner_state(topic),
+                "learner": states.get(topic),
             }
         )
 

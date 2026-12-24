@@ -2,30 +2,85 @@
 
 ## Product intent
 
-Vademecum is a personal clinical-learning workspace that a learner installs on their own Mac
-and uses from the assistant they already have -- Codex in the ChatGPT app, or Claude Desktop --
-on that assistant's own plan. It holds the material they learn from, the learning points and
-questions built from it, the gaps they notice while working, and a plain description of where
-those gaps are. It is a product each learner installs, made to be replicated and, in time,
-purchased; nobody operates a server for it (ADR 0012).
+Vademecum's approved next product is a server-hosted, multi-site clinical-learning service for
+approximately 150 residents. Each resident owns a learning plan, explicitly flags gaps, and
+keeps their own outcomes and board-score history. Each site has a director-only repository
+of licensed or institution-owned teaching text. Residents receive separate notes for their own flags. The old personal Mac
+workspace remains a compatibility path during migration; it is no longer the product direction
+(ADR 0041).
+
+## Hosted pilot (ADRs 0042 and 0044)
+
+Use `./scripts/dev.sh --pilot` for the disposable two-role rehearsal and
+`./scripts/dev.sh --rehearse` for the synthetic 150-resident workflow.
+[Hosted rollout](docs/hosted-pilot.md) describes staging and release gates.
+The [director library](docs/director-library.md) uses `./scripts/dev.sh --library`
+and a separate, persistent local directory. Require explicit rights and attribution
+for folder imports. Preserve originals, keep every import on hold, and require
+article and rights confirmation before activating legacy study notes. Preserve
+historical text citations for directors. Never import, publish, serve or use
+slides, decks, article figures or patient material in this workflow. Block
+withdrawn originals on repeat imports. Do not add resident library sign-in.
+[ADR 0045](docs/adr/0045-gap-bundles-built-from-sources.md) governs what reaches a
+resident. Never return a pre-written note. For each open flag the resident's assistant
+builds a bundle from eligible sections of active sources: an explanation, flashcards and
+a podcast. Send only the fenced excerpt and its title. Never send attribution, locations
+or identifiers.
+Check every source quote verbatim, mark statements beyond the sources, and show a
+bundle only after its separate second check. Never call a bundle approved or verified.
+Machine text reaches the library only as a proposal. The director's own assistant reviews
+proposals as a second reviewer; what it accepts becomes an active source labelled machine
+written and not reviewed by faculty. Unsure proposals wait for the director. A hold, new version or change to a
+source withdraws every bundle built on it.
+[ADR 0046](docs/adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md): the server reads
+a bundle's podcast aloud with its own voices and sends nothing anywhere. The recording stays
+in the resident's folder and plays only in their browser. Correct a spoken word in
+`model/medical_words.tsv`. Abbreviations and their full names are linked in
+`storage/terminology.tsv`. That list only widens a search and never rewrites text.
+[ADR 0047](docs/adr/0047-hosted-in-a-virtual-machine-behind-a-tunnel.md): residents are
+hosted on the director's own server, in a virtual machine behind a tunnel, never on
+Cloudflare. Use `./scripts/host.sh` ([guide](docs/hosting.md)). Keep the machine without
+shared folders, open ports or a route to the Mac and its network. Vademecum's account in it
+reaches no network. The gateway never sees a record. Install only the package versions the
+tests ran with (`./scripts/host.sh lock`). Never make the address public, enroll a person or
+restore a copy without the director's explicit request.
+Use `./scripts/dev.sh --library --audit` for the local aggregate inventory.
+Keep inputs, private reports and recovery copies outside the checkout.
+With `VADEMECUM_PILOT_ENABLED=true`, require multi tenancy, host mode and a
+dedicated data directory. Never reuse a personal data directory or remove the pilot marker.
+The operator verifies an invitation account before enrollment. Check role, site,
+status and end date on each request. Director tools stay in the browser and
+read only the common site store. The two proposal-review tools are the only director
+tools an assistant may use. Faculty coverage checks use program objectives
+and faculty-provided reference examples. Never store the test questions or
+results. No resident content, queries or outcomes feed that workflow.
+
+The hosted resident desk supports Today, Tutor, Improvement Map, ArXive and
+Settings. A bundle is stored with its flag in the resident's database. Reading carries
+no grade. Only resident flags and resident-entered report areas affect standing.
+Only the resident clears a flag. The hosted profile intentionally excludes
+legacy build, bank, automatic discovery and model-bridge routes and tools.
+Bundles follow ADR 0045. Keep any other generated practice gated on the consent and
+evidence rules below. The
+personal Mac flows later in this file apply only to compatibility deployments.
 
 What it combines:
 
-- an MCP server the assistant starts itself, over stdio, for everything: Today, Tutor, flags,
-  the map, builds, grading, syncing the folder, export, backup;
-- a **source folder** the learner chooses at install, `piles/highconfidence`,
-  `piles/mediumconfidence` and `piles/lowconfidence`, one folder per pile inside a tier: the
-  folder is how material comes in and the tier folder is its rating. No browser is needed;
-  the web app on loopback remains for browsing and the Improvement Map's graph;
-- one records directory on the learner's Mac, with export and backup;
+- a resident workspace with a resident-owned learning plan, explicit knowledge-gap flags,
+  ephemeral ABIM-style question/flashcard/podcast sessions, durable learning outcomes and
+  board scores;
+- a director library indexed once per site, matched internally to open flags,
+- a server and desk that support multiple sites with verified invitations, with
+  Duke NetID/SSO still pending;
 - deterministic verification of everything the model produces: quotes, identifiers, schemas,
   support levels; and
 - **the learner's assistant as the model.** It does every model turn inside its own
   conversation. Vademecum never calls a model provider and never holds a key.
 
-An optional hosted mode (ADRs 0009 to 0011) lets one Vademecum serve several learners behind a
-public address, which is also the only way ChatGPT chat and its inline cards can reach it. It is
-kept and tested; it is not the path the product takes to a learner.
+The prior personal-workspace features are being retired in slices: individual encyclopedias,
+durable generated board-question and flashcard banks, automatic gap discovery and production
+Socratic tutoring are not part of the pilot. Their historical records stay intact until a
+migration/export path and deletion change are tested.
 
 This is an educational product, not a medical device or patient-specific clinical
 decision-support system. Never describe its output as a substitute for clinical judgment, current
@@ -38,12 +93,16 @@ institutional guidance, or consultation with an appropriate specialist.
    exchange between the learner's assistant and the tools. A test reads the whole codebase for a
    provider endpoint or a credential and fails on either. (The owner's original Codex-bridge
    mode still exists for the owner's Mac; it, too, holds no key.)
-2. **Local first, one folder.** The product binds `127.0.0.1` and nothing else; the learner's
-   data is one directory on their Mac; the only egress is PubMed. Personal workspaces only: no
-   sharing, publishing, cohorts, leaderboards or author-curated libraries. In the optional hosted
-   mode each learner has a directory and a SQLite database of their own and a request's
-   connection can open only that one (ADR 0010); the storage layer does not know tenancy exists,
-   and the operator has no interface that reads a learner's content.
+2. **Tenant isolation and one workspace per resident.** The API process remains loopback-bound
+   internally; the hosted gateway is the public boundary. Each resident has a directory and a
+   SQLite database of their own and a request's connection can open only that one (ADR 0010).
+   The common site database contains only site membership and licensed shared knowledge. The
+   storage layer does not know tenancy exists, and the operator has no interface that reads a
+   resident's private learning records. Sharing is limited to program-owned teaching
+   material and the optional weekly topic list in ADR 0043. Only a resident who cleared a gap
+   after reading its bundle may nominate a fixed broad topic. Never derive one from private data.
+   Keep participation markers separate from counts. Suppress small groups, release only
+   delayed aggregate labels and expose no rankings, personal activity or private flags.
 3. **The model judges; the server checks.** A submission from ChatGPT is accepted only after
    schema validation with `additionalProperties: false`, and a citation only if its quote appears
    verbatim in the stored text it names; an evidence relation only if its quote appears in the
@@ -284,7 +343,7 @@ Ready for learners other than the owner only when all of the following are true:
 - terms, privacy policy and support contact are published; and
 - unit, integration, isolation and primary flow tests pass.
 
-## Tool flows
+## Tool flows for the personal compatibility workspace
 
 - The learner drops lectures, papers and decks into the **source folder**: one folder per pile
   inside `piles/highconfidence`, `piles/mediumconfidence` or `piles/lowconfidence`, the tier

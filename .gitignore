@@ -5,6 +5,11 @@
 *.sqlite3-wal
 *.sqlite3-shm
 /data/
+# Director-supplied reference material belongs outside the checkout.
+/misc_records/
+/piles/
+# Reports and sample recordings made for the director. Not part of the product.
+/output/
 exports/
 backups/
 attachments/

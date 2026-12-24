@@ -1,0 +1,188 @@
+"""Choose the program sections one resident gap is built from (ADR 0045).
+
+Only the common connection sees program material. No resident key, text or
+search result is written there. What leaves is the section text and its title,
+for the resident's own open flag, so their assistant can build from it. No
+prepared answer is stored or returned here.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+from ..db import transaction
+from ..ingest.collection import text_only
+from . import coverage
+from .common import content_hash
+from .flags import Flag
+from .map import SPECIALTY_ALIASES
+from .sources import ConflictError
+from .terminology import Group, Question, broader
+
+EXCERPT_CHARACTERS = 6000
+SECTIONS = 5
+WIDER = 2
+RARE = 40
+# "Nephrology" says where to file a gap, not what it is about.
+_SPECIALTIES = frozenset(SPECIALTY_ALIASES) | {
+    name for slug in SPECIALTY_ALIASES.values() for name in (slug.replace("-", " "), slug.replace("-", " and "))
+}
+
+_ANCHOR = """
+    SELECT c.id, c.chunk_index, c.locator, c.body, c.content_hash AS passage_hash,
+           d.id AS doc, d.site_id, d.title, d.version, d.revision, d.content_hash AS source_hash,
+           d.license, d.attribution, d.source_kind
+    FROM context_passages c JOIN knowledge_documents d ON d.id=c.document_id
+    WHERE d.site_id=? AND d.id=? AND c.chunk_index=?
+"""
+
+
+def _anchor(db: sqlite3.Connection, site: str, document_id: str, index: int) -> dict | None:
+    """One section, only if it is active, licensed, plain text and exactly what was imported."""
+    row = db.execute(_ANCHOR, (site, document_id, index)).fetchone()
+    if row is None or row["passage_hash"] != content_hash(row["locator"], row["body"]):
+        return None
+    parts = db.execute(
+        "SELECT locator,body FROM knowledge_chunks WHERE document_id=? ORDER BY chunk_index", (document_id,)
+    )
+    digest = content_hash(row["title"], row["source_kind"], row["license"], row["attribution"],
+                          *(part for pair in parts for part in pair))
+    if row["source_hash"] != digest or not text_only(row["locator"], row["body"]):
+        return None
+    return dict(row)
+
+
+def _articles(db: sqlite3.Connection, site: str, group: Group, whole: Question) -> list[coverage.Hit]:
+    """Sections of the articles about one thing the resident mentioned, best for the whole question first.
+
+    A medical name may stand anywhere in a title or heading. An ordinary word
+    must be the entire title: "Ascites", never the "fast" in "Acid-fast staining".
+    """
+    question = coverage.read(group.text)
+    hits = [hit for hit in coverage.candidates(
+        db, site, question, needed=len(question.groups), asked=whole, within="title locator" if group.known else "title",
+    ) if (hit.headed if group.known else hit.titled)]
+    return coverage.best(coverage.meant(hits), SECTIONS * 2, by="asked") if hits else []
+
+
+def _chosen(db: sqlite3.Connection, site: str, about: str, asked: str) -> list[dict]:
+    """Up to five eligible sections for one question, or for one topic and a question about it.
+
+    A section must carry every part of a short topic, or most of a longer one.
+    With a question as well, places alternate between the sections most about
+    the topic, the sections that best answer the question, and the articles
+    named for something in it. Otherwise "DKA: when do I add dextrose?" would
+    return the same sections as "DKA" alone.
+
+    Places left over go to any article named for something mentioned, so a
+    comparison ("TTP vs HUS") brings both sides even if no section covers both.
+    A name with no article of its own ("HFrEF") starts from the wider one
+    ("Heart failure"), not from sections that only mention it in passing.
+    """
+    question = coverage.read(about)
+    if not question.needs:
+        return []
+    rest = coverage.read(asked) if asked else None
+    whole = coverage.read(f"{about} {asked}")
+    parts = len(question.groups)
+    named = {group: _articles(db, site, group, whole) for group in whole.groups} if parts > 1 or rest else {}
+    relevant = coverage.best([hit for hits in named.values() for hit in hits if hit.asked_count > 1], SECTIONS * 2, by="asked")
+    found: dict[str, dict] = {}
+
+    def take(*turns: list[coverage.Hit]) -> None:
+        for n in range(max(map(len, turns), default=0)):
+            for turn in turns:
+                if n < len(turn) and turn[n].row["id"] not in found and len(found) < SECTIONS:
+                    row = _anchor(db, site, turn[n].row["document_id"], turn[n].row["chunk_index"])
+                    if row and row["id"] == turn[n].row["id"]:
+                        found[row["id"]] = row
+
+    def search(needed: int, among: set[str] | None = None) -> None:
+        hits = [hit for hit in coverage.candidates(db, site, question, needed=needed, asked=rest)
+                if among is None or hit.row["id"] in among]
+        hits = coverage.meant(hits)
+        least = min((hit.asked_count for hit in hits), default=0)
+        answering = [hit for hit in hits if hit.asked_count > least]
+        take(coverage.best(hits, SECTIONS * 2), coverage.best(answering, SECTIONS * 2, by="asked"), relevant)
+
+    for group in whole.groups:
+        if group.known and not _articles(db, site, group, whole):
+            wider = ([hit for hit in _articles(db, site, coverage.read(name).groups[0], whole) if hit.titled]
+                     for name in broader(group))
+            take(next(filter(None, wider), [])[:WIDER])
+    search(parts if parts <= 3 else -(-parts * 3 // 5))
+    for known in (True, False):
+        take(*(hits for group, hits in named.items() if group.known is known))
+    if not found and not rest and parts > 1:
+        subject = _rarest(db, site, question)
+        if parts >= 3:
+            search(-(-parts // 2), {hit.row["id"] for hit in subject} or None)
+        take(coverage.best(coverage.meant(subject), SECTIONS * 2))
+    return list(found.values())
+
+
+def _rarest(db: sqlite3.Connection, site: str, question: Question) -> list[coverage.Hit]:
+    """Sections with the rarest word of a question that no section covers: the "ferritin" in "high ferritin".
+
+    A word that many sections use says too little to go on. Of two equally rare, the longer says more.
+    """
+    each = []
+    for group in question.groups:
+        alone = coverage.read(group.text)
+        hits = list(coverage.candidates(db, site, alone, needed=len(alone.groups)))
+        if hits:
+            each.append((len(hits), -len(group.text), hits))
+    fewest = min(each, key=lambda found: found[:2], default=(0, 0, []))[2]
+    return fewest if len(fewest) <= RARE else []
+
+
+def preview(db: sqlite3.Connection, site: str, topic: str) -> dict:
+    """The sections a bundle build would receive for this topic. Nothing comes from resident accounts."""
+    if not 1 <= len(coverage.terms(topic)) <= coverage.MAX_TERMS:
+        raise ConflictError("invalid_topic", "Use a specific topic of up to twelve words.")
+    with coverage.AT_ONCE, transaction(db):
+        return {
+            "sources": [
+                {"document_id": a["doc"], "title": a["title"], "version": a["version"],
+                 "chunk_index": a["chunk_index"], "locator": a["locator"]}
+                for a in _chosen(db, site, topic, "")
+            ],
+        }
+
+
+def _source(row: dict) -> dict:
+    return {
+        "document_id": row["doc"], "chunk_index": row["chunk_index"], "title": row["title"],
+        "passage_hash": row["passage_hash"], "revision": row["revision"],
+        "text": row["body"][:EXCERPT_CHARACTERS],
+    }
+
+
+def sources_for_flag(db: sqlite3.Connection, site: str, flag: Flag) -> list[dict]:
+    """Sections for an open flag. A topic no source covers falls back to the question alone."""
+    if flag.status != "open":
+        return []
+    topic = flag.topic or ""
+    if " ".join(topic.casefold().split()) in _SPECIALTIES:
+        topic = ""
+    with coverage.AT_ONCE, transaction(db):
+        rows = _chosen(db, site, topic, flag.text) if topic else []
+        return [_source(row) for row in rows or _chosen(db, site, flag.text, "")]
+
+
+def sources_by_reference(db: sqlite3.Connection, site: str, references: list[dict]) -> list[dict] | None:
+    """The same sections again, or None if any was held, replaced or changed."""
+    out = []
+    with transaction(db):
+        for ref in references:
+            row = _anchor(db, site, ref["document_id"], ref["chunk_index"])
+            if row is None or row["passage_hash"] != ref["passage_hash"] or row["revision"] != ref["revision"]:
+                return None
+            out.append(_source(row))
+    return out
+
+
+def abbreviations(flag: Flag) -> list[dict]:
+    """The short forms in a flag and what each may stand for, for the assistant to write out or ask about."""
+    found = {m.short: m for text in (flag.topic, flag.text) if text for m in coverage.read(text).meanings}
+    return [{"short": m.short, "meanings": [term.full for term in m.terms]} for m in found.values()]

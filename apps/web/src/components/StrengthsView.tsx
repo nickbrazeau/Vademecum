@@ -1,8 +1,4 @@
-/**
- * Strong and weak, and why (ADR 0026). Specialty by specialty, weakest first;
- * open one to see its topics, open a topic to see the reasons and the very
- * evidence: the board questions missed, the flags, the exam-report lines.
- */
+/** Improvement Finder: resident flags and report areas, with reinforcement evidence. */
 
 import type { SpecialtyStrength, Strengths, TopicStrength } from '../lib/types'
 import { StateBadge } from './StudyNext'
@@ -23,17 +19,18 @@ function Bar({ score }: { score: number }) {
 
 function Topic({ topic }: { topic: TopicStrength }) {
   const { missed_questions: missed, flags, exam_areas: areas } = topic.evidence
+  const atBenchmark = !flags.length && areas.length > 0 && areas.every(area => area.standing === 'at')
   return (
     <details className={`strength-topic standing-${topic.label}`}>
       <summary>
         <span className="strength-name">{topic.topic}</span>
-        <span className={`badge strength-${topic.label}`}>{LABEL[topic.label]}</span>
+        <span className={`badge strength-${topic.label}`}>{atBenchmark ? 'At benchmark' : LABEL[topic.label]}</span>
         {topic.learner ? <StateBadge state={topic.learner.state} label={topic.learner.label} /> : null}
         <Bar score={topic.score} />
       </summary>
       <ul className="list small">
-        {topic.reasons.map((reason) => (
-          <li key={reason}>{reason}</li>
+        {topic.reasons.map((reason, index) => (
+          <li key={index}>{reason}</li>
         ))}
       </ul>
       {missed.length > 0 ? (
@@ -52,8 +49,8 @@ function Topic({ topic }: { topic: TopicStrength }) {
         <>
           <h5>Flagged</h5>
           <ul className="list small">
-            {flags.map((text) => (
-              <li key={text} className="muted">
+            {flags.map((text, index) => (
+              <li key={index} className="muted">
                 {text}
               </li>
             ))}
@@ -64,8 +61,8 @@ function Topic({ topic }: { topic: TopicStrength }) {
         <>
           <h5>Exam reports</h5>
           <ul className="list small">
-            {areas.map((area) => (
-              <li key={area.quote} className="muted">
+            {areas.map((area, index) => (
+              <li key={index} className="muted">
                 {area.standing}: “{area.quote}”
               </li>
             ))}
@@ -95,17 +92,13 @@ function Specialty({ group }: { group: SpecialtyStrength }) {
   )
 }
 
-export function StrengthsView({ strengths }: { strengths: Strengths }) {
+export function StrengthsView({ strengths, compact = false }: { strengths: Strengths; compact?: boolean }) {
   if (strengths.specialties.length === 0) {
-    return (
-      <p className="muted">
-        Nothing to weigh yet. Board questions answered, flashcards turned, flags and exam reports fill this in, topic by topic.
-      </p>
-    )
+    return <p className="muted">No improvement areas yet.</p>
   }
   return (
     <div className="strengths">
-      <p className="muted small">Weakest first. Open a specialty for its topics, and a topic for the reasons and the evidence.</p>
+      {!compact && <p className="muted small">Areas come from your flags and reports. Board questions and flashcards only reinforce those areas.</p>}
       {strengths.specialties.map((group) => (
         <Specialty key={group.id} group={group} />
       ))}

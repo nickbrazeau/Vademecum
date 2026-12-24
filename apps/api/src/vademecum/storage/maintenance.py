@@ -43,7 +43,7 @@ BACKUP_FORMAT_VERSION = 1
 # well (see `_all_tables`), so a future migration cannot silently leave a new
 # table out of the export -- the mismatch is reported instead.
 # This node's own bookkeeping: never exported, never synced (ADR 0015).
-INTERNAL_TABLES: tuple[str, ...] = ("schema_migrations", "sync_state", "sync_log")
+INTERNAL_TABLES: tuple[str, ...] = ("schema_migrations", "sync_state", "sync_log", "gap_bundle_turns")
 
 EXPORTED_TABLES: tuple[str, ...] = (
     "piles",
@@ -107,6 +107,16 @@ EXPORTED_TABLES: tuple[str, ...] = (
     "notes",
     "page_topics",
     "socratic_openings",
+    # Cloud pilot resident-owned plan, explicit-gap sessions and durable
+    # outcomes. Generated practice content is intentionally absent.
+    "resident_learning_plans",
+    "resident_plan_items",
+    "gap_sessions",
+    "learning_events",
+    "board_scores",
+    # Gap bundles (ADR 0045): the profile and what the assistant built per flag.
+    "learner_profile",
+    "gap_bundles",
 )
 
 DATABASE_MEMBER = "vademecum.sqlite3"

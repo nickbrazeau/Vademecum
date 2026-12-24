@@ -1,0 +1,246 @@
+"""Gap bundles for the hosted resident, and the director's proposal queue (ADR 0045).
+
+The assistant is the model. These routes hand it sources and the resident's own
+profile, then check what it returns. Source text leaves only in a build or check
+request for the resident's own open flag. A director sees proposals, never who
+asked what.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import Field, StringConstraints, model_validator
+
+from ..model.narrator import Narrator, recording
+from ..storage import bundles, flags, gap_material, proposals, reviews
+from ..tenancy import Workspace as Folder
+from .deps import (
+    get_common_connection,
+    get_connection,
+    get_site_id,
+    get_workspace,
+    require_desk,
+    require_director,
+    require_reviewing_director,
+    require_resident,
+)
+from .schemas import Strict
+
+resident = APIRouter(dependencies=[Depends(require_resident)])
+director = APIRouter(prefix="/director", dependencies=[Depends(require_director), Depends(require_desk)])
+# The one director surface an assistant may use: reviewing machine-written proposals.
+reviewer = APIRouter(prefix="/director", dependencies=[Depends(require_reviewing_director)])
+Workspace = Annotated[sqlite3.Connection, Depends(get_connection)]
+Program = Annotated[sqlite3.Connection, Depends(get_common_connection)]
+Site = Annotated[str, Depends(get_site_id)]
+Own = Annotated[Folder, Depends(get_workspace)]
+
+
+def get_narrator(request: Request) -> Narrator:
+    return request.app.state.narrator
+
+
+Voice = Annotated[Narrator, Depends(get_narrator)]
+
+Turn = Annotated[str, StringConstraints(pattern=r"^turn_[0-9a-f]{32}$")]
+Handle = Annotated[str, StringConstraints(pattern=r"^E[1-5]$")]
+Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=700)]
+MAX_LINES = 240
+
+
+class Profile(Strict):
+    preferences: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1200)] = ""
+    podcast_minutes: Annotated[int, Field(ge=2, le=20)] = 5
+
+
+class Statement(Strict):
+    text: Line
+    basis: Literal["source", "new"]
+    handle: Handle | None = None
+    quote: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] | None = None
+
+
+class Card(Strict):
+    front: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    back: Line
+
+
+class Spoken(Strict):
+    """One turn of the podcast. A teaches and B asks."""
+
+    speaker: Literal["A", "B"]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1200)]
+
+
+class Pronunciation(Strict):
+    """Letters only: this text goes to a speech engine, which reads some symbols as commands."""
+
+    word: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[^\W\d_][\w'’ -]{0,59}$")]
+    sounds_like: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z][A-Za-z' -]{0,99}$")]
+
+
+class Build(Strict):
+    turn: Turn
+    explanation: Annotated[list[Statement], Field(min_length=2, max_length=16)]
+    flashcards: Annotated[list[Card], Field(min_length=3, max_length=12)]
+    podcast_script: Annotated[list[Spoken], Field(min_length=2, max_length=MAX_LINES)]
+    pronunciations: Annotated[list[Pronunciation], Field(max_length=60)] = []
+
+
+class Problem(Strict):
+    part: Literal["explanation", "flashcard", "podcast", "source"]
+    number: Annotated[int, Field(ge=0, le=MAX_LINES)] = 0
+    kind: Literal["contradicts_sources", "unsafe", "wrong_subject", "source_outdated"]
+    handle: Handle | None = None
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=400)] = ""
+
+    @model_validator(mode="after")
+    def outdated_names_a_source(self) -> "Problem":
+        if self.kind == "source_outdated" and not (self.handle and self.note):
+            raise ValueError("Name the source and say what changed.")
+        return self
+
+
+class Check(Strict):
+    turn: Turn
+    overall: Literal["sound", "unsound"]
+    problems: Annotated[list[Problem], Field(max_length=20)] = []
+
+
+class Decision(Strict):
+    action: Literal["stage", "dismiss"]
+
+
+class Verdict(Strict):
+    handle: Annotated[str, StringConstraints(pattern=r"^P[1-8]$")]
+    verdict: Literal["accept", "reject", "unsure"]
+    reason: Literal["", "inaccurate", "outdated", "unsafe", "vague", "not_general", "restates_source"] = ""
+
+    @model_validator(mode="after")
+    def rejection_has_a_reason(self) -> "Verdict":
+        if (self.verdict == "reject") != bool(self.reason):
+            raise ValueError("Give a reason for a rejection and only for a rejection.")
+        return self
+
+
+class Review(Strict):
+    turn: Turn
+    verdicts: Annotated[list[Verdict], Field(max_length=8)]
+
+
+class Empty(Strict):
+    """Only the flag in the route selects material."""
+
+
+def shown(connection: sqlite3.Connection, common: sqlite3.Connection, site: str, flag: flags.Flag) -> dict:
+    """A ready bundle is shown only while every section it used is still active and unchanged.
+
+    A director's hold or a new version is the only correction a person makes, so it
+    reaches bundles that were already built.
+    """
+    references = bundles.ready_references(connection, flag)
+    current = references is None or gap_material.sources_by_reference(common, site, references) is not None
+    return bundles.read(connection, flag, current=current)
+
+
+@resident.get("/learner-profile")
+def read_profile(connection: Workspace) -> dict:
+    return bundles.profile(connection)
+
+
+@resident.put("/learner-profile")
+def save_profile(payload: Profile, connection: Workspace) -> dict:
+    return bundles.save_profile(connection, **payload.model_dump())
+
+
+@resident.get("/flags/{flag_id}/bundle")
+def read_bundle(flag_id: str, connection: Workspace, common: Program, site: Site, own: Own, voice: Voice) -> dict:
+    flag = bundles.require_flag(connection, flag_id)
+    found = shown(connection, common, site, flag)
+    if found["status"] == "ready":
+        found["podcast"]["audio"] = voice.state(own.data_dir, bundles.ready_id(connection, flag))
+    return found
+
+
+@resident.get("/flags/{flag_id}/bundle/podcast", dependencies=[Depends(require_desk)])
+def hear_podcast(flag_id: str, connection: Workspace, common: Program, site: Site, own: Own) -> FileResponse:
+    """The recording, on the same terms as the bundle: ready, open, and built on sources still in use."""
+    flag = bundles.require_flag(connection, flag_id)
+    ready = shown(connection, common, site, flag)["status"] == "ready"
+    file = recording(own.data_dir, bundles.ready_id(connection, flag)) if ready else None
+    if file is None or not file.is_file():
+        raise HTTPException(404, "There is no recording for this gap yet.")
+    return FileResponse(file, media_type="audio/mpeg")
+
+
+@resident.post("/flags/{flag_id}/bundle/start")
+def start_build(flag_id: str, payload: Empty, connection: Workspace, common: Program, site: Site) -> dict:
+    flag = bundles.require_flag(connection, flag_id)
+    return bundles.start_build(
+        connection, flag, gap_material.sources_for_flag(common, site, flag), gap_material.abbreviations(flag))
+
+
+@resident.post("/flags/{flag_id}/bundle")
+def submit_build(flag_id: str, payload: Build, connection: Workspace, common: Program, site: Site) -> dict:
+    flag = bundles.require_flag(connection, flag_id)
+    references, _ = bundles.turn_references(connection, flag, "build", payload.turn)
+    sources = gap_material.sources_by_reference(common, site, references)
+    return bundles.submit_build(connection, flag, payload.model_dump(), sources)
+
+
+@resident.post("/flags/{flag_id}/bundle/check/start")
+def start_check(flag_id: str, payload: Empty, connection: Workspace, common: Program, site: Site) -> dict:
+    flag = bundles.require_flag(connection, flag_id)
+    references = bundles.bundle_references(connection, flag)
+    return bundles.start_check(
+        connection, flag, gap_material.sources_by_reference(common, site, references), gap_material.abbreviations(flag))
+
+
+@resident.post("/flags/{flag_id}/bundle/check")
+def submit_check(
+    flag_id: str, payload: Check, connection: Workspace, common: Program, site: Site, own: Own, voice: Voice,
+) -> dict:
+    flag = bundles.require_flag(connection, flag_id)
+    references, _ = bundles.turn_references(connection, flag, "check", payload.turn)
+    sources = gap_material.sources_by_reference(common, site, references)
+    outcome, offered = bundles.submit_check(connection, flag, payload.model_dump(), sources)
+    if offered:
+        proposals.record(common, site, offered)
+    if outcome["status"] == "ready":
+        voice.state(own.data_dir, bundles.ready_id(connection, flag))  # Start reading it aloud now.
+    return outcome
+
+
+@resident.post("/flags/{flag_id}/clear")
+def clear_gap(flag_id: str, payload: Empty, connection: Workspace) -> dict:
+    """The resident's decision alone. A checked bundle leaves a private receipt for ArXive."""
+    flag = bundles.require_flag(connection, flag_id)
+    bundle = bundles.ready_id(connection, flag)
+    if bundle:
+        return reviews.clear(connection, flag, bundle)
+    flags.update_flag(connection, flag.id, status="addressed")
+    return {"id": None, "reviewed_at": None, "cleared": True}
+
+
+@director.get("/proposals")
+def list_proposals(db: Program, site: Site) -> dict:
+    return proposals.listing(db, site)
+
+
+@director.post("/proposals/{proposal_id}")
+def decide_proposal(proposal_id: str, payload: Decision, db: Program, site: Site) -> dict:
+    return proposals.decide(db, site, proposal_id, payload.action)
+
+
+@reviewer.post("/proposals/review/start")
+def start_review(payload: Empty, db: Program, site: Site) -> dict:
+    return proposals.start_review(db, site)
+
+
+@reviewer.post("/proposals/review")
+def submit_review(payload: Review, db: Program, site: Site) -> dict:
+    return proposals.submit_review(db, site, payload.turn, [v.model_dump() for v in payload.verdicts])

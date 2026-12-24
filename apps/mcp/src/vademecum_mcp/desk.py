@@ -25,7 +25,9 @@ Nothing here logs a token, a cookie, a handle or a body.
 
 from __future__ import annotations
 
+import hmac
 import logging
+import secrets
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -36,7 +38,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 
 from .api_client import TOKEN_HEADER, ApiClient, ApiError
 from .auth import consent, pages, passkeys
-from .auth.store import OWNER_SUBJECT, AccessStore, InviteError
+from .auth.store import OWNER_SUBJECT, AccessStore
 from .config import SCOPE
 
 logger = logging.getLogger("vademecum_mcp.desk")
@@ -91,10 +93,14 @@ def register(
     session_ttl: int,
     dist: Path | None,
     tenancy: str = "multi",
+    pilot: bool = False,
 ) -> None:
     origin = public_url.rstrip("/").lower()
     single = tenancy == "single"
     secure = urlsplit(public_url).scheme == "https"
+    # A stale tab must never submit one person's draft under the next person's
+    # session. This per-login correlation value cannot be used as a credential.
+    view_key = secrets.token_bytes(32)
 
     def token_of(request: Request) -> str | None:
         """The desk token in the cookie, if it is live. Never logged."""
@@ -136,9 +142,15 @@ def register(
         else:
             form = pages.learner_forms(LOGIN_PATH, "", approve_label="Sign in", register_label="Create my workspace", deny=False)
             lead = "Your desk: upload material, manage your sources, export or delete your workspace."
+        if pilot:
+            form = pages.learner_forms(LOGIN_PATH, "", approve_label="Sign in", register_label="Register with an invitation", deny=False)
+            lead = ("Your program verifies enrollment before opening your resident or director desk. "
+                    "Your assistant’s tool results enter your conversation with that assistant.")
+        else:
+            lead += " Building and grading happen in your assistant."
         body = f"""
 <h1>Sign in to Vademecum</h1>
-<p>{lead} Building and grading happen in your assistant. {pages.BOUNDARY}</p>
+<p>{lead} {pages.BOUNDARY}</p>
 {pages.notice(error)}
 {form}
 """
@@ -181,35 +193,12 @@ def register(
                 logger.info("desk_sign_in_refused")
                 return login_page(consent.WRONG)
             learner_id = OWNER_SUBJECT
-        elif form.get("action") == "register":
-            outcome = consent.register_learner(store, form)
-            if isinstance(outcome, InviteError):
-                logger.info("desk_registration_refused")
-                return login_page(outcome.message)
-            learner_id = outcome
-            logger.info("learner_registered")
         else:
-            handle = form.get("handle", "").strip().lower()
-            remaining = store.lockout_remaining(f"handle:{handle}")
-            if remaining:
-                logger.warning("desk_locked_out")
-                return login_page(consent.locked(remaining), status=429)
-            found = store.authenticate(handle=handle, passphrase=form.get("passphrase", ""))
-            if found is None:
-                logger.info("desk_sign_in_refused")
-                return login_page(consent.WRONG_LEARNER)
-            learner_id = found
-        issued = store.issue_tokens(
-            client_id=DESK_CLIENT,
-            scopes=[SCOPE],
-            resource=None,
-            access_ttl=session_ttl,
-            refresh_ttl=session_ttl,
-            learner_id=learner_id,
-            with_refresh=False,
-        )
+            learner_id, refusal, status = await consent.identify(store, request, form)
+            if learner_id is None:
+                return login_page(refusal, status=status)
         logger.info("desk_signed_in")
-        return set_session(RedirectResponse("/", status_code=303, headers=pages.SECURITY_HEADERS), issued.access_token)
+        return set_session(RedirectResponse("/", status_code=303, headers=pages.SECURITY_HEADERS), mint(learner_id))
 
     @mcp.custom_route(LOGOUT_PATH, methods=["POST"], include_in_schema=False)
     async def logout(request: Request) -> Response:
@@ -336,11 +325,12 @@ def register(
 
     @mcp.custom_route("/logout/everywhere", methods=["POST"], include_in_schema=False)
     async def logout_everywhere(request: Request) -> Response:
-        if session_learner(request) is None:
+        learner_id = session_learner(request)
+        if learner_id is None:
             return RedirectResponse(LOGIN_PATH, status_code=303, headers=pages.SECURITY_HEADERS)
         if not same_origin(request, origin):
             return JSONResponse(CROSS_ORIGIN, status_code=403, headers=pages.SECURITY_HEADERS)
-        ended = store.revoke_desk_sessions(DESK_CLIENT)
+        ended = store.revoke_desk_sessions(DESK_CLIENT, learner_id)
         logger.info("desk_signed_out_everywhere sessions=%d", ended)
         response = RedirectResponse(LOGIN_PATH, status_code=303, headers=pages.SECURITY_HEADERS)
         response.delete_cookie(COOKIE, path="/")
@@ -355,7 +345,7 @@ def register(
     @mcp.custom_route("/api/sync/{path:path}", methods=["GET", "POST", "PUT"], include_in_schema=False)
     async def sync_passthrough(request: Request) -> Response:
         peer = request.headers.get(SYNC_HEADER)
-        if peer is None:
+        if pilot or peer is None:
             return JSONResponse({"error": {"code": "not_found", "message": "No such route."}}, status_code=404, headers={"Cache-Control": "no-store"})
         headers = {name: value for name, value in request.headers.items() if name.lower() in FORWARDED_REQUEST_HEADERS}
         headers[SYNC_HEADER] = peer
@@ -384,6 +374,14 @@ def register(
             logger.info("desk_cross_origin_refused")
             return JSONResponse(CROSS_ORIGIN, status_code=403, headers={"Cache-Control": "no-store"})
         path = request.path_params["path"]
+        view = hmac.digest(view_key, token.encode(), "sha256").hex() if pilot else ""
+        if pilot:
+            # Only the initial screen can bootstrap a tab. All personal and
+            # program operations must still belong to that same signed-in view.
+            presented = request.headers.get("x-vademecum-view")
+            bootstrap = request.method == "GET" and path in {"health", "pilot/access"}
+            if presented != view and (presented is not None or not bootstrap):
+                return JSONResponse(UNAUTHENTICATED, status_code=401, headers={"Cache-Control": "no-store"})
         headers = {name: value for name, value in request.headers.items() if name.lower() in FORWARDED_REQUEST_HEADERS}
         headers[TOKEN_HEADER] = token
         try:
@@ -402,6 +400,8 @@ def register(
             )
         passed = {name: value for name, value in upstream.headers.items() if name in FORWARDED_RESPONSE_HEADERS}
         passed.setdefault("cache-control", "no-store")
+        if pilot and path == "pilot/access" and upstream.status == 200:
+            passed["X-Vademecum-View"] = view
         return StreamingResponse(
             upstream.body,
             status_code=upstream.status,

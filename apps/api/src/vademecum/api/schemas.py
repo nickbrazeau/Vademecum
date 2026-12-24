@@ -119,6 +119,117 @@ class Flag(BaseModel):
     addressed_at: str | None
 
 
+# --- gap-centered cloud pilot -----------------------------------------------
+
+PlanStatus = Literal["active", "paused", "completed"]
+PlanItemStatus = Literal["active", "completed", "paused"]
+PlanItemOrigin = Literal["resident", "program"]
+GapSessionMode = Literal["board_question", "flashcard", "podcast"]
+GapSessionStatus = Literal["active", "completed", "expired"]
+LearningOutcomeValue = Literal[
+    "completed", "correct", "partially_correct", "incorrect",
+    "unable_to_grade", "self_assessed",
+]
+
+
+class LearningPlanUpdate(Strict):
+    title: Title | None = None
+    status: PlanStatus | None = None
+
+
+class PlanItemCreate(Strict):
+    title: ItemTitle
+    description: Description = ""
+    due_on: str | None = Field(default=None, max_length=40)
+
+
+class PlanItemUpdate(Strict):
+    title: ItemTitle | None = None
+    description: Description | None = None
+    status: PlanItemStatus | None = None
+    due_on: str | None = Field(default=None, max_length=40)
+
+
+class PlanItem(BaseModel):
+    id: str
+    plan_id: str
+    origin: PlanItemOrigin
+    title: str
+    description: str
+    status: PlanItemStatus
+    due_on: str | None
+    created_at: str
+    updated_at: str
+
+
+class LearningPlan(BaseModel):
+    id: str
+    title: str
+    status: PlanStatus
+    created_at: str
+    updated_at: str
+    items: list[PlanItem]
+
+
+class GapSessionCreate(Strict):
+    flag_id: RecordId
+    mode: GapSessionMode
+
+
+class GapSession(BaseModel):
+    id: str
+    flag_id: str
+    mode: GapSessionMode
+    status: GapSessionStatus
+    created_at: str
+    expires_at: str
+    completed_at: str | None
+
+
+class LearningOutcome(Strict):
+    outcome: LearningOutcomeValue
+    score: float | None = Field(default=None, ge=0, le=100)
+
+
+class LearningEvent(BaseModel):
+    id: str
+    flag_id: str
+    session_id: str | None
+    event_type: Literal["practice", "podcast", "review"]
+    outcome: LearningOutcomeValue
+    score: float | None
+    created_at: str
+
+
+class BoardScoreCreate(Strict):
+    exam_name: Title
+    score_value: float | None = Field(default=None, ge=0, le=1000)
+    score_label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
+    taken_on: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=40)] = None
+
+
+class BoardScore(BaseModel):
+    id: str
+    exam_name: str
+    score_value: float | None
+    score_label: str
+    taken_on: str | None
+    created_at: str
+
+
+class KnowledgeQuery(Strict):
+    q: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class KnowledgeHit(BaseModel):
+    id: str
+    title: str
+    locator: str
+    snippet: str
+    document_id: str
+
+
 class CuratedArticles(BaseModel):
     articles: list[dict[str, Any]]
     source_configured: bool
@@ -176,6 +287,7 @@ class StoredFile(BaseModel):
 
 class Health(BaseModel):
     status: Literal["ok"]
+    pilot_enabled: bool = False
     version: str
     # Reached through the gateway's sign-in (the cloud copy, or hosted): Sign out and Face ID apply (ADR 0036).
     behind_gateway: bool = False

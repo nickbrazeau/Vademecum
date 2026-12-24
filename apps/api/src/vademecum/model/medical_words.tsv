@@ -1,0 +1,1021 @@
+# How the podcast voices say medical words that their own dictionary does not know, or says wrongly.
+#
+# One word or phrase per line, a tab, then a sound-alike spelling: one syllable at a time, with
+# spaces between them, and the stressed syllable in CAPITALS. Every syllable is read by fixed
+# rules, so write the sound and not the spelling:
+#   ay (day)  eye or y (my)  ee (see)  oh (go)  oo (too)  yoo (you)  ow (cow)  oy (boy)
+#   ah (spa)  aw (saw)  eh (bed)  ih (bid)  uh (about)  uu (book)  er (her)  ar  or  ehr (hair)
+#   a single vowel before a consonant is short (sin, nab), and a final e makes it long (mide, zole)
+#   s is always as in "see". Write z for the sound in "eyes".
+# Or give phonetic letters between slashes. Capitals and accents in the word itself do not matter,
+# and plurals and possessives are handled in code.
+
+# --- Said as words, not letters ---
+ACE	ayss
+ACEi	ayss in HIB ih ter
+ACOG	AY kog
+ADAMTS	uh DAM tee ess
+AFib	AY fib
+AIDS	aydz
+ANCA	ANG kuh
+ARDS	ardz
+ARNI	AR nee
+BiPAP	BY pap
+BiVAD	BY vad
+BRAF	BEE raf
+BRCA	BRAH kuh
+CABG	KAB ij
+CAP	kap
+CAR	kar
+CAT	kat
+CAUTI	KAW tee
+CHADS	chadz
+CHIP	chip
+CIWA	SEE wah
+CLABSI	KLAB see
+COVID	KOH vid
+COX	kox
+CPAP	SEE pap
+CRISPR	KRISS per
+DAPT	dapt
+DEXA	DEX uh
+DILI	DIL ee
+DISH	dish
+DMARD	DEE mard
+DOAC	DOH ak
+DRESS	dress
+DTaP	DEE tap
+EBUS	EE bus
+ECMO	EK moh
+ELISA	ee LY zuh
+EPAP	EE pap
+ESKAPE	ess KAYP
+EVALI	ee VAH lee
+FeNa	FEE nuh
+FODMAP	FOD map
+FOLFIRI	fol FEER ee
+FOLFOX	FOL fox
+FRAX	frax
+GERD	gerd
+GIST	jist
+HAART	hart
+HACEK	HAY sek
+HELLP	help
+HFpEF	HEF pef
+HFrEF	HEF ref
+HIDA	HY duh
+HIT	hit
+HOCM	HOH kum
+INSTI	IN stee
+IPAP	EYE pap
+IRIS	EYE riss
+JAK	jak
+KDIGO	kay DEE goh
+KRAS	KAY rass
+LABA	LAH buh
+LAMA	LAH muh
+LEEP	leep
+LEMS	lemz
+LVAD	EL vad
+MAC	mak
+MAHA	MAH hah
+MALT	mawlt
+MAP	map
+MASH	mash
+MASLD	MAZ uld
+MELD	meld
+MERS	merz
+MGUS	EM guss
+MIS	miss
+MoCA	MOH kuh
+MODY	MOH dee
+MRSA	MER suh
+NAFLD	NAF uld
+NASH	nash
+NET	net
+NOAC	NOH ak
+NRAS	EN rass
+NSAID	EN sed
+NSTEMI	en STEM ee
+NYHA	NY huh
+OPAT	OH pat
+PAP	pap
+PEEP	peep
+PERC	perk
+PESI	PESS ee
+PET	pet
+PICC	pik
+POCUS	POH kus
+POTS	pots
+PrEP	prep
+PRES	press
+proBNP	proh bee en PEE
+qSOFA	kyoo SOH fuh
+RAAS	rass
+RAS	rass
+REBOA	ree BOH uh
+REMS	remz
+ROSC	rosk
+SAAG	sag
+SABA	SAH buh
+SAM	sam
+SAMA	SAH muh
+SARS	sarz
+SCAD	skad
+SIBO	SEE boh
+SIRS	serz
+SOFA	SOH fuh
+SPEP	ESS pep
+STEC	stek
+STEMI	STEM ee
+TACE	tayss
+TACO	TAH koh
+TAPSE	TAP see
+TAVI	TAV ee
+TAVR	TAV er
+Tdap	TEE dap
+TEG	teg
+TIMI	TIM ee
+TINU	TIN oo
+TIPS	tips
+TRALI	TRAH lee
+TURP	terp
+UPEP	YOO pep
+VAP	vap
+VASc	vask
+VATS	vats
+VFib	VEE fib
+VRSA	VER suh
+VTach	VEE tak
+
+# --- People ---
+Alport	AL port
+Alzheimer	AWLTS hy mer
+Barre	bah RAY
+Barrett	BAIR et
+Bartter	BAR ter
+Bazett	bah ZET
+Behcet	beh CHET
+Brugada	broo GAH duh
+Budd	bud
+Buerger	BER ger
+Burkitt	BER kit
+Charcot	shar KOH
+Cheyne	chayn
+Chiari	kee AR ee
+Chvostek	VOSS tek
+Creutzfeldt	KROYTS felt
+Crohn	krohn
+Danlos	DAN loss
+Duchenne	doo SHEN
+Ehlers	AY lerz
+Fallot	fah LOH
+Fanconi	fan KOH nee
+Ghon	gon
+Gilbert	zheel BEHR
+Gitelman	GIT ul man
+Guillain	gee YAN
+Hashimoto	hah shee MOH toh
+Kaposi	kah POH see
+Kussmaul	KUUS mowl
+Lemierre	luh mee YEHR
+Lewy	LOO ee
+Mallory	MAL uh ree
+Marfan	MAR fan
+Paget	PAJ et
+Raynaud	ray NOH
+Sabouraud	sab uh ROH
+Sjogren	SHOH grin
+Takayasu	tah kah YAH soo
+Takotsubo	tah koht SOO boh
+Trousseau	troo SOH
+Valsalva	val SAL vuh
+Virchow	FEER koh
+Wegener	VAY guh ner
+Weil	vile
+Weiss	vice
+Wernicke	VER nih kuh
+Whipple	WIP ul
+Willebrand	WIL uh brand
+
+# --- Organisms ---
+Abiotrophia	ay by oh TROH fee uh
+abscessus	ab SESS us
+Achromobacter	uh kroh moh BAK ter
+Acinetobacter	ass ih nee toh BAK ter
+Actinomyces	ak tih noh MY seez
+Aedes	ay EE deez
+aegypti	ee JIP ty
+aeruginosa	uh roo jih NOH suh
+agalactiae	ag uh LAK tee ee
+albicans	AL bih kanz
+Anaplasma	an uh PLAZ muh
+anginosus	an jih NOH sus
+anthracis	an THRAY sis
+Ascaris	ASS kuh riss
+aspergillus	ass per JIL us
+auris	OR iss
+Babesia	buh BEE zhuh
+Bartonella	bar tuh NEL uh
+baumannii	baw MAH nee eye
+Blastomyces	blass toh MY seez
+Bordetella	bor duh TEL uh
+Borrelia	buh REE lee uh
+brucei	BROO see eye
+Brucella	broo SEL uh
+burgdorferi	berg DOR fer eye
+Burkholderia	berk hohl DEER ee uh
+burnetii	ber NET ee eye
+Capnocytophaga	kap noh sy TOF uh guh
+capsulatum	kap soo LAY tum
+catarrhalis	kat uh RAH liss
+cepacia	seh PAY shuh
+chelonae	keh LOH nee
+Chikungunya	chik un GUN yuh
+cholerae	KOL er ee
+cloacae	kloh AY kee
+Clostridioides	klah strid ee OY deez
+Coccidioides	kok sid ee OY deez
+coli	KOH ly
+Coxiella	kok see EL uh
+Coxsackie	kok SAK ee
+Cryptococcus	krip toh KAH kus
+Cutibacterium	kyoo tih bak TEER ee um
+Cyclospora	sy kloh SPOR uh
+Dermacentor	der muh SEN ter
+dermatitidis	der muh TIT ih diss
+difficile	dif ih SEEL
+diphtheriae	dif THEER ee ee
+Echinococcus	eh ky noh KAH kus
+Ehrlichia	ehr LIK ee uh
+Enterobacter	en ter oh BAK ter
+Enterobacterales	en ter oh bak ter AY leez
+Enterobacteriaceae	en ter oh bak teer ee AY see ee
+enterococcal	en ter oh KAH kul
+epidermidis	ep ih DER mih diss
+Escherichia	esh er IK ee uh
+faecalis	fee KAY liss
+faecium	FEE see um
+fortuitum	for TOO ih tum
+fragilis	FRAJ ih liss
+Francisella	fran sih SEL uh
+freundii	FROYN dee eye
+fumigatus	fyoo mih GAH tus
+Fusobacterium	fyoo zoh bak TEER ee um
+gambiense	gam bee EN see
+Giardia	jee AR dee uh
+glabrata	gluh BRAH tuh
+gondii	GON dee eye
+gonorrhoeae	gon uh REE ee
+Haemophilus	hee MOF ih lus
+Helicobacter	HEL ih koh bak ter
+henselae	HEN suh lee
+histolytica	hiss toh LIT ih kuh
+Histoplasma	hiss toh PLAZ muh
+hominis	HOM ih niss
+hydrophila	hy DROF ih luh
+influenzae	in floo EN zee
+Ixodes	ik SOH deez
+jejuni	jeh JOO nee
+jirovecii	yee roh VET see eye
+kansasii	kan SASS ee eye
+Kingella	king EL uh
+Klebsiella	kleb zee EL uh
+knowlesi	NOHL zee
+krusei	KROO zee eye
+Leptospira	lep toh SPY ruh
+lugdunensis	lug duh NEN sis
+malariae	muh LEHR ee ee
+maltophilia	mawl toh FIL ee uh
+marcescens	mar SESS enz
+marinum	muh REE num
+meningitidis	men in JIT ih diss
+microti	my KROH tee
+mirabilis	mih RAB ih liss
+mitis	MY tiss
+monocytogenes	mon oh sy TAH juh neez
+Moraxella	mor ak SEL uh
+Morganella	mor guh NEL uh
+Mucorales	myoo kor AY leez
+Naegleria	nay GLEER ee uh
+Neisseria	ny SEER ee uh
+neoformans	nee oh FOR manz
+ovale	oh VAH lee
+pallidum	PAL ih dum
+parapsilosis	pehr uh sih LOH sis
+Peptostreptococcus	pep toh strep toh KAH kus
+perfringens	per FRIN jenz
+pneumoniae	noo MOH nee ee
+pneumophila	noo MOF ih luh
+polyomavirus	pol ee OH muh vy rus
+Prevotella	preh voh TEL uh
+Pseudomonas	soo doh MOH nus
+pyogenes	py AH juh neez
+Rhizopus	RY zoh pus
+rhodesiense	roh dee zee EN see
+rickettsii	rih KET see eye
+Saccharomyces	sak uh roh MY seez
+sarcoptes	sar KOP teez
+scabiei	SKAY bee eye
+Schistosoma	shiss toh SOH muh
+Serratia	seh RAY shuh
+Shiga	SHEE guh
+Stenotrophomonas	sten oh troh foh MOH nus
+stercoralis	ster kuh RAL iss
+Streptomyces	strep toh MY seez
+Strongyloides	stron jih LOY deez
+trachomatis	truh KOH muh tiss
+Treponema	trep uh NEE muh
+Trichomonas	trik oh MOH nus
+Trichophyton	try KOF ih ton
+Trichuris	trik YUUR iss
+tropicalis	trop ih KAL iss
+Trypanosoma	trih pan uh SOH muh
+tsutsugamushi	tsoo tsoo gah MOO shee
+viridans	VEER ih danz
+vivax	VY vax
+vulnificus	vul NIF ih kus
+Yersinia	yer SIN ee uh
+Zika	ZEE kuh
+
+# --- Antimicrobials ---
+abacavir	uh BAK uh veer
+aciclovir	ay SY kloh veer
+alafenamide	al uh FEN uh mide
+albendazole	al BEN duh zohl
+amikacin	am ih KAY sin
+aminoglycoside	uh mee noh GLY koh side
+amphotericin	am foh TEHR ih sin
+anidulafungin	uh nih doo luh FUN jin
+atovaquone	uh TOH vuh kwohn
+avibactam	av ih BAK tam
+azithromycin	uh zith roh MY sin
+azole	AY zohl
+aztreonam	AZ tree oh nam
+baloxavir	buh LOX uh veer
+bedaquiline	beh DAK wih leen
+benzathine	BEN zuh theen
+bictegravir	bik TEG ruh veer
+cabotegravir	kab oh TEG ruh veer
+carbapenem	kar buh PEN em
+carbapenemase	kar buh PEN uh mayss
+caspofungin	kass poh FUN jin
+cefazolin	seh FAZ oh lin
+cefepime	SEF eh peem
+cefiderocol	sef ih DEHR oh kol
+cefotaxime	sef oh TAX eem
+cefoxitin	seh FOX ih tin
+cefpodoxime	sef poh DOX eem
+ceftaroline	sef TAR oh leen
+ceftazidime	sef TAZ ih deem
+ceftolozane	sef TOL oh zane
+ceftriaxone	sef try AX ohn
+cefuroxime	sef yer OX eem
+cephalexin	sef uh LEX in
+cidofovir	sy DAH foh veer
+ciprofloxacin	sip roh FLOX uh sin
+clarithromycin	kluh rith roh MY sin
+clavulanate	KLAV yoo luh nayt
+clindamycin	klin duh MY sin
+clofazimine	kloh FAZ ih meen
+clotrimazole	kloh TRIM uh zohl
+clovibactin	kloh vih BAK tin
+colistin	koh LISS tin
+dalbavancin	dal buh VAN sin
+daptomycin	dap toh MY sin
+dicloxacillin	dy klok suh SIL in
+disoproxil	dy soh PROX il
+dolutegravir	doh loo TEG ruh veer
+echinocandin	eh ky noh KAN din
+efavirenz	eh FAV ih renz
+emtricitabine	em trih SY tuh been
+entecavir	en TEK uh veer
+eravacycline	ehr uh vuh SY kleen
+ertapenem	er tuh PEN em
+famciclovir	fam SY kloh veer
+fidaxomicin	fy dax oh MY sin
+flucloxacillin	floo klok suh SIL in
+fluconazole	floo KAH nuh zohl
+flucytosine	floo SY toh seen
+foscarnet	foss KAR net
+fosfomycin	foss foh MY sin
+ganciclovir	gan SY kloh veer
+glecaprevir	gleh KAP ruh veer
+ibrexafungerp	eye brex uh FUN jerp
+imipenem	im ih PEN em
+isavuconazole	eye suh vyoo KAH nuh zohl
+isavuconazonium	eye suh vyoo koh nuh ZOH nee um
+itraconazole	ih truh KAH nuh zohl
+ketoconazole	kee toh KAH nuh zohl
+lamivudine	luh MIV yoo deen
+ledipasvir	leh DIP uhss veer
+lenacapavir	len uh KAP uh veer
+letermovir	leh TER moh veer
+levofloxacin	lee voh FLOX uh sin
+linezolid	lih NEZ oh lid
+liposomal	ly poh SOH mul
+mebendazole	meh BEN duh zohl
+meropenem	mehr oh PEN em
+methenamine	meth EN uh meen
+micafungin	my kuh FUN jin
+miconazole	my KAH nuh zohl
+minocycline	mih noh SY kleen
+moxifloxacin	mok sih FLOX uh sin
+mupirocin	myoo PEER oh sin
+nafcillin	naf SIL in
+nevirapine	neh VEER uh peen
+nirmatrelvir	ner muh TREL veer
+nirsevimab	ner SEV ih mab
+nitazoxanide	ny tuh ZOX uh nide
+norfloxacin	nor FLOX uh sin
+ofloxacin	oh FLOX uh sin
+olorofim	oh LOR oh fim
+oritavancin	or it uh VAN sin
+oseltamivir	oh sel TAM ih veer
+paromomycin	pehr uh moh MY sin
+piperacillin	pih peh ruh SIL in
+pivmecillinam	piv meh SIL ih nam
+plazomicin	plaz oh MY sin
+posaconazole	poh suh KAH nuh zohl
+praziquantel	pray zih KWON tel
+pyrantel	pih RAN tel
+pyrazinamide	pihr uh ZIN uh mide
+raltegravir	ral TEG ruh veer
+relebactam	rel eh BAK tam
+rezafungin	rez uh FUN jin
+ribavirin	ry buh VY rin
+rifabutin	rif uh BYOO tin
+rifampicin	rih FAM pih sin
+rifapentine	rif uh PEN teen
+rifaximin	rih FAX ih min
+rilpivirine	ril pih VY reen
+ritonavir	rih TOH nuh veer
+sofosbuvir	soh FOSS byoo veer
+streptomycin	strep toh MY sin
+sulbactam	sul BAK tam
+tafenoquine	tuh FEN oh kween
+tazobactam	taz oh BAK tam
+tebipenem	teb ih PEN em
+tedizolid	ted ih ZOH lid
+tenofovir	teh NOH foh veer
+terbinafine	ter BIN uh feen
+tigecycline	ty geh SY kleen
+tinidazole	ty NID uh zohl
+vaborbactam	vay bor BAK tam
+valacyclovir	val ay SY kloh veer
+valganciclovir	val gan SY kloh veer
+voriconazole	vor ih KAH nuh zohl
+zanamivir	zuh NAM ih veer
+
+# --- Heart, clots and fluids ---
+alirocumab	al ih ROK yoo mab
+alteplase	AL tuh playss
+amiodarone	am ee OH duh rohn
+amlodipine	am LOH dih peen
+apixaban	uh PIX uh ban
+argatroban	ar GAT roh ban
+atorvastatin	uh tor vuh STAT in
+bempedoic	bem peh DOH ik
+bisoprolol	bih SOH proh lol
+bivalirudin	by val ih ROO din
+bumetanide	byoo MET uh nide
+canagliflozin	kan uh glih FLOH zin
+candesartan	kan deh SAR tan
+captopril	KAP toh pril
+carvedilol	KAR veh dih lol
+chlorthalidone	klor THAL ih dohn
+clevidipine	kleh VID ih peen
+clonidine	KLOH nih deen
+clopidogrel	kloh PID oh grel
+dabigatran	dah big uh TRAN
+dalteparin	dal TEP uh rin
+dapagliflozin	dap uh glih FLOH zin
+diltiazem	dil TY uh zem
+dinitrate	dy NY trayt
+disopyramide	dy soh PEER uh mide
+dobutamine	doh BYOO tuh meen
+dofetilide	doh FET ih lide
+doxazosin	dok SAZ oh sin
+dronedarone	droh NED uh rohn
+edoxaban	eh DOX uh ban
+empagliflozin	em puh glih FLOH zin
+enalapril	eh NAL uh pril
+enoxaparin	ee nok suh PEHR in
+eplerenone	eh PLEHR uh nohn
+esmolol	EZ moh lol
+evolocumab	ev oh LOK yoo mab
+ezetimibe	eh ZET ih mybe
+finerenone	fih NEHR uh nohn
+flecainide	FLEH kuh nide
+fondaparinux	fon duh PEHR ih nux
+furosemide	fyoo ROH suh mide
+hydralazine	hy DRAL uh zeen
+ibutilide	eye BYOO tih lide
+idarucizumab	eye duh roo SIZ yoo mab
+inclisiran	in KLISS ih ran
+irbesartan	er buh SAR tan
+isosorbide	eye soh SOR bide
+ivabradine	eye VAB ruh deen
+Kayexalate	kay EX uh layt
+labetalol	luh BET uh lol
+levosimendan	lee voh sih MEN dan
+lisinopril	ly SIN oh pril
+Lokelma	loh KEL muh
+losartan	loh SAR tan
+mavacamten	mav uh KAM ten
+metolazone	meh TOH luh zohn
+metoprolol	meh TOH proh lol
+mexiletine	mex IL eh teen
+midodrine	MY doh dreen
+milrinone	MIL rih nohn
+nadolol	NAY doh lol
+nebivolol	neh BIV oh lol
+nesiritide	neh SEER ih tide
+nicardipine	ny KAR dih peen
+nitroprusside	ny troh PRUSS ide
+olmesartan	ohl meh SAR tan
+patiromer	puh TEER oh mer
+pointes	pwant
+prasugrel	PRASS oo grel
+pravastatin	prav uh STAT in
+prazosin	PRAY zoh sin
+procainamide	proh KAY nuh mide
+propafenone	proh puh FEN ohn
+ramipril	ruh MIH pril
+ranolazine	ruh NOH luh zeen
+rivaroxaban	rih vuh ROX uh ban
+rosuvastatin	roh soo vuh STAT in
+sacubitril	suh KYOO bih tril
+semaglutide	sem uh GLOO tide
+simvastatin	sim vuh STAT in
+sotalol	SOH tuh lol
+tafamidis	tuh FAM ih diss
+tenecteplase	teh NEK tuh playss
+terazosin	ter AY zoh sin
+ticagrelor	ty KAG ruh lor
+tirofiban	ty roh FY ban
+tolvaptan	tol VAP tan
+torsades	tor SAHD
+torsemide	TOR suh mide
+tranexamic	tran ex AM ik
+treprostinil	treh PROSS tih nil
+valsartan	val SAR tan
+vericiguat	vehr ih SIG yoo at
+
+# --- Hormones and metabolism ---
+abaloparatide	ab uh loh PEHR uh tide
+acarbose	AK ar bohss
+alendronate	uh LEN droh nayt
+alogliptin	al oh GLIP tin
+cabergoline	kuh BER guh leen
+calcitriol	kal sih TRY ol
+carbimazole	kar BIM uh zohl
+cinacalcet	sin uh KAL set
+denosumab	deh NOH soo mab
+desmopressin	dez moh PRESS in
+dulaglutide	doo luh GLOO tide
+exenatide	ex EN uh tide
+febuxostat	feh BUX oh stat
+fludrocortisone	floo droh KOR tih sohn
+fomepizole	foh MEP ih zohl
+glargine	GLAR jeen
+glimepiride	gly MEP ih ride
+glipizide	GLIP ih zide
+glyburide	GLY byoo ride
+levothyroxine	lee voh thy ROX een
+linagliptin	lin uh GLIP tin
+liothyronine	ly oh THY roh neen
+liraglutide	lihr uh GLOO tide
+metformin	met FOR min
+methimazole	meth IM uh zohl
+methylprednisolone	meth il pred NISS uh lohn
+octreotide	ok TREE oh tide
+orforglipron	or for GLIP ron
+osilodrostat	oh sil oh DROH stat
+pioglitazone	py oh GLIT uh zohn
+prednisolone	pred NISS uh lohn
+propylthiouracil	proh pil thy oh YUUR uh sil
+retatrutide	reh tuh TROO tide
+risedronate	rih SED roh nayt
+romosozumab	roh moh SOZ yoo mab
+sitagliptin	sit uh GLIP tin
+teprotumumab	tep roh TOOM yoo mab
+teriparatide	tehr ih PEHR uh tide
+tirzepatide	ter ZEP uh tide
+zoledronic	zoh leh DRON ik
+
+# --- Lungs, gut, kidneys and joints ---
+abatacept	uh BAT uh sept
+adalimumab	ay duh LIM yoo mab
+anakinra	an uh KIN ruh
+azathioprine	az uh THY oh preen
+baricitinib	behr ih SY tih nib
+belimumab	beh LIM yoo mab
+benralizumab	ben ruh LIZ yoo mab
+budesonide	byoo DESS oh nide
+celecoxib	sel eh KOX ib
+certolizumab	ser toh LIZ yoo mab
+cholestyramine	koh LESS tih ruh meen
+cromolyn	KROH muh lin
+dupilumab	doo PIL yoo mab
+eculizumab	ek yoo LIZ yoo mab
+esomeprazole	ess oh MEP ruh zohl
+etanercept	eh TAN er sept
+famotidine	fuh MOH tih deen
+fluticasone	floo TIK uh sohn
+formoterol	for MOH ter ol
+golimumab	goh LIM yoo mab
+infliximab	in FLIX ih mab
+ipratropium	ip ruh TROH pee um
+lansoprazole	lan SOH pruh zohl
+leflunomide	leh FLOO noh mide
+mepolizumab	meh poh LIZ yoo mab
+mesalamine	meh SAL uh meen
+metoclopramide	met oh KLOH pruh mide
+mirabegron	meer uh BEG ron
+mofetil	MOH feh til
+montelukast	mon teh LOO kast
+mycophenolate	my koh FEN oh layt
+nintedanib	nin TED uh nib
+omalizumab	oh muh LIZ yoo mab
+omeprazole	oh MEP ruh zohl
+ondansetron	on DAN seh tron
+pantoprazole	pan TOH pruh zohl
+pirfenidone	per FEN ih dohn
+rasburicase	rass BYUUR ih kayss
+resmetirom	rez MET ih rom
+rituximab	rih TUX ih mab
+salmeterol	sal MEE ter ol
+secukinumab	seh kyoo KIN yoo mab
+sevelamer	seh VEL uh mer
+silodosin	sy LOH doh sin
+tacrolimus	tak ROH lih mus
+tamsulosin	tam SOO loh sin
+terlipressin	ter lih PRESS in
+tezepelumab	teh zeh PEL yoo mab
+thiopurine	thy oh PYUUR een
+tiotropium	ty oh TROH pee um
+tocilizumab	toh sih LIZ yoo mab
+tofacitinib	toh fuh SY tih nib
+upadacitinib	yoo pad uh SY tih nib
+ursodeoxycholic	er soh dee ok see KOH lik
+ursodiol	er soh DY ol
+ustekinumab	yoo steh KIN yoo mab
+vedolizumab	veh doh LIZ yoo mab
+voclosporin	voh kloh SPOR in
+
+# --- Mind, nerves and pain ---
+acetazolamide	uh see tuh ZOL uh mide
+aripiprazole	ehr ih PIP ruh zohl
+baclofen	BAK loh fen
+buprenorphine	byoo preh NOR feen
+buspirone	BYOO spy rohn
+butorphanol	byoo TOR fuh nol
+citalopram	sy TAL oh pram
+cyproheptadine	sy proh HEP tuh deen
+dantrolene	DAN troh leen
+dexmedetomidine	dex med eh TOH mih deen
+donepezil	doh NEP uh zil
+duloxetine	doo LOX uh teen
+escitalopram	ess sy TAL oh pram
+esketamine	ess KET uh meen
+eszopiclone	ess zoh PIK lohn
+fingolimod	fing GOL ih mod
+flumazenil	floo MAZ uh nil
+fremanezumab	freh muh NEZ yoo mab
+gabapentin	gab uh PEN tin
+galantamine	guh LAN tuh meen
+galcanezumab	gal kuh NEZ yoo mab
+ketorolac	KEE toh roh lak
+lacosamide	luh KOH suh mide
+lamotrigine	luh MOH trih jeen
+levetiracetam	lev eh teer ASS eh tam
+memantine	meh MAN teen
+midazolam	mih DAZ oh lam
+mirtazapine	mer TAZ uh peen
+natalizumab	nat uh LIZ yoo mab
+nortriptyline	nor TRIP tih leen
+ocrelizumab	ok reh LIZ yoo mab
+olanzapine	oh LAN zuh peen
+oxcarbazepine	ox kar BAZ uh peen
+paroxetine	puh ROX uh teen
+pramipexole	pram ih PEX ohl
+pregabalin	pree GAB uh lin
+primidone	PRIM ih dohn
+propofol	PROH puh fol
+quetiapine	kweh TY uh peen
+risperidone	riss PEHR ih dohn
+rocuronium	roh kyoo ROH nee um
+sertraline	SER truh leen
+topiramate	toh PEER uh mayt
+tramadol	TRAM uh dol
+trazodone	TRAZ oh dohn
+varenicline	vuh REN ih kleen
+venlafaxine	ven luh FAX een
+zolpidem	ZOHL pih dem
+
+# --- Cancer and blood ---
+alemtuzumab	al em TOOZ oo mab
+asciminib	ass KIM ih nib
+asparaginase	ass PEHR uh jih nayss
+atezolizumab	ay teh zoh LIZ yoo mab
+bevacizumab	beh vuh SIZ yoo mab
+blinatumomab	blin uh TOOM oh mab
+bortezomib	bor TEZ oh mib
+busulfan	byoo SUL fan
+capecitabine	kap eh SY tuh been
+caplacizumab	kap luh SIZ yoo mab
+carboplatin	KAR boh plat in
+cetuximab	seh TUX ih mab
+cytarabine	sy TAR uh been
+daratumumab	dar uh TOOM yoo mab
+dasatinib	duh SAT ih nib
+durvalumab	der VAL yoo mab
+eltrombopag	el TROM boh pag
+emicizumab	em ih SIZ yoo mab
+etoposide	ee toh POH side
+everolimus	eh vuh ROH lih mus
+filgrastim	fil GRASS tim
+fluorouracil	flor oh YUUR uh sil
+gemcitabine	jem SY tuh been
+hydroxyurea	hy drok see yoo REE uh
+ibrutinib	eye BROO tih nib
+imatinib	ih MAT ih nib
+ipilimumab	ip ih LIM yoo mab
+irinotecan	eye rin oh TEE kan
+isotretinoin	eye soh TRET ih noyn
+lenalidomide	leh nuh LID oh mide
+lenvatinib	len VAT ih nib
+letrozole	LET roh zohl
+leucovorin	loo koh VOR in
+nivolumab	nih VOL yoo mab
+obinutuzumab	oh bih noo TOOZ oo mab
+osimertinib	oh sih MER tih nib
+oxaliplatin	ox AL ih plat in
+paclitaxel	pak lih TAX el
+pembrolizumab	pem broh LIZ yoo mab
+romiplostim	roh mih PLOSS tim
+ruxolitinib	rux oh LIT ih nib
+trastuzumab	trass TOOZ oo mab
+venetoclax	veh NET oh klax
+
+# --- Conditions, signs and tests ---
+abdominopelvic	ab dom ih noh PEL vik
+acanthosis	ak an THOH sis
+acidemia	ass ih DEE mee uh
+acneiform	ak NEE ih form
+actinomycosis	ak tih noh my KOH sis
+acyanotic	ay sy uh NOT ik
+adenomyosis	ad uh noh my OH sis
+adhesin	ad HEE zin
+agenesis	ay JEN uh sis
+aldosteronism	al DOSS ter oh niz um
+alkalinization	al kuh lin ih ZAY shun
+alloimmunization	al oh im yoo nih ZAY shun
+amebic	uh MEE bik
+amebicide	uh MEE bih side
+ampullary	AM puh lehr ee
+anaphylactoid	an uh fih LAK toyd
+anginal	an JY nul
+angiomatosis	an jee oh muh TOH sis
+antianginal	an tee an JY nul
+antipseudomonal	an tee soo doh MOH nul
+aortoenteric	ay or toh en TEHR ik
+arboviral	ar boh VY rul
+areata	ehr ee AY tuh
+arteriosus	ar teer ee OH sus
+arthropathy	ar THROP uh thee
+ascites	uh SY teez
+aspergilloma	ass per jih LOH muh
+asplenia	ay SPLEE nee uh
+asplenic	ay SPLEN ik
+atelectatic	at eh lek TAT ik
+axonal	AX uh nul
+bacterascites	bak ter uh SY teez
+bifida	BIF ih duh
+borreliosis	buh ree lee OH sis
+bradyarrhythmia	bray dee uh RITH mee uh
+bronchiectatic	brong kee ek TAT ik
+bullosa	buh LOH suh
+calcineurin	kal sih NYUUR in
+calciphylaxis	kal sih fih LAX iss
+calcipotriol	kal sih poh TRY ol
+candidemia	kan dih DEE mee uh
+candiduria	kan dih DYUUR ee uh
+capitis	KAP ih tiss
+carcinomatosis	kar sih noh muh TOH sis
+caspase	KASS payss
+centrilobular	sen trih LOB yoo ler
+cerebri	SEHR uh bry
+ceruloplasmin	seh roo loh PLAZ min
+chlorhexidine	klor HEX ih deen
+cholangiocarcinoma	koh lan jee oh kar sih NOH muh
+cholangiopancreatography	koh lan jee oh pan kree uh TOG ruh fee
+cholangitis	koh lan JY tiss
+choledocholithiasis	koh led oh koh lih THY uh sis
+cholestasis	koh leh STAY sis
+cholestatic	koh leh STAT ik
+chorioretinitis	kor ee oh ret ih NY tiss
+chylothorax	ky loh THOR ax
+coagulopathy	koh ag yoo LOP uh thee
+coccidioidal	kok sid ee OY dul
+coccobacillus	kok oh buh SIL us
+conjugative	KON juh gay tiv
+contagiosum	kon tay jee OH sum
+copeptin	koh PEP tin
+cricopharyngeal	kry koh fuh RIN jee ul
+cryoglobulinemia	kry oh glob yoo lin EE mee uh
+cryptosporidiosis	krip toh spor id ee OH sis
+cystatin	SISS tuh tin
+cysticercosis	siss tih ser KOH sis
+cytopenia	sy toh PEE nee uh
+dactylitis	dak tih LY tiss
+de	/də/
+deaminase	dee AM ih nayss
+decompensated	dee KOM pen say ted
+demyelination	dee my uh lin AY shun
+deoxycholate	dee ok see KOH layt
+dialysate	dy AL ih sayt
+dihydrofolate	dy hy droh FOH layt
+discitis	dih SKY tiss
+dysfibrinogenemia	diss fy brin oh jeh NEE mee uh
+dyslipidemia	diss lip ih DEE mee uh
+dyspnea	DISP nee uh
+dysuria	diss YUUR ee uh
+echinococcal	eh ky noh KAH kul
+echinococcosis	eh ky noh kah KOH sis
+ehrlichiosis	ehr lik ee OH sis
+endophthalmitis	en doff thal MY tiss
+enterohemorrhagic	en ter oh hem oh RAJ ik
+enthesitis	en thuh SY tiss
+epileptiform	ep ih LEP tih form
+erythematosus	ehr ih thee muh TOH sus
+erythematous	ehr ih THEM uh tus
+erythrocytosis	eh rith roh sy TOH sis
+esophagogastroduodenoscopy	ih sof uh goh gass troh doo oh deh NOSS kuh pee
+eumycetoma	yoo my seh TOH muh
+euvolemia	yoo voh LEE mee uh
+euvolemic	yoo voh LEE mik
+exertional	eg ZER shuh nul
+fasciotomy	fash ee OT uh mee
+fibronectin	fy broh NEK tin
+folic	FOH lik
+frontotemporal	frun toh TEM per ul
+fungoides	fung GOY deez
+galactomannan	guh lak toh MAN an
+gangrenosum	gang greh NOH sum
+glomerulosclerosis	gloh mehr yoo loh skleh ROH sis
+gluconeogenesis	gloo koh nee oh JEN uh sis
+granulomatosis	gran yoo loh muh TOH sis
+gravis	GRAV iss
+gyrase	JY rayss
+haematopoietic	hee mat oh poy ET ik
+hematochezia	hee mat oh KEE zhuh
+hemodiafiltration	hee moh dy uh fil TRAY shun
+hemophagocytic	hee moh fag oh SIT ik
+hepatosplenomegaly	hep uh toh splee noh MEG uh lee
+herpetiformis	her peh tih FOR miss
+hidradenitis	hy drad uh NY tiss
+histiocytosis	hiss tee oh sy TOH sis
+hyaluronidase	hy al yoo RON ih dayss
+hydronephrosis	hy droh neh FROH sis
+hydroxylase	hy DROX ih layss
+hyperandrogenism	hy per AN droh jeh niz um
+hyperbilirubinemia	hy per bil ih roo bih NEE mee uh
+hypernatremia	hy per nay TREE mee uh
+hyperosmolar	hy per oz MOH ler
+hypertriglyceridemia	hy per try gliss er ih DEE mee uh
+hypnozoite	hip noh ZOH ite
+hypoalbuminemia	hy poh al byoo mih NEE mee uh
+hypofibrinogenemia	hy poh fy brin oh jeh NEE mee uh
+hypogammaglobulinemia	hy poh gam uh glob yoo lin EE mee uh
+hypoxemic	hy pok SEE mik
+iliopsoas	il ee oh SOH us
+immunocompromise	im yoo noh KOM pruh mize
+immunomodulatory	im yoo noh MOD yoo luh tor ee
+infiltrative	IN fil tray tiv
+inotrope	IN oh trohp
+insipidus	in SIP ih dus
+integrase	IN teh grayss
+intralesional	in truh LEE zhuh nul
+intrapartum	in truh PAR tum
+intravesical	in truh VESS ih kul
+intravitreal	in truh VIT ree ul
+involucrum	in voh LOO krum
+ischaemia	iss KEE mee uh
+ischaemic	iss KEE mik
+keratoconjunctivitis	kehr uh toh kon junk tih VY tiss
+ketoacidosis	kee toh ass ih DOH sis
+laryngopharyngeal	luh ring goh fuh RIN jee ul
+leptomeningeal	lep toh meh NIN jee ul
+lesional	LEE zhuh nul
+liquefaciens	lik weh FAY shee enz
+livedo	lih VEE doh
+lumbosacral	lum boh SAY krul
+luteum	LOO tee um
+lymphocytosis	lim foh sy TOH sis
+lymphohistiocytosis	lim foh hiss tee oh sy TOH sis
+maculopapular	mak yoo loh PAP yoo ler
+mastocytosis	mass toh sy TOH sis
+mediastinitis	mee dee ass tih NY tiss
+melioidosis	mel ee oy DOH sis
+mellitus	MEL ih tus
+meningomyelocele	meh ning goh MY uh loh seel
+mesenchymal	meh ZENG kih mul
+metaphysis	meh TAF ih sis
+microangiopathic	my kroh an jee oh PATH ik
+microangiopathy	my kroh an jee OP uh thee
+migrans	MY granz
+milliequivalent	mil ee ih KWIV uh lent
+mucormycosis	myoo kor my KOH sis
+multiforme	mul tih FOR mee
+mycoses	my KOH seez
+natriuretic	nay tree yoo RET ik
+necrolysis	neh KROL ih sis
+nephrocalcinosis	nef roh kal sih NOH sis
+nephropathy	neh FROP uh thee
+neprilysin	nep rih LY sin
+neuroborreliosis	noo roh buh ree lee OH sis
+neuromyelitis	noo roh my uh LY tiss
+neutropenic	noo troh PEE nik
+nigricans	NY grih kanz
+nocardiosis	noh kar dee OH sis
+nocturia	nok TYUUR ee uh
+nodosa	noh DOH suh
+nodosum	noh DOH sum
+novo	NOH voh
+obliterans	oh BLIT er anz
+odynophagia	oh din oh FAY jee uh
+onychomycosis	on ih koh my KOH sis
+oralis	or AL iss
+orthopnea	or THOP nee uh
+orthostasis	or thoh STAY sis
+osmolar	oz MOH ler
+otorrhea	oh toh REE uh
+ototoxicity	oh toh tok SISS ih tee
+palmoplantar	pal moh PLAN ter
+papilledema	pap ih leh DEE muh
+pathergy	PATH er jee
+pedis	PEE diss
+pericardiocentesis	pehr ih kar dee oh sen TEE sis
+peroral	per OR ul
+phenoxybenzamine	feh nok see BEN zuh meen
+pheochromocytoma	fee oh kroh moh sy TOH muh
+phlegmon	FLEG mon
+pilonidal	py loh NY dul
+plasmacytoid	plaz muh SY toyd
+pleocytosis	plee oh sy TOH sis
+pleuritis	pluur EYE tiss
+pneumococcal	noo moh KAH kul
+polyangiitis	pol ee an jee EYE tiss
+polysomnography	pol ee som NOG ruh fee
+posteromedial	pos ter oh MEE dee ul
+previa	PREE vee uh
+procalcitonin	proh kal sih TOH nin
+promyelocytic	proh my uh loh SIT ik
+pruritus	pruh RY tus
+pseudoaneurysm	soo doh AN yer iz um
+pyoderma	py oh DER muh
+pyroptosis	py rop TOH sis
+regurgitant	ree GER jih tunt
+rheumatica	roo MAT ih kuh
+rhinorrhea	ry nuh REE uh
+rhinosinusitis	ry noh sy nuh SY tiss
+schistocyte	SHISS toh site
+sclerosus	skleh ROH sus
+serogroup	SEER oh groop
+sinonasal	sy noh NAY zul
+situ	SY too
+spondyloarthritis	spon dih loh ar THRY tiss
+spondyloarthropathy	spon dih loh ar THROP uh thee
+steatohepatitis	stee uh toh hep uh TY tiss
+steatotic	stee uh TOT ik
+suppurativa	sup yuh ruh TY vuh
+syncope	SING kuh pee
+synthetase	SIN theh tayss
+tachyarrhythmia	tak ee uh RITH mee uh
+taeniasis	tee NY uh sis
+talaromycosis	tal uh roh my KOH sis
+thoracentesis	thor uh sen TEE sis
+thrombectomy	throm BEK tuh mee
+thrombocythemia	throm boh sy THEE mee uh
+thrombocytopenic	throm boh sy toh PEE nik
+thrombocytosis	throm boh sy TOH sis
+thrombolysis	throm BOL ih sis
+transthyretin	tranz THY ruh tin
+treponemal	trep uh NEE mul
+tryptase	TRIP tayss
+tubulointerstitial	too byoo loh in ter STISH ul
+urosepsis	yuur oh SEP sis
+urothelial	yuur oh THEE lee ul
+vasculitides	vass kyoo LIT ih deez
+venosus	veh NOH sus
+venovenous	vee noh VEE nus
+vera	VEER uh
+vitro	VEE troh
+vivo	VEE voh
+vulgaris	vul GEHR iss
+vulvovaginal	vul voh VAJ ih nul
+xanthelasma	zan theh LAZ muh
+xerostomia	zeer oh STOH mee uh
+zoonotic	zoh uh NOT ik

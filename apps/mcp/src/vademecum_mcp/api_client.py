@@ -86,6 +86,8 @@ class ApiClient:
             )
         self._client = httpx.AsyncClient(
             base_url=base_url,
+            # Keep the loopback hop local even when the host has a proxy configured.
+            trust_env=False,
             timeout=httpx.Timeout(timeout, connect=5.0),
             transport=transport,
             headers={"User-Agent": f"vademecum-mcp/{__version__}"},
@@ -102,6 +104,10 @@ class ApiClient:
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+    def require_pilot(self) -> None:
+        """Keep both tool calls and streamed requests bound to the hosted profile."""
+        self._client.headers["X-Vademecum-Profile"] = "hosted-pilot"
 
     async def forward(
         self,

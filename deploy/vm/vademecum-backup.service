@@ -1,0 +1,11 @@
+[Unit]
+Description=Vademecum nightly copy of the records
+
+[Service]
+Type=oneshot
+User=vademecum
+EnvironmentFile=/etc/vademecum/vademecum.env
+ExecStart=/usr/bin/python3 -I /opt/vademecum/bin/backup.py make
+Nice=10
+ReadWritePaths=/var/lib/vademecum /var/backups/vademecum
+MemoryDenyWriteExecute=yes

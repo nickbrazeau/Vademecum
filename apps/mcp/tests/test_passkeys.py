@@ -254,7 +254,7 @@ async def test_only_the_pinned_paths_answer_without_a_session(tmp_path) -> None:
     store.set_passphrase(PASS)
     api = ApiClient(API_ORIGIN, timeout=5, transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"leaked": True})))
     app = build_http_app(settings, api, store)
-    inner = app.routes[0].app.app  # Mount("/") -> HostGuard -> the gateway's own routes
+    inner = app.routes[0].app.app  # Mount("/") -> Guard -> the gateway's own routes
     paths = sorted({route.path for route in inner.routes if hasattr(route, "path") and "{" not in route.path})
     assert "/passkeys" in paths and "/login" in paths, "the enumeration sees the gateway's own routes"
     async with app.router.lifespan_context(app):

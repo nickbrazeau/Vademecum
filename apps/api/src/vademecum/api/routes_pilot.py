@@ -1,0 +1,194 @@
+"""Small hosted surface. Legacy banks, source uploads, sync and bridges stay off."""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+from collections.abc import AsyncIterator
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import Query as Param
+from fastapi.responses import JSONResponse
+from pydantic import StrictBool, StringConstraints, field_validator
+
+from .. import review_topics
+from ..db import transaction
+from ..storage import flags, maintenance, reports, reviews
+from ..storage.membership import Membership
+from ..storage.sources import ConflictError
+from ..tenancy import Workspace as Folder
+from . import (
+    routes_bundles,
+    routes_cases,
+    routes_director,
+    routes_flags,
+    routes_health,
+    routes_learning,
+    routes_literature,
+    routes_overview,
+    routes_workspace,
+)
+from .deps import (
+    get_common_connection,
+    get_connection,
+    get_membership,
+    get_site_id,
+    get_workspace,
+    require_desk,
+    require_resident,
+)
+from .schemas import Flag, Strict, Title
+
+access = APIRouter()
+resident = APIRouter(dependencies=[Depends(require_resident)])
+Workspace = Annotated[sqlite3.Connection, Depends(get_connection)]
+Program = Annotated[sqlite3.Connection, Depends(get_common_connection)]
+Site = Annotated[str, Depends(get_site_id)]
+
+
+@access.get("/pilot/access")
+def access_profile(member: Annotated[Membership, Depends(get_membership)]) -> dict:
+    return {"role": member.role, "program": member.site_name, "access_ends_at": member.access_ends_at}
+
+
+@resident.get("/workspace/export", dependencies=[Depends(require_desk)])
+def export_workspace(connection: Workspace) -> JSONResponse:
+    """A direct download for the resident. No export file is left on the server."""
+    # A review and its flag must come from the same snapshot, even with another tab open.
+    with transaction(connection):
+        records = maintenance.export_payload(connection)
+    return JSONResponse(
+        records,
+        headers={"Content-Disposition": 'attachment; filename="vademecum.json"'},
+    )
+
+
+class ReportArea(Strict):
+    report: Title
+    topic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    standing: Literal["below", "at", "above"]
+    line: Title
+
+
+@resident.post("/pilot/report-areas", status_code=201, dependencies=[Depends(require_desk)])
+def add_area(payload: ReportArea, connection: Workspace) -> dict:
+    """A resident-selected excerpt only. No file, automatic inference or new flag."""
+    if payload.topic.casefold() not in payload.line.casefold():
+        raise ConflictError("missing_topic", "Use the area name as written in the report line.")
+    return reports.record_excerpt(connection, **payload.model_dump()).as_dict()
+
+
+@resident.delete("/pilot/report-areas/{report_id}", status_code=204, dependencies=[Depends(require_desk)])
+def remove_area(report_id: str, connection: Workspace) -> None:
+    reports.get_report(connection, report_id)
+    reports.delete_report(connection, report_id)
+
+
+class GapAvailability(Strict):
+    flag: Flag
+    bundle: Literal["none", "needs_check", "held", "outdated", "ready"]
+
+
+class GapPage(Strict):
+    items: list[GapAvailability]
+    more: StrictBool
+
+
+class TopicChoice(Strict):
+    topic: Title
+
+    @field_validator("topic")
+    @classmethod
+    def listed_topic(cls, value: str) -> str:
+        if value not in review_topics.TOPICS:
+            raise ValueError("Choose one listed topic.")
+        return value
+
+
+@resident.get("/pilot/review-topics", dependencies=[Depends(require_desk)])
+def topic_board(
+    request: Request, connection: Workspace, site: Site,
+) -> dict:
+    day = review_topics.now().date()
+    topics, shared = request.app.state.review_topics.read(site, request.state.account, day)
+    can_share = not shared and reviews.reviewed_since(connection, review_topics.week_start(day))
+    return {
+        "topics": topics, "shared": shared,
+        "choices": list(review_topics.TOPICS) if can_share else [],
+        "demo": getattr(request.app.state, "synthetic_demo", False),
+    }
+
+
+@resident.post("/pilot/review-topics", dependencies=[Depends(require_desk)], status_code=204)
+def share_topic(
+    payload: TopicChoice, request: Request, connection: Workspace,
+    site: Site,
+) -> None:
+    day = review_topics.now().date()
+    if not reviews.reviewed_since(connection, review_topics.week_start(day)):
+        raise ConflictError("review_required", "Clear a gap after reading its study bundle this week before sharing a topic.")
+    # Repeat submissions are a no-op, including a retry from a second tab.
+    request.app.state.review_topics.contribute(site, request.state.account, payload.topic, day)
+
+
+@resident.get("/pilot/gaps", response_model=GapPage)
+def open_gaps(
+    connection: Workspace, common: Program, site: Site,
+    page: int = Param(default=0, ge=0, le=100_000),
+) -> dict:
+    """Open gaps with the state of each one's own bundle, never library hits."""
+    size = 20
+    questions = flags.list_flags(connection, status="open", limit=size + 1, offset=page * size)
+    with transaction(common):
+        items = [
+            {"flag": flag.as_dict(), "bundle": routes_bundles.shown(connection, common, site, flag)["status"]}
+            for flag in questions[:size]
+        ]
+    return {"items": items, "more": len(questions) > size}
+
+
+@resident.get("/arxive")
+def archive(connection: Workspace) -> dict:
+    with transaction(connection):
+        return {"entries": reviews.archive(connection)}
+
+
+async def tidy_recordings(request: Request, own: Annotated[Folder, Depends(get_workspace)]) -> AsyncIterator[None]:
+    """After any change to a gap, drop audio whose bundle was cleared, reworded, rebuilt or deleted."""
+    yield
+    if request.method != "GET" and request.url.path.startswith("/api/flags/"):
+        await asyncio.to_thread(request.app.state.narrator.tidy, own.data_dir)
+
+
+def install(app: FastAPI) -> None:
+    app.state.review_topics = review_topics.ReviewTopics()
+    app.include_router(routes_health.router, prefix="/api")
+    app.include_router(access, prefix="/api")
+    app.include_router(routes_director.router, prefix="/api")
+    app.include_router(resident, prefix="/api")
+    app.include_router(routes_bundles.resident, prefix="/api", dependencies=[Depends(tidy_recordings)])
+    app.include_router(routes_bundles.reviewer, prefix="/api")
+    app.include_router(routes_bundles.director, prefix="/api")
+    app.include_router(routes_workspace.router, prefix="/api", dependencies=[Depends(require_resident), Depends(require_desk)])
+    # The compatibility search route must not exist in the hosted profile.
+    learning = APIRouter()
+    learning.routes.extend(r for r in routes_learning.router.routes if r.path != "/knowledge/search")
+    app.include_router(learning, prefix="/api", dependencies=[Depends(require_resident)])
+
+    # Share handlers while excluding personal-workspace operations on the same routers.
+    selected = APIRouter()
+    for source, paths in (
+        (routes_flags.router, {"/flags", "/flags/{flag_id}"}),
+        (routes_cases.router, {"/cases/settings"}),
+        (routes_literature.router, {
+            "/literature/topics", "/literature/topics/{topic_id}", "/literature/settings",
+            "/literature/updates", "/literature/updates/{update_id}", "/literature/check",
+        }),
+        (routes_overview.router, {
+            "/improvement-map", "/improvement-map/strengths",
+            "/improvement-map/positions", "/improvement-map/topics/specialty",
+        }),
+    ):
+        selected.routes.extend(route for route in source.routes if route.path in paths)
+    app.include_router(selected, prefix="/api", dependencies=[Depends(require_resident), Depends(tidy_recordings)])

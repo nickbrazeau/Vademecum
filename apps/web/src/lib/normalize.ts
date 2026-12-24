@@ -13,6 +13,8 @@
 
 import type {
   SocraticRubricRow,
+  ArXiveEntry,
+  ArXiveList,
   TodayRecall,
   KnowledgeState,
   LearnerModel,
@@ -1614,6 +1616,23 @@ export function learnerModel(raw: unknown): LearnerModel {
     }),
     by_name: byName,
     by_entry: byEntry
+  }
+}
+
+export function arxive(raw: unknown): ArXiveList {
+  const data = obj(raw)
+  return {
+    entries: arr(data.entries).map((item): ArXiveEntry => {
+      const entry = obj(item)
+      return {
+        id: str(entry.id),
+        topic: str(entry.topic),
+        title: str(entry.title, str(entry.topic)),
+        specialty_id: nullableStr(entry.specialty_id),
+        reviewed_at: str(entry.reviewed_at),
+        review_count: num(entry.review_count)
+      }
+    })
   }
 }
 

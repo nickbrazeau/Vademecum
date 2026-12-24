@@ -54,5 +54,12 @@ async def delete_workspace(
             "This workspace is the data directory on Source; remove it there.",
         )
     revoked = request.app.state.token_resolver.revoke_all_for(workspace.learner_id)
+    if settings.pilot_enabled and revoked == 0:
+        raise ConflictError(
+            "session_revocation_failed",
+            "Could not confirm sign-out. Your records were kept. Sign in again and retry.",
+        )
+    if request.app.state.narrator is not None:
+        request.app.state.narrator.forget(workspace.data_dir)
     removed = await request.app.state.workspaces.delete(workspace.learner_id)
     return {"deleted": True, "files_removed": removed, "connections_revoked": revoked}

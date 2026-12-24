@@ -134,6 +134,26 @@ ALLOWED: tuple[tuple[str, str], ...] = (
 )
 _COMPILED = [(method, re.compile(pattern + r"\Z")) for method, pattern in ALLOWED]
 
+# The hosted app has its own positive list. No legacy page, source management,
+# export, deletion, enrollment, sync or upload operation can cross this boundary.
+PILOT_ALLOWED = (
+    ("GET", r"/api/(?:health|pilot/access|learning-plan|flags|arxive|learning-events|board-scores)"),
+    ("GET", r"/api/pilot/gaps\?page=[0-9]{1,6}"),
+    ("GET", r"/api/improvement-map(?:/strengths)?"),
+    ("POST", r"/api/(?:flags|learning-plan/items|board-scores)"),
+    ("PATCH", rf"/api/(?:flags|learning-plan/items)/{ID}"),
+    ("POST", rf"/api/flags/{ID}/clear"),
+    ("GET", rf"/api/flags/{ID}/bundle"),
+    ("GET", r"/api/learner-profile"),
+    ("PUT", r"/api/learner-profile"),
+    ("GET", r"/api/literature/(?:topics|settings|updates\?limit=5)"),
+    ("POST", r"/api/literature/(?:topics|check)"),
+    ("PATCH", rf"/api/literature/(?:topics|updates)/{ID}"),
+    ("PUT", r"/api/literature/settings"),
+    ("GET", r"/api/cases/settings"),
+    ("PUT", r"/api/cases/settings"),
+)
+
 NOT_ALLOWED = (
     "That is not something the dashboard does from inside a conversation. Removing, "
     "retiring, exporting, backing up, adding files and signing in are done in the browser "
@@ -144,11 +164,13 @@ NOT_ALLOWED = (
 APP_ONLY = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 
 
-def allowed(method: str, path: str) -> bool:
+def allowed(method: str, path: str, *, pilot: bool = False) -> bool:
+    if pilot:
+        return any(method == m and re.fullmatch(pattern, path) for m, pattern in PILOT_ALLOWED)
     return any(method == m and pattern.match(path) for m, pattern in _COMPILED)
 
 
-def register(mcp: MCPServer, api: ApiClient) -> None:
+def _open_personal(mcp: MCPServer) -> None:
     @mcp.tool(
         annotations=READ,
         meta=tool_meta(APP_URI, invoking="Opening Vademecum…", invoked="Vademecum"),
@@ -175,6 +197,18 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
             "note": "The dashboard is drawn by the host. If nothing appears, offer open_dashboard.",
         }
 
+
+def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
+    if pilot:
+        @mcp.tool(annotations=READ, meta=tool_meta(APP_URI, invoking="Opening Vademecum…", invoked="Vademecum"))
+        async def open_vademecum(
+            view: Literal["today", "tutor", "map", "arxive", "settings"] = "today",
+        ) -> dict[str, Any]:
+            """Open the resident desk here. Tool results become part of this conversation."""
+            return {"app": "vademecum", "view": view}
+    else:
+        _open_personal(mcp)
+
     @mcp.tool(
         annotations=APP_ONLY,
         meta={"ui": {"visibility": ["app"]}, "openai/widgetAccessible": True},
@@ -187,8 +221,9 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         """For the Vademecum dashboard drawn in this conversation, not for you:
         the app's own requests to Vademecum on Source, limited to the routes
         the dashboard uses. Use the named tools instead."""
-        if not allowed(method, path):
-            return {"ok": False, "status": 403, "error": {"code": "not_allowed", "message": NOT_ALLOWED}}
+        if not allowed(method, path, pilot=pilot):
+            message = "That action is unavailable in the resident conversation." if pilot else NOT_ALLOWED
+            return {"ok": False, "status": 403, "error": {"code": "not_allowed", "message": message}}
         try:
             if method == "GET":
                 result = await api.get(path)

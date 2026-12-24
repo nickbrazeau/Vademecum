@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Curriculum coverage | Vademecum</title>
+<style>
+:root{color-scheme:light;--ink:#152e3d;--muted:#4a6070;--paper:#fff;--line:#d7e0e2;--shade:#f1f5f5;--teal:#086a68;--gold:#c9842c;--empty:#dce4e9;--warm:#834908}
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7f6;color:var(--ink);font:16px/1.52 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1190px;margin:auto;padding:40px clamp(14px,4vw,52px) 60px}
+header{border-top:4px solid var(--teal);padding-top:20px} h1,h2,h3,p{margin:0}
+.strap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--teal);font-weight:700;letter-spacing:.1em;font-size:.75rem;text-transform:uppercase}
+h1,h2{font-family:Georgia,serif;font-weight:500;line-height:1.13} h1{margin:18px 0 12px;font-size:clamp(2.35rem,5vw,3.65rem);letter-spacing:-.03em} h2{font-size:1.85rem}
+.intro{max-width:830px;font-size:1.05rem} .dim,small{color:var(--muted)}
+a{color:#005a70;text-decoration-thickness:1px;text-underline-offset:3px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;border:1px solid var(--line);background:var(--line);margin:26px 0 8px;border-radius:10px;overflow:hidden}
+.stat{background:var(--paper);padding:17px 19px}
+.stat b{display:block;font-size:1.82rem;line-height:1.2;color:var(--teal)}
+.stat span, small, .hint{font-size:.86rem}
+#drafts{margin-top:14px;padding:12px 16px;background:#e1f1ee;border-left:3px solid var(--teal);font-size:.92rem}
+#drafts a{display:inline-block;font-weight:650;margin-right:10px}
+.draftlink{display:inline-block;padding:4px 0;font-size:.84rem;font-weight:600}
+section{margin-top:26px;background:var(--paper);border:1px solid var(--line);padding:clamp(15px,2.45vw,28px);border-radius:12px}
+.hint{color:var(--muted);margin-top:8px;max-width:88ch}
+.toolbar,.key,.foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.key{justify-content:flex-start;gap:8px 19px;margin:18px 0;color:var(--muted);font-size:.85rem}
+.dot{display:inline-block;vertical-align:middle;width:11px;height:11px;margin:0 6px 2px 0;border-radius:2px}
+.focused{background:var(--teal)}.mention{background:var(--gold)}.missing{background:var(--empty)}
+button,input,select{background:#fff;font:inherit;color:var(--ink);border:1px solid #aabdc5;border-radius:6px;padding:9px 11px;min-height:41px;max-width:100%}
+button,summary,select{cursor:pointer}button:hover,button:focus-visible{background:#e9f4f2}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #007f9d;outline-offset:2px}
+label{display:flex;flex-direction:column;font-weight:650;font-size:.82rem;gap:4px;min-width:0}
+input,select{font-weight:400;font-size:.9rem;width:100%}
+.chartrow{display:grid;grid-template-columns:minmax(205px,1fr) 52px 1.6fr 85px 70px;gap:12px;align-items:center;min-height:37px;width:100%;font-size:.91rem;text-align:left;padding:7px 5px;border:0;border-bottom:1px solid #e6eded;border-radius:0}
+.chartrow span:nth-child(2),.chartrow span:nth-child(4),.chartrow span:nth-child(5){text-align:right}
+.chartrow span:first-child{font-weight:550}
+.chartrow[aria-pressed=true]{background:#dcf1ee}
+.chhead{color:var(--muted);font-size:.76rem;line-height:1.2;min-height:36px;font-weight:650}
+.bar{display:flex;height:15px;border-radius:3px;overflow:hidden;margin:0 4px 0 12px}
+.bar i{display:block}.legendtext{color:var(--teal);font-weight:600}
+.filters{display:grid;grid-template-columns:1.38fr 1.42fr 1fr 1fr;gap:12px;margin:20px 0 16px}
+.tabwrap{overflow-x:auto} table{width:100%;border-collapse:collapse;font-size:.87rem;text-align:left}
+th{font-weight:650;color:#415965;background:var(--shade);font-size:.78rem}
+th,td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{width:24%}td:nth-child(2){width:27%}td:nth-child(3){width:15%}td:nth-child(4),td:nth-child(5){text-align:center}
+td small{display:block;line-height:1.35;font-size:.79rem;margin-top:3px}
+td details{margin-top:4px;font-size:.8rem;color:var(--muted)}
+td summary{color:#23615f}td strong{font-weight:650}.good{color:var(--teal)}.weak{color:var(--warm)}
+.foot{margin:14px 0 0;font-size:.88rem}.foot div{display:flex;gap:6px}
+details.methods{margin-top:24px;font-size:.93rem}
+.methods summary{font-weight:650;font-size:1rem;color:var(--teal)}.methods p{margin-top:10px;max-width:95ch}
+.terms{padding-top:6px;overflow-wrap:anywhere}.check{display:flex;flex-direction:row;align-items:center;font-weight:400;font-size:.86rem}
+.lookup{user-select:all;-webkit-user-select:all;cursor:text;color:var(--teal);font-size:.84rem;overflow-wrap:anywhere}
+.check input{width:18px;height:18px;min-height:0}
+#message{font-size:.9rem;font-weight:600}
+@media(max-width:900px){.filters{grid-template-columns:1fr 1fr}.chartrow{grid-template-columns:minmax(164px,1fr) 42px 1fr 62px 48px;gap:8px}.chartrow:not(.chhead){font-size:.84rem}.bar{margin:0}table{min-width:760px}.stats{grid-template-columns:1fr 1fr}}
+@media(max-width:590px){main{padding-top:20px}.chartrow{grid-template-columns:1fr 40px 48px 42px;gap:4px;min-height:48px;padding:8px 1px}.chartrow .bar,.barlabel{grid-row:2;grid-column:1/-1;height:9px}.chhead{min-height:32px}.barlabel{display:none}.chartrow span:nth-child(2){font-size:.77rem}.stat{padding:13px}.stat b{font-size:1.43rem}.filters{grid-template-columns:1fr}td,th{padding:10px 6px}h2{font-size:1.56rem}}
+@media print{body,main{background:#fff;padding:0}section{border:0;padding:0}.chartrow{break-inside:avoid;min-height:25px;padding:4px;font-size:10pt}.bar,.dot{-webkit-print-color-adjust:exact;print-color-adjust:exact}.filters,.foot,.toolbar label,#clear{display:none}#work{break-before:page}.tabwrap{overflow:visible}table{min-width:0}tr{break-inside:avoid}}
+@media screen and (max-width:860px){
+  table,tbody{display:block;min-width:0}
+  thead{clip-path:inset(50%);position:absolute;width:1px;height:1px;overflow:hidden}
+  tr{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px 6px;border-top:1px solid var(--line);padding:16px 0}
+  tr:nth-child(1){margin-top:12px}
+  td,td:first-child,td:nth-child(2),td:nth-child(3){width:auto;min-width:0;padding:0;border:0;overflow-wrap:anywhere}
+  td:first-child,td:nth-child(2),td:last-child{grid-column:1/-1}
+  td:first-child,td:first-child small{font-size:.79rem;color:var(--muted)}
+  td:first-child{display:flex;justify-content:space-between;align-items:baseline;gap:5px;flex-wrap:wrap}
+  td:first-child small{margin:0}
+  td:nth-child(2) strong{font-size:1.05rem}
+  td small{font-size:.85rem}
+  td:nth-child(n+3),td:nth-child(4),td:nth-child(5){text-align:left}
+  td[data-heading]::before{display:block;content:attr(data-heading);color:var(--muted);font-size:.77rem;font-weight:600;margin-bottom:2px}
+  .lookup{font-size:.9rem}
+  td summary{padding:5px 0}
+}
+</style>
+</head>
+<body><main>
+<header>
+  <div class="strap"><span>Vademecum &nbsp; / &nbsp; Director review</span><span id="stamp"></span></div>
+  <h1>Curriculum coverage</h1>
+  <p class="intro">Use the <a href="https://www.abim.org/media/wvwoy3wi/internal-medicine-cert.pdf" rel="noreferrer">January 2026 ABIM certification blueprint</a> to find missing source material. A match identifies text to inspect. It cannot establish accuracy, resident readiness or the fraction of the exam covered.</p>
+  <div class="stats" id="stats"></div>
+  <p class="hint" id="scope"></p>
+  <p id="drafts" hidden></p>
+</header>
+<section>
+  <div class="toolbar">
+    <h2>Where the collection is thin</h2>
+    <label>Compare by<select id="sort"><option value="priority">Weighted gaps first</option><option value="share">Widest coverage first</option><option value="weight">Exam weight</option><option value="name">Domain name</option></select></label>
+  </div>
+  <p class="hint">Each bar shows the share of local checks in that domain. Select a row to see its worklist. Weighted gaps use exam weight multiplied by the share without focused text.</p>
+  <div class="key"><span><i class="dot focused"></i>Focused</span><span><i class="dot mention"></i>Mention only</span><span><i class="dot missing"></i>No match</span></div>
+  <div class="chartrow chhead"><span>Exam domain</span><span>Weight</span><span class="barlabel">Local topic checks</span><span>Focused</span><span>Share</span></div>
+  <div id="chart"></div>
+  <p class="hint" id="cross"></p>
+  <details class="methods">
+    <summary>How to interpret the counts</summary>
+    <p>Each local check looks for whole words or phrases and listed alternatives anywhere in a single eligible section, its title or its heading. All required qualifiers must occur together. The topic details show the alternatives separated by / and the required groups separated by AND.</p>
+    <p><b>Focused</b> requires a topic in the title or heading and at least 30 words in that section. <b>Mention only</b> includes shorter sections and body-only matches. <b>No match</b> means the search found no listed phrasing in eligible text. Check synonyms and excluded sources before commissioning new material.</p>
+    <p>Checks are local examples. The same document may support several of them, including across disciplines. Exam weights apply to domains. No weights were assigned to individual checks or cross-cutting topics.</p>
+    <p>Task cues indicate words related to diagnosis, testing, management, prognosis or mechanisms in focused text. They are starting points for a content review. A missing cue does not establish that the concept is missing.</p>
+    <p id="cautions"></p>
+    <p>No article text, source files, learner information or question results are included. Charts and filters run in this file. Blueprint links open ABIM. Draft review links open a separate local copy for the director.</p>
+  </details>
+</section>
+<section id="work">
+  <div class="toolbar"><h2 tabindex="-1" id="worktitle">Topic worklist</h2><button id="clear">Reset filters</button></div>
+  <p class="hint">Prioritize missing topics, then inspect mentions and checks that rely on one text. For a focused match, copy the lookup words into <b>Sources → Test a gap topic</b>. Check the edition, rights and clinical content before activating a source.</p>
+  <div class="filters">
+    <label>Topic or alternate name<input id="find" type="search" placeholder="Try HFpEF or falls" autocomplete="off"></label>
+    <label>Domain or cross-cutting theme<select id="domain"><option value="">All areas</option></select></label>
+    <label>Match<select id="status"><option value="">All matches</option><option value="not found">No match</option><option value="mention">Mention only</option><option value="focused">Focused</option><option value="one">One focused text</option><option value="caution" id="caution">Cautions or unreviewed only</option></select></label>
+    <label>Missing task cue<select id="task"><option value="">Any</option><option>diagnosis</option><option>testing</option><option>management</option><option>risk</option><option>mechanism</option></select></label>
+  </div>
+  <div class="toolbar"><p role="status" id="message"></p><small>Text counts refer to distinct documents per check.</small></div>
+  <div class="tabwrap">
+    <table><thead><tr><th scope="col">Area / blueprint page</th><th scope="col">Topic / family</th><th scope="col">Match</th><th scope="col">Focused</th><th scope="col" id="strict">No cautions</th><th scope="col">Task cues in focused text</th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+  <div class="foot"><span id="position"></span><div><button id="prev">Previous</button><button id="next">Next</button></div></div>
+</section>
+<details class="methods" open>
+  <summary>Before the next exam cycle</summary>
+  <p>ABIM plans to publish a new blueprint in January 2027 for the August 2027 certification exam. Recheck the domains, weights and topic map before using this assessment for that cohort. <a href="https://blog.abim.org/internal-medicine-board-meeting-summary-fall-2026/" rel="noreferrer">Read the ABIM board update</a>.</p>
+</details>
+</main>
+<script id="audit" type="application/json">__AUDIT_DATA__</script>
+<script>
+'use strict'
+const el = id => document.getElementById(id)
+const make = (tag, text = '', cls = '') => {
+  const e = document.createElement(tag)
+  e.textContent = text
+  if (cls) e.className = cls
+  return e
+}
+const data = JSON.parse(el('audit').textContent)
+const reviewFile = 'Curriculum%20development/Review.html'
+if(data.review_date){
+  const link=make('a','Open draft review →')
+  link.href=reviewFile
+  el('drafts').append(link,'Director snapshot from '+data.review_date+'. Held drafts stay outside these active counts.')
+  el('drafts').hidden=false
+  data.topics.forEach((row,i)=>{ row.check=i+1 })
+}
+const primary = data.topics.filter(r => r.weight_pct > 0)
+const cross = data.topics.filter(r => !r.weight_pct)
+const group = items => Array.from(new Set(items.map(r => r.domain)))
+const fmt = n => n.toLocaleString('en-US')
+const count = (items, status) => items.filter(r => r.status === status).length
+const domains = group(primary).map(name => {
+  const list = primary.filter(r => r.domain === name)
+  const n = list.length, weight = list[0].weight_pct, focused = count(list,'focused'), mention = count(list,'mention')
+  return {name,n,weight,focused,mention,missing:n-focused-mention, share:focused/n, priority:weight*(1-focused/n)}
+})
+el('stamp').textContent = 'Local inventory   ·   ' + data.date
+for (const [number,label] of [[fmt(data.documents),'Eligible sources'],[count(primary,'focused')+' / '+primary.length,'Focused checks'],[count(primary,'mention'),'Mention only'],[count(primary,'not found'),'No match']]) {
+  const item = make('div','','stat')
+  item.append(make('b',number),make('span',label))
+  el('stats').append(item)
+}
+el('scope').textContent = fmt(data.passages)+' eligible text sections across '+fmt(data.active)+' active director records. '+fmt(data.held)+' held records stay out of matching. '+primary.filter(r=>r.focused_texts===1).length+' focused checks rely on a single document.'
+el('cross').textContent = count(cross,'focused')+' of '+cross.length+' additional checks have a focused match across '+new Set(cross.map(r=>r.focus)).size+' cross-cutting themes. They carry no extra exam weight. Select Cross-cutting themes in the worklist to inspect them.'
+if(data.without_cautions!==null){
+  el('cautions').textContent = 'The No cautions column keeps only sources marked published with no minor notes in the earlier machine review. '+fmt(data.without_cautions)+' documents qualify across the library. '+primary.filter(r=>r.focused_without_review_cautions>0).length+' domain checks retain a focused match. This sensitivity check cannot establish clinical quality.'
+}else{
+  el('cautions').hidden = el('strict').hidden = true
+  el('caution').remove()
+}
+for(const name of group(data.topics)) el('domain').append(new Option(name,name))
+const sorters = {priority:(a,b)=>b.priority-a.priority,share:(a,b)=>b.share-a.share,weight:(a,b)=>b.weight-a.weight,name:(a,b)=>a.name.localeCompare(b.name)}
+function chart(){
+  el('chart').replaceChildren()
+  for (const d of [...domains].sort(sorters[el('sort').value])) {
+    const row=make('button','','chartrow')
+    row.setAttribute('aria-pressed',String(el('domain').value===d.name))
+    row.title = d.name+' · '+d.focused+' focused, '+d.mention+' mentions, '+d.missing+' missing'
+    row.setAttribute('aria-label',row.title+', '+d.weight+'% exam weight. Open worklist.')
+    const bar=make('span','','bar')
+    for(const key of ['focused','mention','missing']){
+      const segment=make('i','',key)
+      segment.style.width=d[key]*100/d.n+'%'
+      bar.append(segment)
+    }
+    row.append(make('span',d.name),make('span',d.weight+'%'),bar,make('span',d.focused+' / '+d.n),make('span',Math.round(100*d.share)+'%','legendtext'))
+    row.onclick=()=>{ reset();el('domain').value=d.name;refresh();el('worktitle').focus();el('work').scrollIntoView() }
+    el('chart').append(row)
+  }
+}
+let page=0
+const size=24
+const ids=['find','domain','status','task']
+const statuses={'not found':'No match',mention:'Mention only',focused:'Focused'}
+const importance={'not found':0,mention:1,focused:2}
+const norm=s=>s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()
+function listing(){
+  const [q,domain,status,task]=ids.map(id=>el(id).value)
+  const filtered=data.topics.filter(r=>{
+    if(domain && r.domain!==domain) return false
+    if(q && !norm([r.domain,r.focus,r.terms].join(' ')).includes(norm(q)))return false
+    if(status==='one' ? r.focused_texts!==1 : status==='caution' ? !r.focused_texts||r.focused_without_review_cautions!==0 : status && status!==r.status)return false
+    return !task || (r.focused_texts && !r.task_cues.includes(task))
+  }).sort((a,b)=>importance[a.status]-importance[b.status]||b.weight_pct-a.weight_pct||a.domain.localeCompare(b.domain)||a.focus.localeCompare(b.focus))
+  el('rows').replaceChildren()
+  const headers=Array.from(document.querySelectorAll('thead th:not([hidden])'))
+  for(const r of filtered.slice(size*page,size*(page+1))){
+    const tr=make('tr')
+    const area=make('td',r.domain)
+    const link=make('a','p. '+r.page)
+    link.href='https://www.abim.org/media/wvwoy3wi/internal-medicine-cert.pdf#page='+r.page
+    link.rel='noreferrer'
+    const detail=make('small',r.weight_pct ? r.weight_pct+'% domain · ' : 'Cross-cutting · ')
+    detail.append(link);area.append(detail)
+    const topic=make('td'),terms=make('details')
+    terms.append(make('summary','Search terms'),make('div',r.terms,'terms'))
+    topic.append(make('strong',r.topic),make('small',r.focus))
+    if(r.lookup_terms){
+      const lookup=make('small','Look up ')
+      lookup.append(make('span',r.lookup_terms,'lookup'))
+      topic.append(lookup)
+    }
+    topic.append(terms)
+    if(data.review_date){
+      const review=make('a','Review coverage →','draftlink')
+      review.href=reviewFile+'#check-'+r.check
+      review.setAttribute('aria-label','Review coverage for '+r.topic+' in '+r.domain)
+      topic.append(review)
+    }
+    const status=make('td',statuses[r.status],r.focused_texts?'good':'weak')
+    if(r.other_mentions)status.append(make('small',r.other_mentions+' other text'+(r.other_mentions===1?'':'s')))
+    tr.append(area,topic,status,make('td',r.focused_texts))
+    if(data.without_cautions!==null)tr.append(make('td',r.focused_without_review_cautions))
+    tr.append(make('td',r.task_cues.join(', ')||'—'))
+    for(let i=2;i<tr.cells.length;i++)tr.cells[i].dataset.heading=headers[i].textContent
+    el('rows').append(tr)
+  }
+  el('message').textContent=filtered.length+' checks · '+count(filtered,'focused')+' focused · '+count(filtered,'mention')+' mention only · '+count(filtered,'not found')+' missing'
+  el('position').textContent=filtered.length?'Showing '+(1+size*page)+'–'+Math.min(size*(page+1),filtered.length)+' of '+filtered.length:'No results. Clear a filter or try a broader term.'
+  el('prev').disabled=page===0
+  el('next').disabled=(page+1)*size>=filtered.length
+}
+function reset(){for(const id of ids)el(id).value=''}
+function refresh(){page=0;chart();listing()}
+el('prev').onclick=()=>{page--;listing();el('worktitle').focus();el('work').scrollIntoView()}
+el('next').onclick=()=>{page++;listing();el('worktitle').focus();el('work').scrollIntoView()}
+el('clear').onclick=()=>{reset();refresh()}
+el('sort').onchange=chart
+for(const id of ids)el(id).addEventListener('input',refresh)
+refresh()
+</script>
+</body>
+</html>

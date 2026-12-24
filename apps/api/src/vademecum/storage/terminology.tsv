@@ -1,0 +1,1114 @@
+# Names for the same medical term. Used only to find teaching text. It never changes any text.
+#
+# One term per line: short forms, a tab, then full names. Separate alternatives with ~.
+# The first full name is the one shown to a resident's assistant.
+#   !  after a short form: it counts only when written exactly like this. Use it for
+#      short forms that are also ordinary words or units (ALL, HIT, MS, pH).
+#   ?  after a short form: it has other common meanings that are not listed. A resident
+#      may type it, but finding it in a source does not prove the source is about this term.
+#   *  after a short form: everyday shorthand (tx, workup). It widens a search but is never
+#      treated as the subject of a question.
+# A short form on more than one line has more than one meaning. All of them are searched.
+# Plurals, possessives, hyphens, Greek letters and British spellings are handled in code.
+
+# --- Heart and circulation ---
+ACS	acute coronary syndrome
+ACS	abdominal compartment syndrome
+ACS	acute chest syndrome
+MI~AMI	myocardial infarction~acute myocardial infarction~heart attack
+STEMI	ST elevation myocardial infarction~ST segment elevation myocardial infarction~ST elevation MI
+NSTEMI	non-ST elevation myocardial infarction~non-ST segment elevation myocardial infarction~non-ST elevation MI
+NSTE-ACS~NSTEACS	non-ST elevation acute coronary syndrome~non-ST segment elevation acute coronary syndrome
+UA	unstable angina
+CAD~IHD~CHD	coronary artery disease~coronary heart disease~ischemic heart disease
+CHD	congenital heart disease
+IHD	intermittent hemodialysis
+HF~CHF	heart failure~congestive heart failure~cardiac failure
+HFpEF	heart failure with preserved ejection fraction~heart failure with preserved EF~diastolic heart failure
+HFrEF	heart failure with reduced ejection fraction~heart failure with reduced EF~systolic heart failure
+HFmrEF	heart failure with mildly reduced ejection fraction~heart failure with mildly reduced EF
+HFimpEF	heart failure with improved ejection fraction~heart failure with improved EF
+ADHF	acute decompensated heart failure~decompensated heart failure~acute heart failure
+EF	ejection fraction
+LVEF	left ventricular ejection fraction
+GDMT	guideline-directed medical therapy
+AF~AFib~A-fib	atrial fibrillation
+AFL~A-flutter	atrial flutter
+RVR	rapid ventricular response~rapid ventricular rate
+SVT	supraventricular tachycardia
+SVT	superficial vein thrombosis~superficial venous thrombosis
+PSVT	paroxysmal supraventricular tachycardia
+AVNRT	atrioventricular nodal reentrant tachycardia~AV nodal reentrant tachycardia~atrioventricular nodal re-entrant tachycardia
+AVRT	atrioventricular reentrant tachycardia~AV reentrant tachycardia~atrioventricular reciprocating tachycardia
+WPW	Wolff-Parkinson-White syndrome~Wolff-Parkinson-White
+MAT!	multifocal atrial tachycardia
+VT~V-tach~VTach	ventricular tachycardia
+VF~VFib~V-fib	ventricular fibrillation
+PVC	premature ventricular contraction~premature ventricular complex~ventricular premature beat
+PAC	premature atrial contraction~premature atrial complex
+PAC	pulmonary artery catheter~Swan-Ganz catheter
+TdP	torsades de pointes~torsade de pointes
+LQTS	long QT syndrome
+SSS?	sick sinus syndrome~sinus node dysfunction
+AVB	atrioventricular block~AV block~heart block
+LBBB	left bundle branch block
+RBBB	right bundle branch block
+PEA!	pulseless electrical activity
+ROSC	return of spontaneous circulation
+SCD	sudden cardiac death
+SCD	sickle cell disease
+SCA	sudden cardiac arrest
+SCA	sickle cell anemia
+CPR	cardiopulmonary resuscitation
+ACLS	advanced cardiovascular life support~advanced cardiac life support
+BLS	basic life support
+HTN	hypertension~high blood pressure
+BP	blood pressure
+BP	bullous pemphigoid
+SBP	systolic blood pressure
+SBP	spontaneous bacterial peritonitis
+DBP	diastolic blood pressure
+MAP!	mean arterial pressure
+CVP	central venous pressure
+PCWP~PAWP	pulmonary capillary wedge pressure~pulmonary artery wedge pressure~wedge pressure
+PAH	pulmonary arterial hypertension
+PH!	pulmonary hypertension
+CTEPH	chronic thromboembolic pulmonary hypertension
+AS!	aortic stenosis
+AS!	ankylosing spondylitis~axial spondyloarthritis~radiographic axial spondyloarthritis
+AR	aortic regurgitation~aortic insufficiency
+AR	allergic rhinitis~hay fever
+MS!	mitral stenosis
+MS!	multiple sclerosis
+MR?	mitral regurgitation~mitral insufficiency
+TR?	tricuspid regurgitation
+MVP	mitral valve prolapse
+TAVR~TAVI	transcatheter aortic valve replacement~transcatheter aortic valve implantation
+SAVR	surgical aortic valve replacement
+AVR?	aortic valve replacement
+HCM~HOCM	hypertrophic cardiomyopathy~hypertrophic obstructive cardiomyopathy
+DCM?	dilated cardiomyopathy
+ARVC~ARVD	arrhythmogenic right ventricular cardiomyopathy~arrhythmogenic right ventricular dysplasia
+PPCM	peripartum cardiomyopathy~postpartum cardiomyopathy
+IE!	infective endocarditis~bacterial endocarditis~endocarditis
+PVE	prosthetic valve endocarditis
+NVE	native valve endocarditis
+PFO	patent foramen ovale
+ASD	atrial septal defect
+ASD	autism spectrum disorder
+VSD	ventricular septal defect
+PDA	patent ductus arteriosus
+PDA	posterior descending artery
+TOF?	tetralogy of Fallot
+AAA	abdominal aortic aneurysm
+TAA	thoracic aortic aneurysm
+AAS?	acute aortic syndrome
+PAD!~PVD	peripheral artery disease~peripheral arterial disease~peripheral vascular disease
+ABI	ankle-brachial index
+CLI~CLTI	chronic limb-threatening ischemia~critical limb ischemia
+ALI	acute limb ischemia
+ALI	acute lung injury
+DVT	deep vein thrombosis~deep venous thrombosis
+PE?	pulmonary embolism~pulmonary embolus
+VTE	venous thromboembolism~venous thromboembolic disease
+CVI?	chronic venous insufficiency
+ASCVD	atherosclerotic cardiovascular disease
+CVD?	cardiovascular disease
+CABG	coronary artery bypass grafting~coronary artery bypass graft~coronary artery bypass~coronary bypass
+PCI	percutaneous coronary intervention
+PCI	prophylactic cranial irradiation
+DES	drug-eluting stent
+DES	diffuse esophageal spasm~distal esophageal spasm
+BMS?	bare-metal stent
+DAPT	dual antiplatelet therapy
+ICD	implantable cardioverter-defibrillator~implantable cardioverter defibrillator~implantable defibrillator
+PPM!?	permanent pacemaker
+CRT	cardiac resynchronization therapy
+CRT	capillary refill time
+CRT~CCRT	chemoradiotherapy~chemoradiation
+CIED	cardiac implantable electronic device~cardiovascular implantable electronic device
+LVAD~VAD	left ventricular assist device~ventricular assist device
+IABP	intra-aortic balloon pump
+ECMO~ECLS	extracorporeal membrane oxygenation~extracorporeal life support
+VA-ECMO~VA ECMO	veno-arterial extracorporeal membrane oxygenation~venoarterial extracorporeal membrane oxygenation
+VV-ECMO~VV ECMO	veno-venous extracorporeal membrane oxygenation~venovenous extracorporeal membrane oxygenation
+RHC	right heart catheterization
+LHC	left heart catheterization
+TTE	transthoracic echocardiography~transthoracic echocardiogram
+TEE~TOE!	transesophageal echocardiography~transesophageal echocardiogram
+FoCUS!	focused cardiac ultrasound
+ECG~EKG	electrocardiogram~electrocardiography~electrocardiographic
+CCTA	coronary CT angiography~coronary computed tomography angiography
+CAC?	coronary artery calcium
+LV	left ventricle~left ventricular
+RV	right ventricle~right ventricular
+RV	residual volume
+LA?	left atrium~left atrial
+LVH	left ventricular hypertrophy
+RVH	right ventricular hypertrophy
+LVOT	left ventricular outflow tract
+LVEDP	left ventricular end-diastolic pressure
+JVP	jugular venous pressure
+JVD	jugular venous distention~jugular venous distension
+POTS!	postural orthostatic tachycardia syndrome~postural tachycardia syndrome
+HLD	hyperlipidemia~dyslipidemia
+LDL~LDL-C	low-density lipoprotein~low-density lipoprotein cholesterol
+HDL~HDL-C	high-density lipoprotein~high-density lipoprotein cholesterol
+FH?	familial hypercholesterolemia
+RAAS	renin-angiotensin-aldosterone system~renin-angiotensin system
+RAS?	renal artery stenosis
+ACEi~ACE-I~ACE inhibitor	angiotensin-converting enzyme inhibitor
+ACE	angiotensin-converting enzyme
+ARB	angiotensin receptor blocker~angiotensin II receptor blocker
+ARNI	angiotensin receptor-neprilysin inhibitor~sacubitril-valsartan
+MRA	mineralocorticoid receptor antagonist~aldosterone antagonist
+MRA	magnetic resonance angiography~MR angiography
+BB?	beta-blocker~beta blocker~beta-adrenergic blocker
+CCB	calcium channel blocker
+SGLT2i~SGLT2 inhibitor	sodium-glucose cotransporter-2 inhibitor~sodium-glucose co-transporter 2 inhibitor~sodium-glucose cotransporter 2 inhibitor
+HCTZ	hydrochlorothiazide
+NTG	nitroglycerin~glyceryl trinitrate
+ASA?	aspirin~acetylsalicylic acid
+tPA~rtPA	tissue plasminogen activator~alteplase
+TNK	tenecteplase
+DOAC~NOAC	direct oral anticoagulant~direct-acting oral anticoagulant~novel oral anticoagulant~non-vitamin K antagonist oral anticoagulant
+VKA	vitamin K antagonist
+UFH	unfractionated heparin
+LMWH	low-molecular-weight heparin
+IVC	inferior vena cava
+SVC	superior vena cava
+LAD	left anterior descending artery~left anterior descending
+LAD	lymphadenopathy
+LCx	left circumflex artery~circumflex artery
+RCA	right coronary artery
+RCA	root cause analysis
+RCRI	revised cardiac risk index
+MACE!	major adverse cardiovascular event~major adverse cardiac event
+MINOCA	myocardial infarction with nonobstructive coronary arteries~myocardial infarction with non-obstructive coronary arteries
+SCAD!	spontaneous coronary artery dissection
+TTS?	takotsubo cardiomyopathy~takotsubo syndrome~stress cardiomyopathy
+WCT	wide-complex tachycardia~wide complex tachycardia~broad-complex tachycardia
+CHB	complete heart block~third-degree heart block~third-degree atrioventricular block~third-degree AV block
+LAAO	left atrial appendage occlusion
+PVI	pulmonary vein isolation
+TEER	transcatheter edge-to-edge repair
+PMBC~PMBV	percutaneous mitral balloon commissurotomy~percutaneous mitral balloon valvuloplasty
+OHCA	out-of-hospital cardiac arrest
+IHCA	in-hospital cardiac arrest
+SVR	systemic vascular resistance
+SVR	sustained virologic response~sustained virological response
+OH!	orthostatic hypotension~postural hypotension
+AVM	arteriovenous malformation
+CMR?	cardiac magnetic resonance~cardiac MRI
+
+# --- Lungs and critical care ---
+COPD	chronic obstructive pulmonary disease~chronic obstructive lung disease
+PNA	pneumonia
+AECOPD	acute exacerbation of chronic obstructive pulmonary disease~acute exacerbation of COPD~COPD exacerbation~acute COPD exacerbation
+ARDS	acute respiratory distress syndrome
+AHRF	acute hypoxemic respiratory failure~acute hypoxic respiratory failure
+ILD	interstitial lung disease
+IPF	idiopathic pulmonary fibrosis
+NSIP	nonspecific interstitial pneumonia~non-specific interstitial pneumonia
+UIP	usual interstitial pneumonia
+COP!	cryptogenic organizing pneumonia~organizing pneumonia
+HP?	hypersensitivity pneumonitis~extrinsic allergic alveolitis
+PAP!?	pulmonary alveolar proteinosis
+DAH	diffuse alveolar hemorrhage
+LAM?	lymphangioleiomyomatosis
+PLCH	pulmonary Langerhans cell histiocytosis
+CWP	coal workers' pneumoconiosis~coal worker's pneumoconiosis
+EVALI	e-cigarette or vaping product use-associated lung injury~vaping-associated lung injury
+OSA	obstructive sleep apnea~obstructive sleep apnoea
+CSA!	central sleep apnea~central sleep apnoea
+OHS	obesity hypoventilation syndrome
+CAP!	community-acquired pneumonia
+HAP	hospital-acquired pneumonia~nosocomial pneumonia
+VAP	ventilator-associated pneumonia
+HCAP	healthcare-associated pneumonia~health care-associated pneumonia
+PSI?	pneumonia severity index
+ABPA	allergic bronchopulmonary aspergillosis
+CF!	cystic fibrosis
+AATD~A1AT~AAT	alpha-1 antitrypsin deficiency~alpha-1 antitrypsin
+CTEPD	chronic thromboembolic pulmonary disease
+PFT	pulmonary function test~pulmonary function testing
+FEV1	forced expiratory volume in 1 second~forced expiratory volume in one second~forced expiratory volume
+FVC	forced vital capacity
+DLCO	diffusing capacity for carbon monoxide~diffusing capacity of the lungs for carbon monoxide~diffusing capacity of the lung for carbon monoxide~diffusion capacity
+TLC?	total lung capacity
+ABG	arterial blood gas
+VBG	venous blood gas
+BiPAP	bilevel positive airway pressure~bi-level positive airway pressure
+CPAP	continuous positive airway pressure
+NIV~NIPPV~NPPV	noninvasive ventilation~non-invasive ventilation~noninvasive positive pressure ventilation~non-invasive positive pressure ventilation
+HFNC~HHFNC~HFNO	high-flow nasal cannula~high-flow nasal oxygen
+PEEP	positive end-expiratory pressure
+FiO2	fraction of inspired oxygen~inspired oxygen fraction
+SpO2	peripheral oxygen saturation~oxygen saturation
+PaO2	partial pressure of arterial oxygen~arterial partial pressure of oxygen~arterial oxygen tension
+PaCO2	partial pressure of arterial carbon dioxide~arterial partial pressure of carbon dioxide
+ETT?	endotracheal tube
+ETT?	exercise treadmill test
+SBT?	spontaneous breathing trial
+RSI?	rapid sequence intubation~rapid sequence induction
+LTOT	long-term oxygen therapy
+SABA	short-acting beta-agonist~short-acting beta2-agonist
+SAMA	short-acting muscarinic antagonist
+LABA	long-acting beta-agonist~long-acting beta2-agonist
+LAMA	long-acting muscarinic antagonist
+ICS	inhaled corticosteroid~inhaled glucocorticoid~inhaled steroid
+MART~SMART!	maintenance and reliever therapy~maintenance-and-reliever therapy
+MDI	metered-dose inhaler
+NAEB	nonasthmatic eosinophilic bronchitis~non-asthmatic eosinophilic bronchitis
+VILI	ventilator-induced lung injury~ventilator-associated lung injury
+AERD	aspirin-exacerbated respiratory disease~NSAID-exacerbated respiratory disease~Samter's triad
+EIB	exercise-induced bronchoconstriction~exercise-induced asthma
+EIA	exercise-induced bronchoconstriction~exercise-induced asthma
+EIA	enzyme immunoassay
+CTPA	CT pulmonary angiography~CT pulmonary angiogram~computed tomography pulmonary angiography
+VQ~V/Q	ventilation-perfusion~ventilation/perfusion
+PERC!	pulmonary embolism rule-out criteria
+PESI	pulmonary embolism severity index
+sPESI	simplified pulmonary embolism severity index
+EBUS	endobronchial ultrasound
+BAL	bronchoalveolar lavage
+VATS	video-assisted thoracoscopic surgery~video-assisted thoracic surgery
+SPN	solitary pulmonary nodule~pulmonary nodule
+PTX?	pneumothorax
+CXR	chest x-ray~chest radiograph~chest radiography
+HRCT	high-resolution computed tomography~high-resolution CT
+GGO	ground-glass opacity~ground-glass opacities
+SIRS	systemic inflammatory response syndrome
+SOFA!	sequential organ failure assessment
+qSOFA	quick sequential organ failure assessment~quick SOFA
+MODS!	multiple organ dysfunction syndrome~multiorgan failure
+EGDT	early goal-directed therapy
+TTM?	targeted temperature management~therapeutic hypothermia
+GCS	Glasgow coma scale
+RASS	Richmond agitation-sedation scale
+CAM-ICU	confusion assessment method for the intensive care unit~confusion assessment method for the ICU
+MTP?	massive transfusion protocol
+TXA	tranexamic acid
+ICU	intensive care unit~critical care unit
+ED!	emergency department
+ED!	erectile dysfunction
+ER	emergency room
+ER	estrogen receptor
+AMS	altered mental status
+AMS	acute mountain sickness
+AMS	antimicrobial stewardship
+LOC	loss of consciousness
+SOB	shortness of breath~dyspnea~breathlessness
+DOE!?	dyspnea on exertion~exertional dyspnea
+CP?	chest pain
+PND	paroxysmal nocturnal dyspnea
+PND	postnasal drip~post-nasal drip
+
+# --- Kidney, electrolytes and urology ---
+AKI~ARF	acute kidney injury~acute renal failure~acute kidney failure
+ARF	acute rheumatic fever
+ARF	acute respiratory failure
+CKD~CRF	chronic kidney disease~chronic renal failure~chronic renal insufficiency~chronic kidney failure
+ESRD~ESKD	end-stage renal disease~end-stage kidney disease~end-stage kidney failure
+CKD-MBD	chronic kidney disease-mineral and bone disorder~CKD-mineral and bone disorder~mineral and bone disorder
+ATN	acute tubular necrosis~acute tubular injury
+AIN~TIN!	acute interstitial nephritis~tubulointerstitial nephritis~acute tubulointerstitial nephritis
+TINU	tubulointerstitial nephritis and uveitis
+GN	glomerulonephritis
+RPGN	rapidly progressive glomerulonephritis~crescentic glomerulonephritis
+PSGN	poststreptococcal glomerulonephritis~post-streptococcal glomerulonephritis
+PIGN~IRGN	postinfectious glomerulonephritis~post-infectious glomerulonephritis~infection-related glomerulonephritis
+MPGN	membranoproliferative glomerulonephritis
+FSGS	focal segmental glomerulosclerosis
+MCD	minimal change disease
+MCD	multicentric Castleman disease
+MN?	membranous nephropathy~membranous glomerulonephritis
+IgAN	IgA nephropathy~Berger's disease
+GBM	glomerular basement membrane
+GBM	glioblastoma~glioblastoma multiforme
+anti-GBM	anti-glomerular basement membrane~Goodpasture's syndrome~Goodpasture's disease
+DKD	diabetic kidney disease~diabetic nephropathy
+LN	lupus nephritis
+LN	lymph node
+ADPKD~PKD	autosomal dominant polycystic kidney disease~polycystic kidney disease
+RTA	renal tubular acidosis
+AG?	anion gap
+AGMA~HAGMA	anion gap metabolic acidosis~high anion gap metabolic acidosis
+NAGMA	non-anion gap metabolic acidosis~normal anion gap metabolic acidosis~hyperchloremic metabolic acidosis
+SIADH~SIAD	syndrome of inappropriate antidiuretic hormone secretion~syndrome of inappropriate antidiuretic hormone~syndrome of inappropriate antidiuresis~syndrome of inappropriate ADH secretion~syndrome of inappropriate ADH~inappropriate antidiuresis
+DI?	diabetes insipidus~arginine vasopressin deficiency~arginine vasopressin resistance
+ADH~AVP	antidiuretic hormone~arginine vasopressin~vasopressin
+ODS~CPM	osmotic demyelination syndrome~osmotic demyelination~central pontine myelinolysis
+HRS~HRS-AKI	hepatorenal syndrome
+CRS	cardiorenal syndrome
+CRS	cytokine release syndrome
+CRS	chronic rhinosinusitis~chronic sinusitis
+GFR	glomerular filtration rate
+eGFR	estimated glomerular filtration rate~estimated GFR
+CrCl	creatinine clearance
+BUN	blood urea nitrogen
+KFRE	kidney failure risk equation
+NS?	nephrotic syndrome
+NS?	normal saline~isotonic saline
+LR	lactated Ringer's
+LR	likelihood ratio
+hyperK	hyperkalemia
+hypoK	hypokalemia
+hyperNa	hypernatremia
+hypoNa	hyponatremia
+hyperCa	hypercalcemia
+hypoCa	hypocalcemia
+HIF-PHI	hypoxia-inducible factor prolyl hydroxylase inhibitor~hypoxia-inducible factor-prolyl hydroxylase inhibitor
+UACR	urine albumin-to-creatinine ratio~urine albumin-creatinine ratio~urinary albumin-to-creatinine ratio~albumin-to-creatinine ratio~albumin-creatinine ratio
+UPCR	urine protein-to-creatinine ratio~urine protein-creatinine ratio~protein-to-creatinine ratio
+FENa~FeNa	fractional excretion of sodium
+FEUrea~FeUrea	fractional excretion of urea
+UA	urinalysis
+CRRT	continuous renal replacement therapy~continuous kidney replacement therapy
+CVVH	continuous venovenous hemofiltration~continuous veno-venous hemofiltration
+CVVHD	continuous venovenous hemodialysis~continuous veno-venous hemodialysis
+CVVHDF	continuous venovenous hemodiafiltration~continuous veno-venous hemodiafiltration
+RRT~KRT	renal replacement therapy~kidney replacement therapy
+RRT	rapid response team
+HD	hemodialysis
+HD	Huntington's disease
+PD	peritoneal dialysis
+PD	Parkinson's disease
+AVF!	arteriovenous fistula
+CIN	contrast-induced nephropathy~contrast nephropathy~contrast-associated nephropathy
+CIN	cervical intraepithelial neoplasia
+CA-AKI~CI-AKI	contrast-associated acute kidney injury~contrast-induced acute kidney injury
+UTI	urinary tract infection
+cUTI	complicated urinary tract infection~complicated UTI
+CAUTI	catheter-associated urinary tract infection~catheter-associated UTI
+ASB	asymptomatic bacteriuria
+BPH	benign prostatic hyperplasia~benign prostatic hypertrophy
+LUTS	lower urinary tract symptoms
+TURP	transurethral resection of the prostate
+PSA!	prostate-specific antigen
+PTLD	post-transplant lymphoproliferative disorder~posttransplant lymphoproliferative disorder
+RCC	renal cell carcinoma
+
+# --- Endocrine and metabolism ---
+DM	diabetes mellitus~diabetes
+DM	dermatomyositis
+T2DM~T2D~DM2	type 2 diabetes mellitus~type 2 diabetes~type II diabetes mellitus~type II diabetes
+T1DM~T1D~DM1	type 1 diabetes mellitus~type 1 diabetes~type I diabetes mellitus~type I diabetes
+GDM	gestational diabetes mellitus~gestational diabetes
+LADA	latent autoimmune diabetes in adults~latent autoimmune diabetes of adults
+MODY	maturity-onset diabetes of the young
+DKA	diabetic ketoacidosis
+HHS	hyperosmolar hyperglycemic state~hyperosmolar hyperglycemic syndrome~hyperosmolar hyperglycaemic state
+HbA1c~HgbA1c~A1c~A1C	hemoglobin A1c~glycated hemoglobin~glycosylated hemoglobin
+CGM	continuous glucose monitoring~continuous glucose monitor
+SMBG	self-monitoring of blood glucose
+GLP-1~GLP1	glucagon-like peptide-1~glucagon-like peptide 1
+GLP-1 RA~GLP1RA~GLP-1RA~GLP-1 receptor agonist~GLP-1 agonist	glucagon-like peptide-1 receptor agonist
+DPP-4 inhibitor~DPP4 inhibitor~DPP-4i~DPP4i	dipeptidyl peptidase-4 inhibitor
+TSH	thyroid-stimulating hormone~thyrotropin
+T4?	thyroxine
+T3?	triiodothyronine
+fT4~FT4	free thyroxine~free T4
+RAI	radioactive iodine~radioiodine
+TRAb	TSH receptor antibody~thyrotropin receptor antibody
+TPO	thyroid peroxidase
+TPO	thrombopoietin
+PTH	parathyroid hormone
+PTHrP	parathyroid hormone-related peptide~parathyroid hormone-related protein~PTH-related peptide~PTH-related protein
+PHPT	primary hyperparathyroidism
+FHH	familial hypocalciuric hypercalcemia
+MEN!	multiple endocrine neoplasia
+AI?	adrenal insufficiency~Addison's disease
+AI?	aortic regurgitation~aortic insufficiency
+CAH	congenital adrenal hyperplasia
+ACTH	adrenocorticotropic hormone~corticotropin
+CRH	corticotropin-releasing hormone
+PA?	primary aldosteronism~primary hyperaldosteronism~Conn's syndrome
+PA?	pulmonary artery
+ARR	aldosterone-to-renin ratio~aldosterone-renin ratio
+ARR	absolute risk reduction
+PCOS~PMOS	polycystic ovary syndrome~polycystic ovarian syndrome~polyendocrine metabolic ovarian syndrome
+GH?	growth hormone
+IGF-1	insulin-like growth factor 1~insulin-like growth factor-1
+FSH	follicle-stimulating hormone
+LH	luteinizing hormone~luteinising hormone
+GnRH	gonadotropin-releasing hormone
+SHBG	sex hormone-binding globulin
+hCG	human chorionic gonadotropin~beta-hCG
+BMD	bone mineral density
+DXA~DEXA	dual-energy x-ray absorptiometry~bone densitometry
+FRAX	fracture risk assessment tool
+BMI	body mass index
+MASLD~NAFLD	metabolic dysfunction-associated steatotic liver disease~nonalcoholic fatty liver disease~non-alcoholic fatty liver disease~fatty liver disease
+MASH!~NASH	metabolic dysfunction-associated steatohepatitis~nonalcoholic steatohepatitis~non-alcoholic steatohepatitis
+MetALD	metabolic dysfunction- and alcohol-associated liver disease~metabolic dysfunction and alcohol-associated liver disease
+MetS	metabolic syndrome
+HRT~MHT	menopausal hormone therapy~hormone replacement therapy~postmenopausal hormone therapy
+APS-1~APS1~APECED	autoimmune polyglandular syndrome type 1~autoimmune polyendocrine syndrome type 1
+APS-2~APS2	autoimmune polyglandular syndrome type 2~autoimmune polyendocrine syndrome type 2
+POI	primary ovarian insufficiency~premature ovarian insufficiency~premature ovarian failure
+DHEA-S~DHEAS	dehydroepiandrosterone sulfate
+CS?	Cushing's syndrome~hypercortisolism
+AVS	adrenal vein sampling
+RAIU	radioactive iodine uptake
+MNG	multinodular goiter~multinodular goitre
+OGTT	oral glucose tolerance test
+FPG	fasting plasma glucose
+DDAVP	desmopressin
+
+# --- Digestive system and liver ---
+GI	gastrointestinal
+GERD~GORD	gastroesophageal reflux disease~gastro-esophageal reflux disease~acid reflux
+FIB-4	fibrosis-4 index~fibrosis-4
+PUD	peptic ulcer disease~peptic ulcer
+GIB	gastrointestinal bleeding~gastrointestinal bleed~gastrointestinal hemorrhage~GI bleeding~GI bleed
+UGIB	upper gastrointestinal bleeding~upper gastrointestinal bleed~upper gastrointestinal hemorrhage~upper GI bleeding~upper GI bleed
+LGIB	lower gastrointestinal bleeding~lower gastrointestinal bleed~lower gastrointestinal hemorrhage~lower GI bleeding~lower GI bleed
+IBD	inflammatory bowel disease
+UC?	ulcerative colitis
+CD	Crohn's disease
+CD	celiac disease
+IBS	irritable bowel syndrome
+IBS-D	diarrhea-predominant irritable bowel syndrome~irritable bowel syndrome with diarrhea
+IBS-C	constipation-predominant irritable bowel syndrome~irritable bowel syndrome with constipation
+SIBO	small intestinal bacterial overgrowth~small bowel bacterial overgrowth
+SBO	small bowel obstruction
+SBO	skull base osteomyelitis
+EoE	eosinophilic esophagitis
+H. pylori	Helicobacter pylori
+CDI~C. diff~C. difficile~C. difficile infection	Clostridioides difficile infection~Clostridium difficile infection~Clostridioides difficile~Clostridium difficile
+FMT	fecal microbiota transplantation~fecal microbiota transplant
+HE!	hepatic encephalopathy
+HCC	hepatocellular carcinoma~hepatocellular cancer
+TIPS!	transjugular intrahepatic portosystemic shunt
+EVL?	endoscopic variceal ligation~variceal band ligation~variceal ligation
+MELD!	model for end-stage liver disease
+ALF?	acute liver failure~fulminant hepatic failure
+ACLF	acute-on-chronic liver failure
+AIH	autoimmune hepatitis
+PBC	primary biliary cholangitis~primary biliary cirrhosis
+PSC	primary sclerosing cholangitis
+ALD?	alcohol-associated liver disease~alcoholic liver disease~alcohol-related liver disease
+AH?	alcohol-associated hepatitis~alcoholic hepatitis
+PVT	portal vein thrombosis~portal venous thrombosis
+SAAG	serum-ascites albumin gradient~serum ascites albumin gradient
+HVPG	hepatic venous pressure gradient
+LVP	large-volume paracentesis
+BRTO	balloon-occluded retrograde transvenous obliteration
+PSVD	porto-sinusoidal vascular disorder
+HPS	hepatopulmonary syndrome
+HAV~hep A	hepatitis A virus~hepatitis A
+HBV~hep B	hepatitis B virus~hepatitis B
+HCV~hep C	hepatitis C virus~hepatitis C
+HDV	hepatitis D virus~hepatitis D~hepatitis delta
+HEV	hepatitis E virus~hepatitis E
+HBsAg	hepatitis B surface antigen
+AST	aspartate aminotransferase
+AST	antimicrobial susceptibility testing
+ALT	alanine aminotransferase
+ALP	alkaline phosphatase
+GGT	gamma-glutamyl transferase~gamma-glutamyltransferase
+LFT	liver function test~liver test~liver biochemistries
+DILI	drug-induced liver injury
+EGD~OGD	esophagogastroduodenoscopy~upper endoscopy
+ERCP	endoscopic retrograde cholangiopancreatography
+MRCP	magnetic resonance cholangiopancreatography
+EUS	endoscopic ultrasound~endoscopic ultrasonography
+HIDA	hepatobiliary iminodiacetic acid~cholescintigraphy~hepatobiliary scintigraphy
+POEM!	peroral endoscopic myotomy~per-oral endoscopic myotomy
+PPI	proton pump inhibitor~proton-pump inhibitor
+H2RA	histamine-2 receptor antagonist~H2 receptor antagonist~H2 blocker
+PEG?	percutaneous endoscopic gastrostomy
+PEG?	polyethylene glycol
+TPN	total parenteral nutrition~parenteral nutrition
+CRC	colorectal cancer~colon cancer
+FIT!	fecal immunochemical test~fecal immunochemical testing
+FOBT	fecal occult blood test~fecal occult blood testing
+FAP	familial adenomatous polyposis
+HNPCC	Lynch syndrome~hereditary nonpolyposis colorectal cancer~hereditary non-polyposis colorectal cancer
+IPMN	intraductal papillary mucinous neoplasm
+NET!	neuroendocrine tumor~neuroendocrine neoplasm
+pNET	pancreatic neuroendocrine tumor
+GIST!	gastrointestinal stromal tumor
+AMI	acute mesenteric ischemia
+RUQ	right upper quadrant
+LUQ	left upper quadrant
+RLQ	right lower quadrant
+LLQ	left lower quadrant
+UDCA	ursodeoxycholic acid~ursodiol
+BRBPR	bright red blood per rectum~hematochezia
+AMA	antimitochondrial antibody~anti-mitochondrial antibody
+AMA	against medical advice
+LES?	lower esophageal sphincter
+GOO!	gastric outlet obstruction
+GAVE!	gastric antral vascular ectasia
+CTP?	Child-Turcotte-Pugh~Child-Pugh
+TACE	transarterial chemoembolization
+UBT	urea breath test
+NGT~NG tube	nasogastric tube
+
+# --- Infection ---
+HIV	human immunodeficiency virus
+AIDS!	acquired immunodeficiency syndrome~acquired immune deficiency syndrome
+ART!~HAART~cART	antiretroviral therapy~antiretroviral treatment
+PrEP	pre-exposure prophylaxis
+PEP!	post-exposure prophylaxis
+IRIS!	immune reconstitution inflammatory syndrome
+OI?	opportunistic infection
+NRTI	nucleoside reverse transcriptase inhibitor~nucleoside/nucleotide reverse transcriptase inhibitor
+NNRTI	non-nucleoside reverse transcriptase inhibitor
+INSTI	integrase strand transfer inhibitor~integrase inhibitor
+STI~STD	sexually transmitted infection~sexually transmitted disease
+PID	pelvic inflammatory disease
+PID	primary immunodeficiency~inborn error of immunity
+BV	bacterial vaginosis
+HSV	herpes simplex virus~herpes simplex
+HSE	herpes simplex encephalitis~herpes simplex virus encephalitis~HSV encephalitis
+VZV	varicella-zoster virus~varicella zoster virus~varicella zoster
+HZ?	herpes zoster~shingles
+PHN	postherpetic neuralgia~post-herpetic neuralgia
+CMV	cytomegalovirus
+EBV~HHV-4	Epstein-Barr virus
+IM?	infectious mononucleosis~mononucleosis
+IM?	intramuscular
+HHV-8~KSHV	human herpesvirus 8~Kaposi sarcoma-associated herpesvirus
+HHV-6	human herpesvirus 6
+HPV	human papillomavirus
+RSV	respiratory syncytial virus
+hMPV~HMPV	human metapneumovirus
+HTLV-1	human T-lymphotropic virus type 1~human T-cell leukemia virus type 1~human T-cell lymphotropic virus type 1
+JCV~JCPyV	JC virus~JC polyomavirus
+BKV~BKPyV	BK virus~BK polyomavirus
+WNV	West Nile virus
+COVID-19~COVID~SARS-CoV-2	coronavirus disease 2019~severe acute respiratory syndrome coronavirus 2
+MERS~MERS-CoV	Middle East respiratory syndrome
+PML	progressive multifocal leukoencephalopathy
+MRSA	methicillin-resistant Staphylococcus aureus~methicillin-resistant S. aureus~meticillin-resistant Staphylococcus aureus
+MSSA	methicillin-susceptible Staphylococcus aureus~methicillin-susceptible S. aureus~methicillin-sensitive Staphylococcus aureus
+SAB	Staphylococcus aureus bacteremia~S. aureus bacteremia~Staphylococcus aureus bloodstream infection~S. aureus bloodstream infection
+SAB	spontaneous abortion~miscarriage
+VRSA	vancomycin-resistant Staphylococcus aureus~vancomycin-resistant S. aureus
+VRE	vancomycin-resistant enterococcus~vancomycin-resistant enterococci
+CoNS!	coagulase-negative staphylococci~coagulase-negative staphylococcus
+ESBL	extended-spectrum beta-lactamase
+CRE	carbapenem-resistant Enterobacterales~carbapenem-resistant Enterobacteriaceae
+CRAB!	carbapenem-resistant Acinetobacter baumannii~carbapenem-resistant A. baumannii
+CRPA	carbapenem-resistant Pseudomonas aeruginosa~carbapenem-resistant P. aeruginosa
+DTR?	difficult-to-treat resistance~difficult-to-treat resistant
+MDR	multidrug-resistant~multi-drug-resistant~multidrug resistance
+MDRO	multidrug-resistant organism~multi-drug-resistant organism
+XDR	extensively drug-resistant~extensive drug resistance
+KPC	Klebsiella pneumoniae carbapenemase
+GAS!	group A streptococcus~group A streptococcal~group A strep~Streptococcus pyogenes~S. pyogenes
+GBS	group B streptococcus~group B streptococcal~group B strep~Streptococcus agalactiae~S. agalactiae
+GBS	Guillain-Barré syndrome~acute inflammatory demyelinating polyneuropathy
+VGS	viridans group streptococci~viridans streptococci~viridans group streptococcus
+GNR~GNB	gram-negative rod~gram-negative bacilli~gram-negative bacillus
+GPC	gram-positive cocci
+S. aureus~staph aureus	Staphylococcus aureus
+staph	Staphylococcus~staphylococcal~staphylococci
+strep	Streptococcus~streptococcal~streptococci
+strep throat	streptococcal pharyngitis~group A streptococcal pharyngitis
+S. epidermidis	Staphylococcus epidermidis
+S. lugdunensis	Staphylococcus lugdunensis
+S. pneumoniae	Streptococcus pneumoniae~pneumococcus~pneumococcal
+E. faecalis	Enterococcus faecalis
+E. faecium	Enterococcus faecium
+E. coli	Escherichia coli
+K. pneumoniae	Klebsiella pneumoniae
+P. aeruginosa	Pseudomonas aeruginosa
+A. baumannii	Acinetobacter baumannii
+S. maltophilia	Stenotrophomonas maltophilia
+H. influenzae~H. flu	Haemophilus influenzae
+M. catarrhalis	Moraxella catarrhalis
+N. meningitidis	Neisseria meningitidis~meningococcus~meningococcal
+N. gonorrhoeae	Neisseria gonorrhoeae~gonococcus~gonococcal
+GC?	gonorrhea~gonococcal infection
+C. trachomatis	Chlamydia trachomatis
+T. pallidum	Treponema pallidum
+L. monocytogenes	Listeria monocytogenes
+L. pneumophila	Legionella pneumophila
+M. pneumoniae	Mycoplasma pneumoniae
+C. perfringens	Clostridium perfringens
+C. botulinum	Clostridium botulinum
+C. jejuni	Campylobacter jejuni
+B. burgdorferi	Borrelia burgdorferi
+B. henselae	Bartonella henselae
+C. burnetii	Coxiella burnetii
+B. fragilis	Bacteroides fragilis
+C. acnes	Cutibacterium acnes~Propionibacterium acnes
+C. albicans	Candida albicans
+C. auris	Candida auris~Candidozyma auris
+C. glabrata	Candida glabrata~Nakaseomyces glabratus
+C. neoformans	Cryptococcus neoformans
+A. fumigatus	Aspergillus fumigatus
+H. capsulatum	Histoplasma capsulatum
+T. gondii	Toxoplasma gondii
+T. cruzi	Trypanosoma cruzi
+P. falciparum	Plasmodium falciparum
+P. vivax	Plasmodium vivax
+E. histolytica	Entamoeba histolytica
+S. stercoralis	Strongyloides stercoralis
+TB	tuberculosis~Mycobacterium tuberculosis~M. tuberculosis
+LTBI	latent tuberculosis infection~latent TB infection~latent tuberculosis~latent TB
+MDR-TB	multidrug-resistant tuberculosis~multidrug-resistant TB
+NTM	nontuberculous mycobacteria~non-tuberculous mycobacteria~nontuberculous mycobacterial~atypical mycobacteria
+MAC!~MAI!	Mycobacterium avium complex~Mycobacterium avium-intracellulare~Mycobacterium avium intracellulare
+PJP	Pneumocystis jirovecii pneumonia~Pneumocystis pneumonia~Pneumocystis carinii pneumonia
+PCP	Pneumocystis jirovecii pneumonia~Pneumocystis pneumonia~Pneumocystis carinii pneumonia
+PCP	primary care provider~primary care physician
+PCP	phencyclidine
+IPA?	invasive pulmonary aspergillosis
+IA?	invasive aspergillosis
+CPA?	chronic pulmonary aspergillosis
+CrAg	cryptococcal antigen
+BDG	beta-D-glucan~1,3-beta-D-glucan
+IGRA	interferon-gamma release assay~interferon gamma release assay~QuantiFERON
+TST~PPD	tuberculin skin test~tuberculin skin testing~purified protein derivative
+NAAT	nucleic acid amplification test~nucleic acid amplification testing
+PCR	polymerase chain reaction
+AFB	acid-fast bacilli~acid-fast bacillus
+MIC	minimum inhibitory concentration~minimal inhibitory concentration
+RPR	rapid plasma reagin
+VDRL	Venereal Disease Research Laboratory
+RADT	rapid antigen detection test
+RIPE!	rifampin isoniazid pyrazinamide ethambutol
+INH	isoniazid
+PZA	pyrazinamide
+TMP-SMX~TMP/SMX~SMX-TMP	trimethoprim-sulfamethoxazole~trimethoprim/sulfamethoxazole~co-trimoxazole~Bactrim
+pip-tazo~TZP	piperacillin-tazobactam~piperacillin/tazobactam~Zosyn
+FQ	fluoroquinolone
+PCN?	penicillin
+AmB	amphotericin B
+L-AmB	liposomal amphotericin B
+OPAT	outpatient parenteral antimicrobial therapy~outpatient parenteral antibiotic therapy
+TDM?	therapeutic drug monitoring
+BSI	bloodstream infection~bacteremia
+CLABSI	central line-associated bloodstream infection~central-line-associated bloodstream infection
+CRBSI	catheter-related bloodstream infection~central venous catheter-related bloodstream infection
+SSTI	skin and soft tissue infection~skin/soft tissue infection~skin and soft-tissue infection
+ABSSSI	acute bacterial skin and skin structure infection
+SSI?	surgical site infection
+NSTI	necrotizing soft tissue infection~necrotizing soft-tissue infection~necrotizing fasciitis
+PJI	prosthetic joint infection~periprosthetic joint infection
+DAIR	debridement, antibiotics, and implant retention~debridement antibiotics and implant retention
+DFI	diabetic foot infection
+cIAI	complicated intra-abdominal infection
+OM?	osteomyelitis
+OM?	otitis media
+AOM	acute otitis media
+OME	otitis media with effusion
+AOE	acute otitis externa~swimmer's ear
+ABRS	acute bacterial rhinosinusitis~acute bacterial sinusitis
+URI~URTI	upper respiratory tract infection~upper respiratory infection~common cold
+LRTI	lower respiratory tract infection
+PTA?	peritonsillar abscess
+TSS	toxic shock syndrome
+STSS	streptococcal toxic shock syndrome
+RMSF	Rocky Mountain spotted fever
+STEC~EHEC	Shiga toxin-producing Escherichia coli~Shiga toxin-producing E. coli~enterohemorrhagic Escherichia coli~enterohemorrhagic E. coli
+ETEC	enterotoxigenic Escherichia coli~enterotoxigenic E. coli
+TD?	traveler's diarrhea~travelers' diarrhea~traveller's diarrhoea
+FUO~PUO	fever of unknown origin~pyrexia of unknown origin
+HCPS~HPS	hantavirus cardiopulmonary syndrome~hantavirus pulmonary syndrome
+HFMD	hand, foot, and mouth disease~hand-foot-mouth disease
+FN?	febrile neutropenia~neutropenic fever
+SOT	solid organ transplant~solid organ transplantation~solid-organ transplant
+HBOT	hyperbaric oxygen therapy~hyperbaric oxygen
+HBIG	hepatitis B immune globulin~hepatitis B immunoglobulin
+MMR	measles, mumps, and rubella~measles mumps rubella
+MMR	mismatch repair
+PCV	pneumococcal conjugate vaccine
+PPSV23	pneumococcal polysaccharide vaccine~23-valent pneumococcal polysaccharide vaccine
+Tdap	tetanus, diphtheria, and pertussis~tetanus diphtheria pertussis~tetanus toxoid, reduced diphtheria toxoid, and acellular pertussis
+RZV	recombinant zoster vaccine~Shingrix
+LP	lumbar puncture
+LP	lichen planus
+CSF	cerebrospinal fluid
+ABM	acute bacterial meningitis~bacterial meningitis
+AFM	acute flaccid myelitis
+ADA?	adenosine deaminase
+BCG	bacillus Calmette-Guérin
+KOH	potassium hydroxide
+CVC	central venous catheter~central line
+PICC	peripherally inserted central catheter
+EVD	external ventricular drain
+EVD	Ebola virus disease
+VHF?	viral hemorrhagic fever
+IAI	intra-abdominal infection
+LGV	lymphogranuloma venereum
+OPSI	overwhelming post-splenectomy infection~overwhelming postsplenectomy infection
+ORS	oral rehydration solution
+PCT	procalcitonin
+PCT	porphyria cutanea tarda
+PPE?	personal protective equipment
+PPE?	parapneumonic effusion
+TAF	tenofovir alafenamide
+TDF	tenofovir disoproxil fumarate
+CTX?	ceftriaxone
+CTX?	cyclophosphamide
+vanc~vanco	vancomycin
+azithro	azithromycin
+doxy	doxycycline
+dapto	daptomycin
+
+# --- Nervous system ---
+CVA?	stroke~cerebrovascular accident
+CVA?	costovertebral angle
+AIS?	acute ischemic stroke~ischemic stroke
+ICH	intracerebral hemorrhage~intracranial hemorrhage~hemorrhagic stroke
+SAH	subarachnoid hemorrhage
+SDH	subdural hematoma~subdural hemorrhage
+EDH	epidural hematoma
+TIA	transient ischemic attack
+LVO	large vessel occlusion~large-vessel occlusion
+NIHSS	National Institutes of Health Stroke Scale~NIH Stroke Scale
+MCA	middle cerebral artery
+PCA	posterior cerebral artery
+PCA	patient-controlled analgesia
+ACA?	anterior cerebral artery
+ICA?	internal carotid artery
+CEA	carotid endarterectomy
+CEA	carcinoembryonic antigen
+MG!	myasthenia gravis
+LEMS	Lambert-Eaton myasthenic syndrome~Lambert-Eaton syndrome
+CIDP	chronic inflammatory demyelinating polyneuropathy~chronic inflammatory demyelinating polyradiculoneuropathy
+ALS	amyotrophic lateral sclerosis~Lou Gehrig's disease
+AD?	Alzheimer's disease~Alzheimer disease dementia
+AD?	atopic dermatitis~atopic eczema
+LBD~DLB	Lewy body dementia~dementia with Lewy bodies
+FTD	frontotemporal dementia
+NPH?	normal-pressure hydrocephalus~normal pressure hydrocephalus
+MCI	mild cognitive impairment
+CJD	Creutzfeldt-Jakob disease
+NMOSD~NMO	neuromyelitis optica spectrum disorder~neuromyelitis optica
+BPPV	benign paroxysmal positional vertigo
+ICP	intracranial pressure
+CPP	cerebral perfusion pressure
+IIH	idiopathic intracranial hypertension~pseudotumor cerebri
+RCVS	reversible cerebral vasoconstriction syndrome
+PRES	posterior reversible encephalopathy syndrome
+CVST~CVT	cerebral venous sinus thrombosis~cerebral venous thrombosis
+EEG	electroencephalogram~electroencephalography
+EMG	electromyography~electromyogram
+NCS?	nerve conduction study~nerve conduction studies
+SE?	status epilepticus
+AED	antiseizure medication~anti-seizure medication~antiepileptic drug~anti-epileptic drug~anticonvulsant
+AED	automated external defibrillator
+ASM	antiseizure medication~anti-seizure medication~antiepileptic drug
+RLS	restless legs syndrome~restless leg syndrome
+TBI	traumatic brain injury
+CNS	central nervous system
+CN?	cranial nerve
+MMSE	Mini-Mental State Examination
+MoCA	Montreal Cognitive Assessment
+SCI	spinal cord injury
+SEA!	spinal epidural abscess
+ADEM	acute disseminated encephalomyelitis
+HA?	headache
+MOH	medication-overuse headache~medication overuse headache
+PNES	psychogenic nonepileptic seizure~psychogenic non-epileptic seizure~functional seizure
+NMS	neuroleptic malignant syndrome
+MRI	magnetic resonance imaging
+SNHL	sensorineural hearing loss
+GTC	generalized tonic-clonic
+NCSE	nonconvulsive status epilepticus~non-convulsive status epilepticus
+WE!	Wernicke's encephalopathy
+SSPE	subacute sclerosing panencephalitis
+VP shunt	ventriculoperitoneal shunt
+ME/CFS	myalgic encephalomyelitis/chronic fatigue syndrome~chronic fatigue syndrome~myalgic encephalomyelitis
+
+# --- Blood and cancer ---
+IDA	iron deficiency anemia~iron-deficiency anemia
+ACD?~AOCD	anemia of chronic disease~anemia of inflammation~anemia of chronic inflammation
+ACD?	allergic contact dermatitis
+ITP	immune thrombocytopenia~immune thrombocytopenic purpura~idiopathic thrombocytopenic purpura
+TTP	thrombotic thrombocytopenic purpura
+TTP	time to positivity
+HUS	hemolytic uremic syndrome~hemolytic-uremic syndrome
+aHUS	atypical hemolytic uremic syndrome~complement-mediated hemolytic uremic syndrome
+TMA	thrombotic microangiopathy
+MAHA	microangiopathic hemolytic anemia
+DIC	disseminated intravascular coagulation
+HIT!	heparin-induced thrombocytopenia
+VITT	vaccine-induced immune thrombotic thrombocytopenia~vaccine-induced immune thrombocytopenia and thrombosis
+AIHA	autoimmune hemolytic anemia
+DAT	direct antiglobulin test~direct Coombs test~Coombs test
+DAT	diphtheria antitoxin
+PNH	paroxysmal nocturnal hemoglobinuria
+G6PD	glucose-6-phosphate dehydrogenase
+VOC~VOE	vaso-occlusive crisis~vaso-occlusive episode~vaso-occlusive pain crisis
+HU?	hydroxyurea
+MDS	myelodysplastic syndrome~myelodysplastic neoplasm~myelodysplasia
+MPN	myeloproliferative neoplasm~myeloproliferative disorder
+PV	polycythemia vera
+PV	pemphigus vulgaris
+ET!	essential thrombocythemia
+ET!	essential tremor
+PMF	primary myelofibrosis~myelofibrosis
+CML	chronic myeloid leukemia~chronic myelogenous leukemia
+CLL	chronic lymphocytic leukemia
+SLL	small lymphocytic lymphoma
+AML	acute myeloid leukemia~acute myelogenous leukemia
+ALL!	acute lymphoblastic leukemia~acute lymphocytic leukemia
+APL	acute promyelocytic leukemia
+ATRA	all-trans retinoic acid~tretinoin
+ATO	arsenic trioxide
+HL?	Hodgkin's lymphoma~classical Hodgkin lymphoma
+NHL	non-Hodgkin's lymphoma
+DLBCL	diffuse large B-cell lymphoma
+MALT!	mucosa-associated lymphoid tissue
+MM!	multiple myeloma~plasma cell myeloma~myeloma
+MGUS	monoclonal gammopathy of undetermined significance
+WM	Waldenström macroglobulinemia~Waldenström's macroglobulinemia
+AL amyloidosis~AL amyloid	light-chain amyloidosis~immunoglobulin light chain amyloidosis
+ATTR	transthyretin amyloidosis~amyloidosis transthyretin
+HLH	hemophagocytic lymphohistiocytosis
+MAS!	macrophage activation syndrome
+VWD~vWD	von Willebrand disease~von Willebrand's disease
+VWF~vWF	von Willebrand factor
+INR	international normalized ratio~international normalised ratio
+PT!?	prothrombin time
+PT!?	physical therapy
+aPTT~PTT	activated partial thromboplastin time~partial thromboplastin time
+FFP	fresh frozen plasma
+PCC	prothrombin complex concentrate
+RBC~pRBC~PRBC	red blood cell~red cell~packed red blood cell~erythrocyte
+WBC	white blood cell~leukocyte~white cell
+CBC~FBC	complete blood count~full blood count
+Hgb~Hb	hemoglobin
+Hct~HCT	hematocrit
+MCV	mean corpuscular volume
+ANC	absolute neutrophil count
+TRALI	transfusion-related acute lung injury
+TACO!	transfusion-associated circulatory overload
+FNHTR	febrile nonhemolytic transfusion reaction~febrile non-hemolytic transfusion reaction
+AHTR	acute hemolytic transfusion reaction
+DHTR	delayed hemolytic transfusion reaction
+TLS	tumor lysis syndrome
+G-CSF~GCSF	granulocyte colony-stimulating factor~filgrastim
+ESA	erythropoiesis-stimulating agent
+EPO	erythropoietin
+HSCT~HCT~SCT~BMT	hematopoietic stem cell transplantation~hematopoietic stem cell transplant~hematopoietic cell transplantation~hematopoietic cell transplant~bone marrow transplant~bone marrow transplantation~stem cell transplant~stem cell transplantation
+GVHD~GvHD	graft-versus-host disease
+ICANS	immune effector cell-associated neurotoxicity syndrome
+CAR-T~CAR T	chimeric antigen receptor T-cell~chimeric antigen receptor T cell therapy
+ICI	immune checkpoint inhibitor~checkpoint inhibitor
+irAE	immune-related adverse event
+TKI	tyrosine kinase inhibitor
+SCC?	squamous cell carcinoma
+SCC?	spinal cord compression
+BCC	basal cell carcinoma
+MSCC~MESCC	malignant spinal cord compression~metastatic spinal cord compression~metastatic epidural spinal cord compression~malignant epidural spinal cord compression
+CUP!	cancer of unknown primary~carcinoma of unknown primary
+DCIS	ductal carcinoma in situ
+LCIS	lobular carcinoma in situ
+HER2	human epidermal growth factor receptor 2
+EGFR	epidermal growth factor receptor
+NSCLC	non-small cell lung cancer~non-small-cell lung cancer~non-small cell lung carcinoma
+SCLC	small cell lung cancer~small-cell lung cancer~small cell lung carcinoma
+PET!	positron emission tomography
+FNA	fine-needle aspiration~fine needle aspiration
+AFP	alpha-fetoprotein
+AFP	acute flaccid paralysis
+HHT	hereditary hemorrhagic telangiectasia~Osler-Weber-Rendu
+FVL	factor V Leiden
+APS	antiphospholipid syndrome~antiphospholipid antibody syndrome
+APS	autoimmune polyglandular syndrome~autoimmune polyendocrine syndrome
+IVIG	intravenous immunoglobulin~intravenous immune globulin
+PLEX~TPE	plasma exchange~plasmapheresis~therapeutic plasma exchange
+CHIP!	clonal hematopoiesis of indeterminate potential
+PRCA	pure red cell aplasia
+LDH	lactate dehydrogenase
+AA?	aplastic anemia
+HES	hypereosinophilic syndrome
+HES	hydroxyethyl starch
+MMA	methylmalonic acid
+
+# --- Joints, muscles and autoimmune disease ---
+RA	rheumatoid arthritis
+RA	right atrium~right atrial
+OA	osteoarthritis~degenerative joint disease
+SLE	systemic lupus erythematosus~lupus
+SSc	systemic sclerosis~scleroderma
+SRC	scleroderma renal crisis
+SS?	Sjögren's syndrome~Sjögren's disease
+SS?	serotonin syndrome
+MCTD	mixed connective tissue disease
+UCTD	undifferentiated connective tissue disease
+CTD?	connective tissue disease
+PM?	polymyositis
+IBM?	inclusion body myositis
+IMNM	immune-mediated necrotizing myopathy~necrotizing autoimmune myopathy
+GCA	giant cell arteritis~temporal arteritis
+PMR	polymyalgia rheumatica
+AAV	ANCA-associated vasculitis~antineutrophil cytoplasmic antibody-associated vasculitis
+GPA	granulomatosis with polyangiitis~Wegener's granulomatosis
+EGPA	eosinophilic granulomatosis with polyangiitis~Churg-Strauss syndrome
+MPA?	microscopic polyangiitis
+PAN!	polyarteritis nodosa
+IgAV~HSP?	IgA vasculitis~Henoch-Schönlein purpura
+PsA	psoriatic arthritis
+SpA	spondyloarthritis~spondyloarthropathy
+ReA	reactive arthritis
+CPPD	calcium pyrophosphate deposition disease~calcium pyrophosphate deposition~calcium pyrophosphate dihydrate~pseudogout
+MSU?	monosodium urate
+FMF	familial Mediterranean fever
+AOSD	adult-onset Still's disease
+IgG4-RD	IgG4-related disease
+RF?	rheumatoid factor
+anti-CCP~CCP~ACPA	anti-cyclic citrullinated peptide~cyclic citrullinated peptide~anti-citrullinated protein antibody
+ANA	antinuclear antibody~antinuclear antibodies
+dsDNA~anti-dsDNA	double-stranded DNA~anti-double-stranded DNA
+ANCA	antineutrophil cytoplasmic antibody~antineutrophil cytoplasmic antibodies~anti-neutrophil cytoplasmic antibody
+MPO	myeloperoxidase
+PR3	proteinase 3
+aPL	antiphospholipid antibody~antiphospholipid antibodies
+LAC!	lupus anticoagulant
+ESR	erythrocyte sedimentation rate~sedimentation rate
+CRP	C-reactive protein
+CK~CPK	creatine kinase~creatine phosphokinase
+NSAID	nonsteroidal anti-inflammatory drug~non-steroidal anti-inflammatory drug~nonsteroidal antiinflammatory drug
+DMARD	disease-modifying antirheumatic drug~disease-modifying anti-rheumatic drug
+MTX	methotrexate
+HCQ	hydroxychloroquine
+AZA	azathioprine
+MMF	mycophenolate mofetil~mycophenolate
+RTX	rituximab
+TNF	tumor necrosis factor~tumour necrosis factor
+TNFi~TNF inhibitor~anti-TNF	tumor necrosis factor inhibitor~tumor necrosis factor-alpha inhibitor
+IL	interleukin
+IFN	interferon
+CTS	carpal tunnel syndrome
+DISH!	diffuse idiopathic skeletal hyperostosis
+ACL	anterior cruciate ligament
+LBP	low back pain
+CRPS	complex regional pain syndrome
+AVN	avascular necrosis~osteonecrosis
+AVN	atrioventricular node~AV node
+
+# --- Allergy and skin ---
+HAE	hereditary angioedema
+CSU	chronic spontaneous urticaria~chronic idiopathic urticaria~chronic urticaria
+MCAS	mast cell activation syndrome
+CVID	common variable immunodeficiency~common variable immune deficiency
+SCID	severe combined immunodeficiency
+CGD	chronic granulomatous disease
+SJS	Stevens-Johnson syndrome
+TEN!	toxic epidermal necrolysis
+DRESS!~DIHS	drug reaction with eosinophilia and systemic symptoms~drug rash with eosinophilia and systemic symptoms~drug-induced hypersensitivity syndrome
+AGEP	acute generalized exanthematous pustulosis
+SCAR!	severe cutaneous adverse reaction
+EM?	erythema multiforme
+EM?	erythema migrans
+PG!?	pyoderma gangrenosum
+HS?	hidradenitis suppurativa
+AK	actinic keratosis
+CRSwNP	chronic rhinosinusitis with nasal polyps~chronic rhinosinusitis with nasal polyposis
+EPI?	epinephrine~adrenaline
+
+# --- Mental health and substance use ---
+MDD	major depressive disorder~major depression
+GAD	generalized anxiety disorder
+PTSD	posttraumatic stress disorder~post-traumatic stress disorder
+OCD	obsessive-compulsive disorder
+BPD	borderline personality disorder
+BPD	bronchopulmonary dysplasia
+ADHD	attention-deficit/hyperactivity disorder~attention deficit hyperactivity disorder
+AUD	alcohol use disorder
+OUD	opioid use disorder
+SUD	substance use disorder
+MOUD~MAT!	medication for opioid use disorder~medications for opioid use disorder~medication-assisted treatment
+AWS?	alcohol withdrawal syndrome~alcohol withdrawal
+DTs!	delirium tremens
+CIWA	Clinical Institute Withdrawal Assessment
+SSRI	selective serotonin reuptake inhibitor
+SNRI	serotonin-norepinephrine reuptake inhibitor~serotonin and norepinephrine reuptake inhibitor
+TCA	tricyclic antidepressant
+MAOI	monoamine oxidase inhibitor
+ECT	electroconvulsive therapy
+CBT	cognitive behavioral therapy~cognitive-behavioral therapy
+SI?	suicidal ideation
+PHQ-9	Patient Health Questionnaire-9~Patient Health Questionnaire
+BZD	benzodiazepine
+EtOH	alcohol~ethanol
+
+# --- Women's health ---
+HELLP	hemolysis, elevated liver enzymes, and low platelets~hemolysis, elevated liver enzymes, low platelets
+AFLP	acute fatty liver of pregnancy
+AUB	abnormal uterine bleeding
+OCP~COC	oral contraceptive pill~combined oral contraceptive~oral contraceptive
+IUD	intrauterine device
+LARC	long-acting reversible contraception~long-acting reversible contraceptive
+GSM	genitourinary syndrome of menopause~vulvovaginal atrophy
+PPH	postpartum hemorrhage~post-partum hemorrhage
+PMDD	premenstrual dysphoric disorder
+HG!?	hyperemesis gravidarum
+ASC-US~ASCUS	atypical squamous cells of undetermined significance
+HSIL	high-grade squamous intraepithelial lesion
+LSIL	low-grade squamous intraepithelial lesion
+
+# --- Eyes, geriatrics, evidence and general ---
+AACG	acute angle-closure glaucoma~angle-closure glaucoma
+POAG	primary open-angle glaucoma
+AMD~ARMD	age-related macular degeneration~macular degeneration
+CRAO	central retinal artery occlusion
+CRVO	central retinal vein occlusion
+DR!?	diabetic retinopathy
+ADL	activities of daily living~activity of daily living
+IADL	instrumental activities of daily living
+DNR	do not resuscitate~do-not-resuscitate
+ACP?	advance care planning
+GOC	goals of care
+USPSTF	US Preventive Services Task Force~United States Preventive Services Task Force
+NNT	number needed to treat
+NNH	number needed to harm
+RR?	relative risk~risk ratio
+RR?	respiratory rate
+HR?	heart rate
+HR?	hazard ratio
+RCT	randomized controlled trial~randomised controlled trial~randomized trial
+CI?	confidence interval
+CI?	cardiac index
+PPV	positive predictive value
+NPV	negative predictive value
+ITT	intention-to-treat~intention to treat
+QI?	quality improvement
+PDSA	plan-do-study-act~plan do study act
+SDOH	social determinants of health
+BMP	basic metabolic panel
+CMP	comprehensive metabolic panel
+BNP	B-type natriuretic peptide~brain natriuretic peptide
+NT-proBNP	N-terminal pro-B-type natriuretic peptide~N-terminal pro-brain natriuretic peptide
+UDS	urine drug screen~urine toxicology
+CT?	computed tomography
+CTA	CT angiography~computed tomography angiography
+US!?	ultrasound~ultrasonography~sonography
+POCUS	point-of-care ultrasound~point-of-care ultrasonography
+APAP	acetaminophen~paracetamol~Tylenol
+NAC	N-acetylcysteine~acetylcysteine
+CO?	carbon monoxide
+CO?	cardiac output
+LAST!	local anesthetic systemic toxicity
+IV*	intravenous
+SNF	skilled nursing facility
+norepi	norepinephrine~noradrenaline
+amio	amiodarone
+dilt	diltiazem
+metop	metoprolol
+chemo	chemotherapy
+echo	echocardiogram~echocardiography
+trach	tracheostomy
+rhabdo	rhabdomyolysis
+sarcoid	sarcoidosis
+osteo?	osteomyelitis
+ppx*	prophylaxis
+SC?*~SQ?*~subQ*	subcutaneous
+ENT	ear, nose, and throat~otolaryngology
+abx*	antibiotic
+tx?*	treatment
+dx*	diagnosis
+ddx*	differential diagnosis
+workup*~work-up*~w/u*	evaluation~diagnostic evaluation
+sx*	symptom
+mgmt*	management

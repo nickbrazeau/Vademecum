@@ -37,6 +37,7 @@ describe('the exam reports card', () => {
     const calls = stubApi([])
     render(<ExamReports onChanged={() => undefined} />)
     expect(await screen.findByText(/sends its text to Source’s own model connection/)).toBeInTheDocument()
+    expect(screen.queryByText(/Nothing else: no notes, no sources, no answers/)).not.toBeInTheDocument()
     const file = new File(['Infectious Disease: 38th percentile'], 'ite.txt', { type: 'text/plain' })
     await userEvent.upload(screen.getByLabelText('Add a score report'), file)
     await userEvent.click(screen.getByRole('button', { name: 'Add and read it' }))

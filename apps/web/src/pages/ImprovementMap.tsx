@@ -513,15 +513,6 @@ export function ImprovementMap({ reloadToken, onNavigate }: { reloadToken: numbe
         </section>
       ) : null}
 
-      <section className="card" aria-labelledby="strengths-heading">
-        <h2 id="strengths-heading">Strong and weak, and why</h2>
-        {strengths.result.state === 'loading' ? <p className="muted">Reading…</p> : null}
-        {strengths.result.state === 'failed' ? <p className="muted small">Not readable right now. {strengths.result.error.message}</p> : null}
-        {strengths.result.state === 'ready' ? <StrengthsView strengths={strengths.result.value} /> : null}
-      </section>
-
-      <ExamReports onChanged={reloadBoth} />
-
       <details className="card toggle-card" aria-labelledby="flags-heading">
         <summary>
           <h2 id="flags-heading">Everything you have flagged</h2>
@@ -540,6 +531,16 @@ export function ImprovementMap({ reloadToken, onNavigate }: { reloadToken: numbe
           <FlagGroups flags={flags.result.value} onChanged={reloadBoth} />
         ) : null}
       </details>
+
+      <section className="card" aria-labelledby="strengths-heading">
+        <h2 id="strengths-heading">Improvement Finder</h2>
+        {strengths.result.state === 'loading' ? <p className="muted">Reading…</p> : null}
+        {strengths.result.state === 'failed' ? <p className="muted small">Not readable right now. {strengths.result.error.message}</p> : null}
+        {strengths.result.state === 'ready' ? <StrengthsView strengths={strengths.result.value} /> : null}
+      </section>
+
+      <ExamReports onChanged={reloadBoth} />
+
       <p className="muted small map-footnote">
         * Size is open flags; colour is the specialty, and each legend entry switches its topics on or off. A dashed ring is an
         area an exam report placed below the mark. A line means one learning point was filed under both topics. Where things sit

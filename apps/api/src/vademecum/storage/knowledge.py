@@ -1,0 +1,150 @@
+"""Site-scoped common knowledge repository.
+
+The repository is intentionally separate from a resident workspace. It is
+indexed once per site. A director stages located passages for review. Publication
+atomically replaces the previous version. Resident data never belongs here.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from ..db import transaction
+from .common import content_hash, new_id, utc_now
+from .sources import ConflictError
+
+ALLOWED_LICENSES = frozenset({"public_domain", "open_license", "institution_owned"})
+ALLOWED_SOURCE_KINDS = frozenset({"guideline", "lecture", "review", "note", "other"})
+
+
+@dataclass(frozen=True)
+class KnowledgeHit:
+    id: str
+    title: str
+    locator: str
+    snippet: str
+    document_id: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def ensure_site_and_resident(
+    connection: sqlite3.Connection,
+    *,
+    site_id: str,
+    site_name: str,
+    resident_id: str,
+) -> None:
+    """Create the site membership used by the authenticated request.
+
+    The resident id is internal authentication context and is never returned by
+    the API. A later SSO/invitation integration will own these records instead.
+    """
+    now = utc_now()
+    with transaction(connection) as tx:
+        tx.execute(
+            "INSERT INTO sites (id, name, created_at, updated_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at",
+            (site_id, site_name, now, now),
+        )
+        tx.execute(
+            "INSERT INTO site_residents (resident_id, site_id, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT(resident_id) DO NOTHING",
+            (resident_id, site_id, now, now),
+        )
+
+
+def add_document(
+    connection: sqlite3.Connection,
+    *,
+    site_id: str,
+    title: str,
+    source_kind: str,
+    license: str,
+    chunks: list[tuple[str, str]],
+    attribution: str = "",
+    replaces_id: str | None = None,
+    staged: bool = False,
+) -> str:
+    """Add a licensed document and its chunks, indexing each chunk once."""
+    if license not in ALLOWED_LICENSES:
+        raise ValueError("the common repository accepts only approved material licenses")
+    if source_kind not in ALLOWED_SOURCE_KINDS:
+        raise ValueError("the common repository source kind is not supported")
+    if not chunks or any(not locator.strip() or not body.strip() for locator, body in chunks):
+        raise ValueError("a knowledge document needs non-empty located chunks")
+    document_id = new_id("doc")
+    now = utc_now()
+    if staged and not attribution.strip():
+        raise ValueError("Provide attribution for the source.")
+    digest = content_hash(title, source_kind, license, attribution, *(part for chunk in chunks for part in chunk))
+    with transaction(connection, immediate=True) as tx:
+        previous = tx.execute(
+            "SELECT id, version, content_hash, study_area FROM knowledge_documents"
+            " WHERE site_id = ? AND title = ? COLLATE NOCASE ORDER BY version DESC LIMIT 1",
+            (site_id, title),
+        ).fetchone()
+        if (previous["id"] if previous else None) != replaces_id:
+            raise ConflictError("version_changed", "Open the latest version before adding a revision.")
+        if previous and previous["content_hash"] == digest:
+            raise ConflictError("duplicate_source", "That version is already in the library.")
+        version = previous["version"] + 1 if previous else 1
+        if previous and not staged:
+            raise ValueError("Revisions require director review.")
+        tx.execute(
+            "INSERT INTO knowledge_documents "
+            "(id, site_id, title, source_kind, license, content_hash, created_at, updated_at,"
+            " version, status, attribution, rights_confirmed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (document_id, site_id, title, source_kind, license, digest, now, now,
+             version, "held" if staged else "active", attribution, now if staged else None),
+        )
+        if previous and previous["study_area"]:
+            tx.execute(
+                "UPDATE knowledge_documents SET study_area = ?, rights_confirmed_at = NULL WHERE id = ?",
+                (previous["study_area"], document_id),
+            )
+        for index, (locator, body) in enumerate(chunks):
+            chunk_id = new_id("chn")
+            tx.execute(
+                "INSERT INTO knowledge_chunks "
+                "(id, document_id, chunk_index, locator, body, content_hash, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (chunk_id, document_id, index, locator, body, content_hash(locator, body), now),
+            )
+            tx.execute(
+                "INSERT INTO knowledge_fts (chunk_id, site_id, title, locator, body) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (chunk_id, site_id, title, locator, body),
+            )
+    return document_id
+
+
+def search(
+    connection: sqlite3.Connection,
+    *,
+    site_id: str,
+    query: str,
+    limit: int = 10,
+) -> list[KnowledgeHit]:
+    """Deterministic site-filtered FTS search; no resident data is included."""
+    rows = connection.execute(
+        "SELECT f.chunk_id, f.locator, f.title, f.body, c.document_id "
+        "FROM knowledge_fts AS f JOIN knowledge_chunks AS c ON c.id = f.chunk_id "
+        "JOIN program_documents AS d ON d.id = c.document_id AND d.site_id=f.site_id "
+        "WHERE f.site_id = ? AND d.status = 'active' AND knowledge_fts MATCH ? "
+        "ORDER BY bm25(knowledge_fts), f.chunk_id LIMIT ?",
+        (site_id, query, limit),
+    ).fetchall()
+    return [
+        KnowledgeHit(
+            id=row["chunk_id"],
+            title=row["title"],
+            locator=row["locator"],
+            snippet=row["body"][:400],
+            document_id=row["document_id"],
+        )
+        for row in rows
+    ]
