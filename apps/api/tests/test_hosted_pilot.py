@@ -11,7 +11,6 @@ from hosted import (
     answer,
     auth,
     make_flag,
-    pilot,  # noqa: F401 - a fixture
     publish,
     read,
     ready_bundle,
@@ -19,6 +18,9 @@ from hosted import (
     start,
     submit,
     visibility,
+)
+from hosted import (
+    pilot as pilot_fixture,  # noqa: F401 - registers the shared pilot fixture
 )
 from vademecum.app import create_app
 from vademecum.config import ConfigError, Settings
@@ -450,7 +452,7 @@ def test_no_personal_build_jobs_and_no_literature_after_access_ends(tmp_path):
             assert provider.queries == ["study design"]
 
 def test_group_topics_require_a_real_review_explicit_choice_and_browser(pilot, monkeypatch):
-    from datetime import datetime, time, timezone
+    from datetime import datetime, time
 
     from vademecum import review_topics
 
@@ -487,7 +489,7 @@ def test_group_topics_require_a_real_review_explicit_choice_and_browser(pilot, m
     for j in range(11):
         board.contribute("north_internal", f"synthetic-{j}", "Evidence appraisal" if j < 4 else "Cardiology", today)
     later = review_topics.week_start(today) + timedelta(days=8)
-    monkeypatch.setattr(review_topics, "now", lambda: datetime.combine(later, time.min, tzinfo=timezone.utc))
+    monkeypatch.setattr(review_topics, "now", lambda: datetime.combine(later, time.min, tzinfo=UTC))
     previous = pilot.get(url, headers=auth("peer"))
     assert previous.json() == {
         "topics": ["Cardiology", "Evidence appraisal"], "shared": False, "choices": [], "demo": False,
@@ -702,6 +704,151 @@ def test_incomplete_legacy_citations_block_the_section_and_changed_citations_voi
         assert read(pilot, flag)["status"] == "ready"
         db.execute("UPDATE knowledge_documents SET title='Changed title'")
         assert pilot.post("/api/director/study-context", headers=director, json={"terms": "masking"}).json()["sources"] == []
+
+
+def test_revising_legacy_text_cannot_release_excluded_passages_or_lose_their_history(pilot):
+    from vademecum.ingest.study_notes import Note
+    from vademecum.storage import curriculum, study_notes
+
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        for number, (name, credits) in enumerate((
+            ("Methods", [(0, 1, "Book, p. 2"), (1, 1, "Lecture slides")]),
+            ("Statistics", [(0, 1, "Handbook 2024")]),
+            ("Atlas", [(0, 1, "Illustration 2")]),
+            ("Scan", [(0, 1, "Book.pdf, page 7 (OCR)")]),
+            ("Uncited", []),
+        )):
+            title_credit = name in ("Statistics", "Atlas", "Scan")
+            first = f"{name}\n\nThe opening paragraph." if title_credit else "The opening paragraph."
+            note = Note(name, "Design", [
+                ("One", first), ("Two", "Allocation examples."), ("Three", "The closing paragraph."),
+            ], credits)
+            study_notes.stage(db, "north_internal", note, digest=f"{number + 1:064x}", size=32,
+                              license="public_domain", attribution="Fictional", rights_confirmed=True)
+            original = next(d for d in curriculum.documents(db, "north_internal") if d["title"] == name + " · Design")
+            active = curriculum.change_status(db, "north_internal", original["id"], status="active", revision=1,
+                                              review_confirmed=True)
+            assert active["note_reference_list"] == title_credit
+            assert active["eligible"] == {"Methods": [0], "Statistics": [0, 1, 2]}.get(name, [])
+            # A changed location, order or type cannot drop a media credit or give a new paragraph the title's list.
+            next_version = stage(pilot, title=active["title"], replaces_id=active["id"], source_kind="review", chunks=[
+                {"locator": "Moved", "body": "Allocation examples."},
+                {"locator": "Opening", "body": first},
+                {"locator": "Edited", "body": "An edited closing paragraph."},
+            ])
+            second = curriculum.change_status(db, "north_internal", next_version["id"], status="active", revision=1,
+                                              review_confirmed=True)
+            assert not second["note_reference_list"]
+            assert second["eligible"] == {"Methods": [1], "Statistics": [0, 1]}.get(name, [])
+            if name == "Methods":
+                assert second["credits"][0] == {"chunk_index": 0, "paragraph": 1, "credit": "Lecture slides"}
+            assert curriculum.document(db, "north_internal", original["id"])["credits"] == active["credits"]
+            # A completely rewritten legacy note does not become a credit-free, unrestricted document.
+            revised = stage(pilot, title=active["title"], replaces_id=second["id"], source_kind="other")
+            third = curriculum.change_status(db, "north_internal", revised["id"], status="active", revision=1,
+                                             review_confirmed=True)
+            assert not third["credits"] and third["eligible"] == []
+
+
+def test_a_quote_cannot_join_two_paragraphs_that_were_sent_separately(pilot):
+    body = "Record retention.\n\nExplain how missing observations were handled."
+    publish(pilot, title="Follow-up", chunks=[{"locator": "Exercise", "body": body}])
+    flag = make_flag(pilot, "retention", topic=None)
+    pending = start(pilot, flag).json()
+    changed = answer(pending)
+    changed["explanation"][0]["quote"] = " ".join(body.split())
+    assert submit(pilot, flag, changed).json()["error"]["code"] == "quote_not_found"
+    assert submit(pilot, flag, answer(pending)).json()["status"] == "needs_check"
+
+
+def test_a_long_section_yields_a_whole_excerpt_for_the_question_and_the_same_one_at_review(pilot):
+    opening = "Allocation is concealed before enrollment. " * 130
+    last = "Follow-up includes a retention analysis. " * 27
+    body = opening.strip() + "\n\n" + last.strip()
+    assert 6000 < len(body) < 12000
+    doc = publish(pilot, title="Study methods", chunks=[{"locator": "A chapter", "body": body}])
+    left = start(pilot, make_flag(pilot, "allocation", topic=None)).json()["sources"]
+    assert left == [{"title": "Study methods", "handle": "E1", "text": opening.strip()}]
+    flag = make_flag(pilot, "retention analysis", topic=None)
+    pending = start(pilot, flag).json()
+    assert pending["sources"] == [{"title": "Study methods", "handle": "E1", "text": last.strip()}]
+    bad = answer(pending)
+    bad["explanation"][0]["quote"] = "Allocation is concealed before enrollment."
+    assert submit(pilot, flag, bad).json()["error"]["code"] == "quote_not_found"
+    assert submit(pilot, flag, answer(pending)).json()["status"] == "needs_check"
+    check = pilot.post(flag + "/bundle/check/start", headers=auth("learner"), json={}).json()
+    assert check["sources"] == pending["sources"]
+    done = pilot.post(flag + "/bundle/check", headers=auth("learner"),
+                      json={"turn": check["turn"], "overall": "sound"})
+    assert done.json()["status"] == "ready"
+    visibility(pilot, doc, "held")
+    assert read(pilot, flag) == {"status": "outdated"}
+
+
+def test_a_reference_list_on_the_title_line_covers_the_whole_note(pilot):
+    from vademecum.ingest.study_notes import Note
+    from vademecum.storage import study_notes
+
+    director = auth("faculty")
+    made = iter(range(1, 100))
+
+    def eligible(name, first, credit, more=(), paragraph=1):
+        """A note of three sections, cited on its first paragraph and wherever `more` says, once activated.
+
+        The earlier import stored a teaching note this way: the title alone as the first paragraph.
+        """
+        with closing(connect(pilot.app.state.common_database_path)) as db:
+            note = Note(name, "Methods", [
+                ("Teaching summary", f"{first}\n\nAllocation is concealed before masking."),
+                ("Key points", "Masking protects the assessment.\n\nReport who was masked."),
+                ("Pitfalls", "Unmasking is rarely reported."),
+            ], [(0, paragraph, credit), *more])
+            study_notes.stage(db, "north_internal", note, digest=f"{next(made):064x}", size=32,
+                              license="public_domain", attribution="Fictional", rights_confirmed=True)
+        doc, = (d for d in pilot.get("/api/director/sources", headers=director).json() if d["title"] == f"{name} · Methods")
+        return pilot.patch("/api/director/sources/" + doc["id"], headers=director,
+                           json={"status": "active", "revision": 1, "review_confirmed": True}).json()["eligible"]
+
+    # The first paragraph is the title itself, so its citation is the note's own reference list.
+    assert eligible("Trial masking", "Trial masking", "- [Society statement 2024]\n- [Methods handbook]") == [0, 1, 2]
+    assert eligible("Masked trials · Design", "Masked trials", "[Society statement 2024]") == [0, 1, 2]
+    # A prefix without the category separator or a credit on paragraph two is not the title-line list.
+    assert eligible("Allocation methods", "Allocation", "Handbook 2024") == []
+    assert eligible("Enrollment", "Enrollment", "Handbook", paragraph=2) == []
+    # Each explicit media indicator in the list keeps the whole note out.
+
+    for number, media in enumerate((
+            "[Society statement 2024], [Lecture.pptx, slide 3]", "figure.png, image (OCR)",
+            "- [Society statement 2024]\n- [Grand rounds.key]", "[Society statement 2024], [Cardiology PowerPoint]",
+            "[Noon conference slides 2023]", "[Handbook]\nSlide 4 of the noon lecture", "[Lecture (slide 3)]",
+            "[Atlas.bmp]", "[Template.potx]", "[Scan.pdf, image 4]", "[Slide deck, Dr. A]", "[Journal, Figure 2]",
+            "[Grand Rounds Presentation 2023]", "[Speaker notes]", "[Clinical photographs, 3rd ed.]", "[scan.heif]",
+            "GrepMed", "Fig. 3", "Figs 2 and 3", "Clinical photo", "Power Point", "Deck", "Keynote", "Lecture",
+            "Infographic", "Screenshot", "Diagram", "Illustration", "Grand rounds", "Poster", "OCR", "Picture",
+            "Conference PPT", "slides", "Presentation", "PowerPoint", "Speaker notes", "Atlas.pptx", "x.ppsx", "x.odp",
+            "x.key", "x.png", "x.jpg", "x.jpeg", "x.webp", "x.gif", "x.tiff", "x.svg", "x.heic", "x.bmp", "x.avif",
+            "x.sldx", "x.mp4", "[Handbook] and [Image 3]", "Journal, FIGURE 3", "[Book] and [Figure 1]")):
+        assert eligible(f"Media {number}", f"Media {number}", media) == [], media
+    # A list covers a note only when it is everything the note cites. Beside other citations each section answers for itself.
+    assert eligible("Mixed", "Mixed", "[Book]", [(1, 1, "L.pptx, slide 1"), (1, 2, "L.pptx, slide 2")]) == []
+    assert eligible("Partly", "Partly", "[Book]", [(1, 1, "Text, p. 2")]) == []
+    assert eligible("Each", "Each", "[Book]", [(0, 2, "Text, p. 1"), (2, 1, "Text, p. 9")]) == [0, 2]
+    # A citation on an ordinary first paragraph still covers that paragraph alone, and marks are not a citation.
+    assert eligible("Plain masking", "Plain masking is described here.", "Book, p. 7") == []
+    assert eligible("Cased masking", "cased masking", "Book, p. 7") == []
+    for number, blank in enumerate(("\n", "\t", "\u00a0", "-", "[]", "?")):
+        assert eligible(f"Blank {number}", f"Blank {number}", blank) == [], repr(blank)
+    assert eligible("", "", "[Book]") == []
+    sent = start(pilot, make_flag(pilot, "masking", topic=None)).json()
+    assert {item["title"] for item in sent["sources"]} == {"Trial masking · Methods", "Masked trials · Design · Methods", "Each · Methods"}
+    assert "Masking protects the assessment.\n\nReport who was masked." in [item["text"] for item in sent["sources"]]
+    assert "Society statement" not in str(sent) and "handbook" not in str(sent)
+    assert eligible("Study design", "Study design", "[Insights into Imaging], [https://example.invalid/guide]") == [0, 1, 2]
+    assert eligible("Page recognition", "Intro", "Text", [(0, 2, "Book.pdf, page 7 (OCR)")]) == [0]
+    assert eligible("Bad recognition", "Intro", "Text", [(0, 2, "Book.pdf, page unknown (OCR)")]) == []
+    assert eligible("Scanned list", "Scanned list", "Book.pdf, page 7 (OCR)") == []
+    assert eligible("Plain citation", "Intro", "GrepMed", [(0, 2, "Book, page 7")]) == []
+    assert eligible("Missing citation", "Intro", "[]", [(0, 2, "Book, page 7")]) == []
 
 
 @pytest.mark.parametrize("content", [

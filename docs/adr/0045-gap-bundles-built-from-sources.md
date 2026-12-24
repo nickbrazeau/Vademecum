@@ -35,9 +35,15 @@ A correction is added beside the source it disputes. The original is not changed
 
 The director chose this on 23 December 2026 in place of a hold on every proposal. Machine text can now become the source for a later bundle with no person reading it first. The periodic faculty audit of sources is the human check in this design, and the **Added by the second assistant** list is where that audit starts.
 
+### Machine text a director brings in
+
+For folder imports the director records rights for assistant use, attribution and an independent second assistant's check of each text before activation. Leave unresolved texts on hold. Identify machine-written passages and restored citations as such and state that faculty have not reviewed them. Preserve original files and review decisions in the director's private records.
+
+This is an operator procedure. The importer puts files on hold. It cannot infer authorship or establish that an independent review occurred. The proposal tools above apply to resident bundle proposals only.
+
 ## What this overrides
 
-- Source text now enters the resident's assistant conversation, under that edition's terms. This needs rights for assistant use on every active source. The director confirmed this for all active sources on 23 December 2026.
+- Source text now enters the resident's assistant conversation, under that edition's terms. This needs rights for assistant use on every active source. The director's 23 December 2026 confirmation covered the 2,914 sources active at that point.
 - No person reads a bundle before the resident does. The server checks quotes and structure, not clinical correctness. The second check is made by the same assistant in a separate turn. Never describe a bundle as approved, verified or clinically validated.
 - Flagging a gap is the resident's request to build. The earlier preview-and-consent step applies to personal builds only.
 - A bundle is generated practice kept per flag. It is not a bank: there is no schedule, score or due count.
@@ -50,6 +56,17 @@ The director chose this on 23 December 2026 in place of a hold on every proposal
 - The study-note routes, tools and table are gone. The director's library held no approved note. A library that does hold one stops at that migration, unchanged, so that nothing a person wrote is dropped unread.
 - The server reads the podcast aloud ([ADR 0046](0046-a-bundles-podcast-is-read-aloud-on-the-server.md)).
 - Residents are hosted in a virtual machine behind a tunnel on the director's own server ([ADR 0047](0047-hosted-in-a-virtual-machine-behind-a-tunnel.md)). The Cloudflare copy is not used for them.
+
+### The source repair of December 2026
+
+The 24 December repair preserved legacy passages and historical citations. Separate imports used the director's existing declarations for the original collection and program-owned machine drafts. The recorded activations were scripted. They do not document an individual faculty review of each source or a new rights decision for each paper.
+
+- **Original references.** Migrations 0009 and 0010 recognize a sole citation on the first paragraph of the first section when that paragraph is the exact title, optionally followed in the stored title by a middle dot and a category. This is the old card's Sources field. A list may be generic and says nothing about authorship. A media reference disqualifies the list. Paragraph citations elsewhere require a complete sequence of text credits per section. A revision inherits credits only for unchanged sections with one unambiguous original. The original keeps its history.
+- **Literature.** 650 separate sources contain 1,016 unchanged paragraphs with restored PubMed citations. Offline checks found all 1,413 quoted passages in the stored abstract bodies. A second assistant judged the matches from the title and up to the first 6,000 characters of each abstract. These checks do not establish that every claim follows from the paper.
+- **Machine-written reviews.** Among 483 filed reviews, 475 passed the initial second check. Three more were held after conflicting review findings. 472 remain active and 11 are held. The writers received topic names and some old section headings. The review used selective reference lookups. No faculty review is implied. A display test and a card with an image reference are also held.
+- **Excerpts.** A long section can supply a contiguous excerpt of up to 6,000 characters chosen for the flag. A turn binds both the section and that excerpt. Source quotations must occur literally within the text sent, including internal whitespace. The second check receives the same text.
+
+The library went from 3,927 eligible sections out of 9,973 in active sources to 5,723 out of 11,091. It holds 4,034 active sources and 53 on hold. Of 1,904 legacy topic names, 1,840 had usable text in their own note or a title or heading match, 57 had only a mention and seven lacked a full search match. A wider search returned a candidate for every name. Candidate retrieval measures search behavior, not teaching quality or completeness. See the [audit procedure](../director-library.md#sources-added-by-the-december-2026-repair).
 
 ## Not yet done
 

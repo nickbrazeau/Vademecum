@@ -8,6 +8,7 @@ prepared answer is stored or returned here.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from ..db import transaction
@@ -17,7 +18,7 @@ from .common import content_hash
 from .flags import Flag
 from .map import SPECIALTY_ALIASES
 from .sources import ConflictError
-from .terminology import Group, Question, broader
+from .terminology import Field, Group, Question, broader
 
 EXCERPT_CHARACTERS = 6000
 SECTIONS = 5
@@ -48,6 +49,10 @@ def _anchor(db: sqlite3.Connection, site: str, document_id: str, index: int) -> 
     digest = content_hash(row["title"], row["source_kind"], row["license"], row["attribution"],
                           *(part for pair in parts for part in pair))
     if row["source_hash"] != digest or not text_only(row["locator"], row["body"]):
+        return None
+    if len(row["body"]) > EXCERPT_CHARACTERS and any(
+        len(word) > EXCERPT_CHARACTERS for word in re.split("[ \n]", row["body"])
+    ):
         return None
     return dict(row)
 
@@ -150,11 +155,43 @@ def preview(db: sqlite3.Connection, site: str, topic: str) -> dict:
         }
 
 
-def _source(row: dict) -> dict:
+def _excerpt(body: str, flag: Flag) -> str:
+    """Choose a verbatim part of a long section, preferring whole paragraphs about the question."""
+    if len(body) <= EXCERPT_CHARACTERS:
+        return body
+    question = coverage.read(f"{flag.text} {flag.topic or ''}")
+    parts = []
+    rest = body
+    while len(rest) > EXCERPT_CHARACTERS:
+        # Imported sections are bounded at 12,000 characters. An unusually
+        # long paragraph can still be cut at a line, sentence or word.
+        for boundary in ("\n\n", "\n", ". ", " "):
+            cut = rest.rfind(boundary, 0, EXCERPT_CHARACTERS + 1)
+            if cut > 0:
+                cut += int(boundary == ". ")
+                break
+        else:
+            # Never invent the end of a word or send a fragment of a long token.
+            return ""
+        parts.append(rest[:cut].rstrip())
+        rest = rest[cut:].lstrip()
+    parts.append(rest)
+
+    def score(part: str) -> int:
+        field = Field(part)
+        return sum(need.met(field) for need in question.needs)
+
+    return max(parts, key=score)
+
+
+def _source(row: dict, flag: Flag) -> dict:
+    text = _excerpt(row["body"], flag)
+    digest = row["passage_hash"]
+    if text != row["body"]:
+        digest = content_hash(digest, text)  # The second check must see exactly the same excerpt.
     return {
         "document_id": row["doc"], "chunk_index": row["chunk_index"], "title": row["title"],
-        "passage_hash": row["passage_hash"], "revision": row["revision"],
-        "text": row["body"][:EXCERPT_CHARACTERS],
+        "passage_hash": digest, "revision": row["revision"], "text": text,
     }
 
 
@@ -167,18 +204,23 @@ def sources_for_flag(db: sqlite3.Connection, site: str, flag: Flag) -> list[dict
         topic = ""
     with coverage.AT_ONCE, transaction(db):
         rows = _chosen(db, site, topic, flag.text) if topic else []
-        return [_source(row) for row in rows or _chosen(db, site, flag.text, "")]
+        return [_source(row, flag) for row in rows or _chosen(db, site, flag.text, "")]
 
 
-def sources_by_reference(db: sqlite3.Connection, site: str, references: list[dict]) -> list[dict] | None:
+def sources_by_reference(
+    db: sqlite3.Connection, site: str, references: list[dict], flag: Flag,
+) -> list[dict] | None:
     """The same sections again, or None if any was held, replaced or changed."""
     out = []
     with transaction(db):
         for ref in references:
             row = _anchor(db, site, ref["document_id"], ref["chunk_index"])
-            if row is None or row["passage_hash"] != ref["passage_hash"] or row["revision"] != ref["revision"]:
+            if row is None or row["revision"] != ref["revision"]:
                 return None
-            out.append(_source(row))
+            source = _source(row, flag)
+            if source["passage_hash"] != ref["passage_hash"]:
+                return None
+            out.append(source)
     return out
 
 

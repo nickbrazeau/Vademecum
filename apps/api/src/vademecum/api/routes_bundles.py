@@ -25,8 +25,8 @@ from .deps import (
     get_workspace,
     require_desk,
     require_director,
-    require_reviewing_director,
     require_resident,
+    require_reviewing_director,
 )
 from .schemas import Strict
 
@@ -88,7 +88,7 @@ class Build(Strict):
     explanation: Annotated[list[Statement], Field(min_length=2, max_length=16)]
     flashcards: Annotated[list[Card], Field(min_length=3, max_length=12)]
     podcast_script: Annotated[list[Spoken], Field(min_length=2, max_length=MAX_LINES)]
-    pronunciations: Annotated[list[Pronunciation], Field(max_length=60)] = []
+    pronunciations: list[Pronunciation] = Field(default_factory=list, max_length=60)
 
 
 class Problem(Strict):
@@ -99,7 +99,7 @@ class Problem(Strict):
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=400)] = ""
 
     @model_validator(mode="after")
-    def outdated_names_a_source(self) -> "Problem":
+    def outdated_names_a_source(self) -> Problem:
         if self.kind == "source_outdated" and not (self.handle and self.note):
             raise ValueError("Name the source and say what changed.")
         return self
@@ -108,7 +108,7 @@ class Problem(Strict):
 class Check(Strict):
     turn: Turn
     overall: Literal["sound", "unsound"]
-    problems: Annotated[list[Problem], Field(max_length=20)] = []
+    problems: list[Problem] = Field(default_factory=list, max_length=20)
 
 
 class Decision(Strict):
@@ -121,7 +121,7 @@ class Verdict(Strict):
     reason: Literal["", "inaccurate", "outdated", "unsafe", "vague", "not_general", "restates_source"] = ""
 
     @model_validator(mode="after")
-    def rejection_has_a_reason(self) -> "Verdict":
+    def rejection_has_a_reason(self) -> Verdict:
         if (self.verdict == "reject") != bool(self.reason):
             raise ValueError("Give a reason for a rejection and only for a rejection.")
         return self
@@ -143,7 +143,7 @@ def shown(connection: sqlite3.Connection, common: sqlite3.Connection, site: str,
     reaches bundles that were already built.
     """
     references = bundles.ready_references(connection, flag)
-    current = references is None or gap_material.sources_by_reference(common, site, references) is not None
+    current = references is None or gap_material.sources_by_reference(common, site, references, flag) is not None
     return bundles.read(connection, flag, current=current)
 
 
@@ -188,7 +188,7 @@ def start_build(flag_id: str, payload: Empty, connection: Workspace, common: Pro
 def submit_build(flag_id: str, payload: Build, connection: Workspace, common: Program, site: Site) -> dict:
     flag = bundles.require_flag(connection, flag_id)
     references, _ = bundles.turn_references(connection, flag, "build", payload.turn)
-    sources = gap_material.sources_by_reference(common, site, references)
+    sources = gap_material.sources_by_reference(common, site, references, flag)
     return bundles.submit_build(connection, flag, payload.model_dump(), sources)
 
 
@@ -197,7 +197,7 @@ def start_check(flag_id: str, payload: Empty, connection: Workspace, common: Pro
     flag = bundles.require_flag(connection, flag_id)
     references = bundles.bundle_references(connection, flag)
     return bundles.start_check(
-        connection, flag, gap_material.sources_by_reference(common, site, references), gap_material.abbreviations(flag))
+        connection, flag, gap_material.sources_by_reference(common, site, references, flag), gap_material.abbreviations(flag))
 
 
 @resident.post("/flags/{flag_id}/bundle/check")
@@ -206,7 +206,7 @@ def submit_check(
 ) -> dict:
     flag = bundles.require_flag(connection, flag_id)
     references, _ = bundles.turn_references(connection, flag, "check", payload.turn)
-    sources = gap_material.sources_by_reference(common, site, references)
+    sources = gap_material.sources_by_reference(common, site, references, flag)
     outcome, offered = bundles.submit_check(connection, flag, payload.model_dump(), sources)
     if offered:
         proposals.record(common, site, offered)

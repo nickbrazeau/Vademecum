@@ -57,6 +57,46 @@ def ensure_site_and_resident(
         )
 
 
+def _carry_credits(
+    db: sqlite3.Connection, previous_id: str, document_id: str, chunks: list[tuple[str, str]],
+) -> None:
+    """Keep historical credits only for unchanged, unambiguous sections, even when reordered.
+
+    The old title-line list covers the old note only. For an unchanged
+    section its original list is still the credit for each paragraph.
+    """
+    original = db.execute(
+        "SELECT chunk_index, body FROM knowledge_chunks WHERE document_id=?", (previous_id,),
+    ).fetchall()
+    by_body: dict[str, int | None] = {}
+    for index, body in original:
+        by_body[body] = None if body in by_body else index
+    whole = db.execute(
+        "SELECT n.credit, EXISTS (SELECT 1 FROM media_credits m WHERE m.document_id=n.document_id)"
+        " FROM note_reference_lists n JOIN knowledge_documents d ON d.id=n.document_id"
+        " WHERE n.document_id=? AND d.version=1 AND d.source_kind='note'", (previous_id,),
+    ).fetchone()
+    if whole and whole[1]:
+        # The list was excluded as a whole. It cannot become ordinary paragraph
+        # citations by a revision. The original still holds the complete record.
+        return
+    for index, (_, body) in enumerate(chunks):
+        old = by_body.get(body)
+        if old is None:
+            continue
+        if whole:
+            db.executemany(
+                "INSERT INTO study_credits(document_id, chunk_index, paragraph, credit) VALUES (?,?,?,?)",
+                [(document_id, index, p, whole[0]) for p in range(1, body.count("\n\n") + 2)],
+            )
+        else:
+            db.execute(
+                "INSERT INTO study_credits(document_id, chunk_index, paragraph, credit)"
+                " SELECT ?, ?, paragraph, credit FROM study_credits WHERE document_id=? AND chunk_index=?",
+                (document_id, index, previous_id, old),
+            )
+
+
 def add_document(
     connection: sqlite3.Connection,
     *,
@@ -119,6 +159,8 @@ def add_document(
                 "VALUES (?, ?, ?, ?, ?)",
                 (chunk_id, site_id, title, locator, body),
             )
+        if previous and previous["study_area"]:
+            _carry_credits(tx, previous["id"], document_id, chunks)
     return document_id
 
 

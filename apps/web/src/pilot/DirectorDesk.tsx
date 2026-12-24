@@ -129,7 +129,7 @@ function SourceReview({ id, index: match, replace, back }: {
       {latest && doc.status === 'held' && <p className="warn">
         Check each passage and its attribution before activation. Active text can be sent to a resident’s assistant.{doc.version > 1 && ' Activation replaces the earlier version.'}
       </p>}
-      {visible && <p>A hold removes this version from matching. Bundles not yet checked that used it must be built again.</p>}
+      {visible && <p>A hold removes this version from matching and withdraws every bundle that used it, including ones residents have already read.</p>}
       <div className="actions">
         {(visible || latest && doc.status === 'held') &&
           <button className="button primary" disabled={action.busy || Boolean(doc.study_area && !visible && !confirmed)}
@@ -153,7 +153,7 @@ function SourceReview({ id, index: match, replace, back }: {
       <blockquote>{chunk.body}</blockquote>
       {doc.study_area && <StudyReferences doc={doc} index={index} />}
       {visible && !doc.eligible?.includes(index) && <p className="muted small">
-        Excluded from matching. Legacy articles need a permitted text citation for every paragraph in the section.
+        Excluded from matching. Check the original text references for this section or the whole note.
       </p>}
     </article>)}
   </div>

@@ -46,6 +46,10 @@ export function SourceEditor({ previous, goal, cancel, saved }: {
       <button type="button" className="button ghost" disabled={busy} onClick={cancel}>Cancel</button>
     </div>
     {goal && <div className="pilot-callout">For {goal.title} · Check for {goal.missing.join(', ') || goal.terms}</div>}
+    {previous?.study_area && <p className="warn">
+      Only unchanged passages keep their original citations. Edited passages without citations stay out of matching.
+      Review the whole version before activation, including any passages previously excluded.
+    </p>}
     <fieldset disabled={busy} className="pilot-columns">
       <section className="card">
         <h3>Source details</h3>

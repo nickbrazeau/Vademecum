@@ -45,4 +45,9 @@ def references(db: sqlite3.Connection, site: str, doc: str) -> dict:
         " JOIN knowledge_documents d ON d.id = c.document_id WHERE d.id = ? AND d.site_id = ?"
         " ORDER BY c.chunk_index, c.paragraph", (doc, site),
     )]
-    return {"credits": credits}
+    whole = db.execute(
+        "SELECT 1 FROM note_reference_lists n JOIN knowledge_documents d ON d.id=n.document_id"
+        " WHERE n.document_id=? AND d.site_id=? AND d.version=1 AND d.source_kind='note'"
+        " AND d.study_area IS NOT NULL", (doc, site),
+    ).fetchone()
+    return {"credits": credits, "note_reference_list": bool(whole)}

@@ -60,11 +60,13 @@ Making the gateway public needed changes that a private one could do without. Ea
 
 ### 6. The same software that was tested
 
-Each release installs the versions the tests ran with, and only files that match the recorded digests. A release that does not start is replaced by the one before it. Debian's security updates and Tailscale's own install every day, and the machine restarts at 04:30 when one needs it.
+Each release installs the versions the tests ran with, and only files that match the recorded digests. If the new release fails its health check, the installer tries the previous release. A forward-only database migration can make the previous release incompatible. Keep the pre-deployment backup. Debian's security updates and Tailscale's own install every day, and the machine restarts at 04:30 when one needs it.
 
 ### 7. Copies
 
 A copy of every database is made at 03:30, checked, and kept for 14 days inside the machine. `host.sh backup` brings one to the Mac, encrypted, with its key in the Keychain. `host.sh backup --test` unpacks the newest copy, checks every file and starts the API on it. A restore does the same before it replaces anything, moves the old records aside and ends every session. Time Machine skips the machine's disk, because a backup disk may not be encrypted.
+
+A first library copy and any pre-enrollment refresh send only a sanitized snapshot whose migration checksums match the release. The machine checks the bytes and enrollment again after both services stop. A local worker holds a lock against enrollment and backup across the swap and health check. It tries to return to the previous file on a failed start. A surviving recovery file blocks another change. Once any enrollment exists, including an ended one, only the hosted desk may change the serving library. The Mac preparation copy never syncs into it.
 
 ### 8. People
 
@@ -75,6 +77,20 @@ An invitation lets someone register and nothing more. The director then lets tha
 - **A Cloudflare tunnel.** Encryption ends at Cloudflare, which could then read the traffic. The director also ruled Cloudflare out.
 - **Opening a port on the router.** It publishes the home address and leaves certificates, scanning and floods to a laptop.
 - **Running on the Mac directly, or in Docker.** A fault in the gateway would then be a fault on a computer with email, documents and passwords on it.
+
+## Other ways in, compared in December 2026
+
+The private desk already works through a loopback-only SSH forward with `./scripts/host.sh open` before publication. It requires no third party. The hosted kit's only public option remains [Funnel](https://tailscale.com/docs/features/tailscale-funnel). Its name is tied to the tailnet and traffic has bandwidth limits. Check [Tailscale's plan terms](https://tailscale.com/pricing) for a program deployment.
+
+Use a public HTTPS endpoint on port 443 for ordinary remote [Claude](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp) and [ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) connectors. A private network between the director's devices does not provide that endpoint. Managed assistant tunnels are another possible connector route where available. Browser sign-in and the desk still need a reachable address.
+
+**Preferred alternative for evaluation.** Use a program-controlled name and a small public relay. The VM initiates a [WireGuard](https://www.wireguard.com/quickstart/) connection to the relay. The relay forwards TCP 443 over that connection. Only the tunnel interface may reach an HTTPS reverse proxy such as [Caddy](https://caddyserver.com/docs/automatic-https) inside the VM. TLS keys stay there. Keep the proxy separate from records and from the Vademecum account. No home router port, LAN route or shared folder is needed. The relay sees traffic metadata. A compromised relay or DNS account can interfere with traffic or certificate issuance. Evaluate DNS-based validation and [CAA account restrictions](https://letsencrypt.org/docs/caa/).
+
+**Managed alternative for evaluation.** With [Packetriot's custom domain mode](https://docs.packetriot.com/packetriot_cli/), run its client inside the VM. Confirm the certificate and traffic path for that exact configuration. Review the provider's terms, traffic limits and logging. Neither alternative is installed by the kit.
+
+Before a change, check program and network approval, the domain and the recurring cost. Test with synthetic data. Prove isolation, verify certificate renewal, check the gateway's trusted proxy boundary and ensure untrusted forwarded headers cannot defeat per-client throttles. Exercise sign-in, issuer and redirect URLs, passkeys, long assistant requests, reconnects, withdrawal of access, shutdown and backups. Choose the lasting name before enrollment when possible. A host change may require reconnecting assistants or registering passkeys again.
+
+The hosted gateway now allows 150 seconds of idle connection time. [Tailscale's proxy code](https://raw.githubusercontent.com/tailscale/tailscale/main/ipn/ipnlocal/serve.go) allows 90 seconds and [Uvicorn's default](https://uvicorn.dev/settings/) is five. Letting the proxy retire the connection first reduces a potential race on reuse. It does not establish the cause of any past failure or change a deadline on an active request.
 
 ## What was measured
 
@@ -93,7 +109,7 @@ The full workflow ran over HTTP against the machine with invented people: invita
 ## Limits
 
 - **A laptop is not a server.** Closing the lid puts it to sleep. After an unplanned restart the disk stays locked until someone signs in to the Mac, and the desk stays down until then. This suits a first tester or two. It does not suit 150 residents.
-- Funnel is a beta service with bandwidth limits that Tailscale does not publish. The public name appears in public certificate lists.
+- [Funnel](https://tailscale.com/docs/features/tailscale-funnel) has bandwidth limits that the operator cannot change. The public name appears in public certificate lists.
 - Someone who knows a handle can keep it from signing in for 15 minutes at a time. People already signed in are not affected.
 - The director can open anything in the machine, records included. No interface offers it, but nothing technical prevents it. Residents should know that.
 - One person operates this. Nobody is alerted when it stops.

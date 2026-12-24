@@ -2,28 +2,42 @@
 closed, and exercise the parts that handle records: the library's copy, the backups and their seal."""
 
 import ast
+import fcntl
+import hashlib
 import importlib.util
+import io
+import json
 import os
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tarfile
 import time
 import tomllib
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 
 import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
-
-from scripts import director_library, host
 from vademecum import pilot
 from vademecum.config import Settings
-from vademecum.db import COMMON_DATABASE_FILENAME, apply_migrations, connect
+from vademecum.db import (
+    COMMON_DATABASE_FILENAME,
+    apply_migrations,
+    common_migrations_dir,
+    connect,
+)
+from vademecum.db.migrate import discover
+from vademecum.storage import membership
 from vademecum_mcp.auth.store import AccessStore
+
+from deploy.vm import library as transfer
+from scripts import director_library, host
 
 KIT = Path(__file__).resolve().parents[1]
 SERVICES = ("vademecum-api", "vademecum-gateway", "vademecum-backup")
@@ -52,7 +66,7 @@ def test_the_machine_sees_nothing_of_the_mac_and_opens_no_port_on_it():
 
 def test_the_firewall_keeps_strangers_out_and_vademecum_in():
     chains = {name: [line.partition(" comment ")[0].strip() for line in body.splitlines() if line.strip() and "#" not in line]
-              for name, body in re.findall(r"  chain (\w+) \{\n(.*?)\n  \}", kit("firewall.nft"), re.S)}
+              for name, body in re.findall(r"  chain (\w+) \{\n(.*?)\n  \}", kit("firewall.nft"), re.DOTALL)}
     assert set(chains) == {"in", "through", "out"}
     assert all("policy drop;" in rules[0] for rules in chains.values()) and len(chains["through"]) == 1
     for rule in chains["in"][1:]:
@@ -77,8 +91,9 @@ def test_every_service_is_confined_and_the_gateway_never_sees_a_record():
         assert "\nUser=vademecum\n" in text and "\nMemoryDenyWriteExecute=yes\n" in text and f"{name}.service" in installs
     gateway = kit("vademecum-gateway.service")
     assert "\nTemporaryFileSystem=/var/lib/vademecum:ro\n" in gateway and "ReadWritePaths" not in gateway
-    assert re.findall(r"^Bind\w*Paths=(.*)$", gateway, re.M) == ["/var/lib/vademecum/mcp", "/var/lib/vademecum/.hosted-pilot"]
+    assert re.findall(r"^Bind\w*Paths=(.*)$", gateway, re.MULTILINE) == ["/var/lib/vademecum/mcp", "/var/lib/vademecum/.hosted-pilot"]
     assert "InaccessiblePaths=/var/lib/vademecum /var/backups/vademecum" in kit("tunnel.sh")
+    assert "flock --shared --wait 180 /var/lib/vademecum " in kit("vademecum-backup.service")
 
 
 def test_the_settings_are_the_pilots_and_hold_no_secret(tmp_path, monkeypatch):
@@ -162,6 +177,260 @@ def test_the_library_is_copied_without_sign_ins_and_the_original_is_only_read(tm
         empty.commit()
     with pytest.raises(host.Stop, match="not the director library"):
         host.hosted_library(tmp_path / "other.sqlite3", tmp_path / "second.sqlite3")
+
+
+class Machine:
+    """Run the real transfer code on disposable files. No test may contact Lima or start a service."""
+
+    def __init__(self, folder: Path, monkeypatch):
+        self.folder = folder
+        self.sent = []
+        self.truncate = False
+        self.during_stop = None
+        self.released = None
+        self.restarts = []
+        monkeypatch.setattr(transfer, "LIBRARY", folder / COMMON_DATABASE_FILENAME)
+        monkeypatch.setattr(transfer, "BEFORE", folder / (COMMON_DATABASE_FILENAME + ".before"))
+        monkeypatch.setattr(transfer, "services", self.services)
+        monkeypatch.setattr(transfer, "file_step", lambda *args: transfer.main(list(args)))
+        monkeypatch.setattr(host, "run", lambda *_, **__: pytest.fail("nothing may contact the VM"))
+        monkeypatch.setattr(host, "need_running", lambda: None)
+        for name in ("asked", "own", "inside", "as_vademecum"):
+            monkeypatch.setattr(host, name, getattr(self, name))
+
+    def services(self, action):
+        self.sent.append(action)
+        if action == "stop" and self.during_stop:
+            callback, self.during_stop = self.during_stop, None
+            return callback()
+        if action == "start" and self.restarts:
+            return self.restarts.pop(0)()
+        return True
+
+    def asked(self, database, question):
+        with closing(sqlite3.connect(f"{(self.folder / database).as_uri()}?mode=ro", uri=True)) as db:
+            return [list(row) for row in db.execute(question)]
+
+    def own(self, *command):
+        assert command[:3] == (f"{host.CURRENT}/venv/bin/python", "-I", "-c")
+        result = subprocess.check_output([sys.executable, *command[1:]], text=True)
+        return result if self.released is None else json.dumps(self.released)
+
+    def as_vademecum(self, *command, input, **options):
+        assert command[:4] == ("/usr/bin/python3", "-I", "/opt/vademecum/bin/library.py", "receive")
+        self.sent.append("receive")
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(input[:-1] if self.truncate else input)))
+            result = transfer.main(list(command[3:]))
+        return subprocess.CompletedProcess(command, result)
+
+    def inside(self, *command, **options):
+        assert command[:4] == ("systemd-run", "--quiet", "--wait", "--collect")
+        assert f"--unit=vademecum-library-{command[-3]}" in command
+        assert "IPAddressDeny=any" in command and "--pipe" not in command and "--pty" not in command
+        assert command[-7:-3] == ("/usr/bin/python3", "-I", "/opt/vademecum/bin/library.py", "install")
+        return subprocess.CompletedProcess(command, transfer.main(list(command[-4:])))
+
+
+@pytest.fixture
+def machine(tmp_path, monkeypatch):
+    monkeypatch.setattr(director_library, "BASE", tmp_path / "private")
+    root = director_library.prepare(tmp_path / "private")
+    records = tmp_path / "machine"
+    records.mkdir()
+    original = root / COMMON_DATABASE_FILENAME
+    host.hosted_library(original, records / COMMON_DATABASE_FILENAME)
+    drafts = tmp_path / "drafts"
+    drafts.mkdir()
+    (drafts / "seminar.txt").write_text("Commit to a prediction before looking at the result.")
+    assert director_library.run(["--stage", "--rights", "public_domain", "--attribution", "Fictional source",
+                                 "--confirm-rights", str(drafts)]) == 0
+    vm = Machine(records, monkeypatch)
+    vm.original = original
+    vm.first = transfer.LIBRARY.read_bytes()
+    mac = original.read_bytes()
+    yield vm
+    assert original.read_bytes() == mac
+
+
+def test_library_once_and_replace(machine, capsys):
+    with pytest.raises(host.Stop, match="already has a library"):
+        host.main(["library"])
+    assert not machine.sent
+    # Simulate the machine's first start, before it has a program.
+    with closing(sqlite3.connect(transfer.LIBRARY)) as db:
+        db.execute("DELETE FROM sites")
+        db.commit()
+    assert host.main(["library"]) == 0
+    assert machine.sent == ["receive", "stop", "start"]
+    assert "1 source," in capsys.readouterr().out
+    assert sorted(machine.folder.iterdir()) == [transfer.LIBRARY]
+    assert transfer.LIBRARY.stat().st_mode & 0o777 == 0o600
+    with closing(connect(transfer.LIBRARY)) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert db.execute("SELECT count(*) FROM site_residents").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM knowledge_documents").fetchone()[0] == 1
+    assert host.main(["library", "--replace"]) == 0
+
+
+def test_reported_totals_are_read_back_from_the_hosted_database(machine, monkeypatch):
+    def stale(database, query):
+        return [[0, 0, 0, 0]] if query == host.LIBRARY_TOTALS else machine.asked(database, query)
+
+    monkeypatch.setattr(host, "asked", stale)
+    with pytest.raises(host.Stop, match="hosted counts differ"):
+        host.main(["library", "--replace"])
+    assert machine.sent == ["receive", "stop", "start"]
+    assert machine.asked(COMMON_DATABASE_FILENAME, host.LIBRARY_TOTALS) == [[1, 0, 1, 0]]
+
+
+@pytest.mark.parametrize(("role", "status"), [("director", "active"), ("director", "suspended"), ("resident", "graduated")])
+def test_even_an_ended_enrollment_refuses_replacement_before_upload_and_after_stop(machine, role, status):
+    def enroll():
+        with closing(connect(transfer.LIBRARY)) as db:
+            membership.enroll(db, account="lrn_one", site_id=host.SITE, role=role, through=date(2099, 1, 1))
+            membership.set_status(db, site_id=host.SITE, account="lrn_one", status=status)
+        return True
+
+    machine.during_stop = enroll
+    for _ in range(2):
+        with pytest.raises(host.Stop, match="Someone is enrolled"):
+            host.main(["library", "--replace"])
+        assert machine.asked(COMMON_DATABASE_FILENAME, host.BUILT_ON) == [[1]]
+        assert machine.sent == ["receive", "stop", "start"]
+        assert not transfer.BEFORE.exists()
+
+
+def test_library_requires_the_same_migrations_on_both_sides(machine, tmp_path):
+    versions = {str(s.version): s.checksum for s in discover(common_migrations_dir())}
+    newest = max(versions, key=int)
+    for machine.released in ({**versions, newest: "wrong"}, {k: v for k, v in versions.items() if k != newest}):
+        with pytest.raises(host.Stop, match="host.sh deploy first"):
+            host.main(["library", "--replace"])
+    local = tmp_path / "damaged"
+    shutil.copy(machine.original, local)
+    with closing(sqlite3.connect(local)) as db:
+        db.execute("UPDATE schema_migrations SET checksum='changed' WHERE version=1")
+        db.commit()
+    with pytest.raises(host.Stop, match="Nothing was sent"):
+        host.hosted_library(local, tmp_path / "copy")
+    assert not machine.sent and transfer.LIBRARY.read_bytes() == machine.first
+
+
+@pytest.mark.parametrize("marker", [".local-director", ".hosted-pilot"])
+def test_only_a_dedicated_local_library_can_be_sent(machine, marker):
+    (machine.original.parent / marker).unlink()
+    with pytest.raises(host.Stop, match="dedicated director library"):
+        host.main(["library", "--replace"])
+    assert not machine.sent
+
+
+def test_a_backup_or_enrollment_prevents_the_swap_and_discards_the_upload(machine):
+    fd = os.open(machine.folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        with pytest.raises(host.Stop, match="offline"):
+            host.main(["library", "--replace"])
+    finally:
+        os.close(fd)
+    assert machine.sent == ["receive"]
+    assert list(machine.folder.iterdir()) == [transfer.LIBRARY]
+    assert transfer.LIBRARY.read_bytes() == machine.first
+
+
+def test_a_write_failure_leaves_no_partial_file_and_does_not_touch_other_uploads(machine, monkeypatch):
+    def disk_full(_fd):
+        raise OSError("No space left")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(transfer.os, "fsync", disk_full)
+        with pytest.raises(OSError, match="No space left"):
+            host.main(["library", "--replace"])
+    assert list(machine.folder.iterdir()) == [transfer.LIBRARY]
+    with pytest.raises(FileExistsError):
+        transfer.receive(transfer.LIBRARY, "0" * 64)
+    assert transfer.LIBRARY.read_bytes() == machine.first
+
+
+def test_partial_copy_cannot_stop_the_desk_or_replace_the_recovery_copy(machine):
+    machine.truncate = True
+    with pytest.raises(host.Stop, match="did not arrive whole"):
+        host.main(["library", "--replace"])
+    assert machine.sent == ["receive"]
+    machine.truncate = False
+    transfer.BEFORE.write_bytes(b"previous recovery")
+    with pytest.raises(host.Stop, match="previous library"):
+        host.main(["library", "--replace"])
+    assert transfer.BEFORE.read_bytes() == b"previous recovery"
+    assert transfer.LIBRARY.read_bytes() == machine.first and "stop" not in machine.sent
+    assert len(list(machine.folder.iterdir())) == 2
+
+
+def test_swap_rechecks_the_bytes_and_the_first_install_gate_with_the_services_down(machine):
+    def spoil():
+        next(machine.folder.glob("*.arriving")).write_bytes(b"cut short")
+        return True
+
+    machine.during_stop = spoil
+    with pytest.raises(host.Stop, match="did not arrive whole"):
+        host.main(["library", "--replace"])
+    assert machine.sent == ["receive", "stop", "start"]
+    other = machine.folder / "other"
+    other.write_bytes(b"another copy")
+    assert transfer.swap(other, hashlib.sha256(other.read_bytes()).hexdigest(), False) == transfer.OCCUPIED
+    assert transfer.LIBRARY.read_bytes() == machine.first
+
+
+def test_failed_stop_still_restarts_the_desk(machine):
+    machine.during_stop = lambda: False
+    with pytest.raises(host.Stop, match="offline"):
+        host.main(["library", "--replace"])
+    assert machine.sent == ["receive", "stop", "start"]
+    assert transfer.LIBRARY.read_bytes() == machine.first
+    assert sorted(machine.folder.iterdir()) == [transfer.LIBRARY]
+
+
+def test_unhealthy_library_is_rolled_back_only_after_stopping_again(machine):
+    def fail():
+        assert transfer.BEFORE.read_bytes() == machine.first
+        assert transfer.LIBRARY.read_bytes() != machine.first
+        for suffix in ("-wal", "-shm", "-journal"):
+            Path(f"{transfer.LIBRARY}{suffix}").write_bytes(b"from the newer library")
+        return False
+
+    machine.restarts = [fail]
+    with pytest.raises(host.Stop, match="one before it is back"):
+        host.main(["library", "--replace"])
+    assert machine.sent == ["receive", "stop", "start", "stop", "start"]
+    assert transfer.LIBRARY.read_bytes() == machine.first
+    assert sorted(machine.folder.iterdir()) == [transfer.LIBRARY]
+
+
+def test_a_failed_rollback_keeps_the_previous_library_and_refuses_to_clobber_it(machine):
+    def fail():
+        machine.during_stop = lambda: False
+        return False
+
+    machine.restarts = [fail]
+    with pytest.raises(host.Stop, match="recovery copy"):
+        host.main(["library", "--replace"])
+    with pytest.raises(host.Stop, match="previous library"):
+        host.main(["library", "--replace"])
+    assert transfer.BEFORE.read_bytes() == machine.first
+
+
+def test_crash_journal_is_applied_before_preserving_the_old_library(machine, tmp_path):
+    # Simulate a crash with committed changes still outside the main file.
+    live = tmp_path / "live"
+    shutil.copy(transfer.LIBRARY, live)
+    with closing(connect(live)) as db:
+        db.execute("UPDATE sites SET name='Last committed name'")
+        for suffix in ("", "-wal"):
+            shutil.copy(Path(f"{live}{suffix}"), Path(f"{transfer.LIBRARY}{suffix}"))
+    machine.restarts = [lambda: False]
+    with pytest.raises(host.Stop, match="one before it is back"):
+        host.main(["library", "--replace"])
+    assert machine.asked(COMMON_DATABASE_FILENAME, "SELECT name FROM sites") == [["Last committed name"]]
 
 
 # --- copies of the records --------------------------------------------------------------------

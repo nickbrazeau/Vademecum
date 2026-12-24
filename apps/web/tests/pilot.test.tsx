@@ -321,3 +321,25 @@ it('lists new material for the director with no resident detail and opens what w
   expect(await screen.findByRole('button', { name: 'Put on hold' })).toBeVisible()
   expect(paths.some(p => /flags|gaps|learner/.test(p))).toBe(false)
 })
+
+it('shows the note reference list on every passage and explains holds and revisions', async () => {
+  const doc = {
+    id: 'source', title: 'Study methods', version: 1, latest_version: 1, source_kind: 'note', study_area: 'Design',
+    license: 'institution_owned', attribution: 'Training program', revision: 2, status: 'active',
+    passage_count: 2, eligible_count: 2, eligible: [0, 1], note_reference_list: true,
+    chunks: [{ locator: 'Introduction', body: 'Study methods' }, { locator: 'Design', body: 'Masking' }],
+    credits: [{ chunk_index: 0, paragraph: 1, credit: 'Handbook, 2026' }]
+  }
+  hosted('director', { '/api/director/sources': [doc], '/api/director/sources/source': doc })
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: doc.title }))
+  expect(await screen.findByText(/withdraws every bundle/)).toBeVisible()
+  const references = screen.getAllByText(/References for this note/)
+  expect(references).toHaveLength(2)
+  await user.click(references[1]!)
+  expect(screen.getAllByText('Handbook, 2026')[1]).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'New version' }))
+  expect(screen.getByText(/Only unchanged passages keep their original citations/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Save for review' })).toBeDisabled()
+})

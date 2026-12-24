@@ -14,10 +14,10 @@ In **Sources**, filter by specialty, title or status. The summary separates acti
 
 ## Match a program topic
 
-Since [ADR 0045](adr/0045-gap-bundles-built-from-sources.md), activation is the only gate between a source and a resident's assistant. Sections of an active source can be sent to build a study bundle for a matching flag. No study note is written or approved.
+[ADR 0045](adr/0045-gap-bundles-built-from-sources.md) requires an active source **and** an eligible section. Each resident's assistant builds a new bundle for the flag. No pre-written note is sent.
 
 1. Open **Sources → Test a gap topic**. Use a short program topic, such as a learning objective. Never enter an actual resident question or patient information. This runs the same lookup as a bundle build without opening a resident workspace.
-2. Up to five sections can appear. These are what a resident's assistant would receive, as title and text only. Select one to inspect its original text, edition, location, citations and rights. If an expected section is missing, check for a missing paragraph credit or an excluded source. **Curriculum coverage** has a broader search for faculty objectives and examples.
+2. Up to five sections can appear. The assistant receives a title and a fenced excerpt per section. A long section may yield only part of its text, up to 6,000 characters. Select one to inspect its original text, edition, location, citations and rights. If an expected section is missing, check for a missing paragraph credit or an excluded source. **Curriculum coverage** has a broader search for faculty objectives and examples.
 3. **Put on hold** removes the whole source from matching. Bundles already built on it stop being shown and the resident's assistant builds again. Activating a new version does the same for the older version.
 
 Abbreviations are linked to their full names in both directions, with plurals and British spellings, so "HFrEF" and "heart failure with reduced ejection fraction" find the same sections. An abbreviation with several meanings is tried with each. To add or correct one, edit the [terminology list](../apps/api/src/vademecum/storage/terminology.tsv). The list only widens a search. It never changes any text.
@@ -74,7 +74,26 @@ For an export containing one Markdown folder per specialty and an optional `_fig
 
 The importer preserves headings and sections. It appends the specialty to distinguish identical titles. It removes private page identifiers and discards figure references without opening the linked files. **Original citations** contains historical text metadata on the director desk. An article reference to a slide or image never authorizes use of its content.
 
-Historical summaries and citations are unverified. The rights label reflects the supplied declaration. Review the original, check for patient details and confirm permission before **Activate source**. A legacy section needs a usable text credit for every paragraph when the source contains paragraph citations. Uncredited summaries and mixed slide or image citations remain outside the matching index. Keep unresolved material on hold. Revisions require new review.
+Before **Activate source**, review the article, check for patient details and confirm permission for assistant use. The rights label records what the director declared. A historical citation alone establishes neither permission nor accuracy.
+
+- An old card can have one reference list for the entire note. Its first paragraph must be the title alone, matching the stored title exactly or ending immediately before a ` · ` category. The list must be the only credit in the original note. A reference to a slide, picture, deck, lecture or other excluded material keeps that list out. Inspect generic lists carefully.
+- For other legacy text, each paragraph of a section needs a text citation. An uncredited summary or a section with mixed media credits stays out. A recognized PDF page can carry a paragraph citation. A stand-alone image cannot.
+- A revision needs a fresh review. Credits follow only unchanged sections with an unambiguous original, even if reordered. Edited legacy sections stay out. Preserve the old note and its citations. When you have a new independently sourced text, stage it separately with rights and attribution and check **With eligible text** after activation.
+
+## Sources added by the December 2026 repair
+
+For machine-written imports, keep the originals and a second assistant's independent review of each version in the private director folder. Label machine-written text and restored citations in the attribution and state that faculty have not reviewed them. Leave rejected, disputed or unchecked material on hold. This step is the director's responsibility. Folder import cannot determine who wrote the text or certify its review.
+
+Filter **Sources** by title and include both groups below in periodic audits. They are separate from the **Added by the second assistant** list for bundle proposals.
+
+| Search for | What to inspect |
+| --- | --- |
+| **In the literature** | Original paragraphs filed separately with machine-restored PubMed citations. Compare the claim with the quoted abstract passages, check their context and open the paper if needed. The offline review used titles and up to 6,000 characters per abstract. |
+| **Core review** | Machine-written teaching text. The second check used selective reference lookups. Recheck the whole current version before releasing anything held. |
+
+Include the **earlier curriculum drafts** in that audit as well. Their corrected attribution now identifies the second assistant check and absence of faculty review. See `Curriculum development/Activation-review-20261223.md` in the director folder for the earlier decisions.
+
+See [ADR 0045](adr/0045-gap-bundles-built-from-sources.md#the-source-repair-of-december-2026) for the totals. In `~/Library/Application Support/Vademecum Director/Source repair December 2026`, start with `Read-me.md`, `Replacement texts/Review-status.csv` and `Literature citations/Evidence.json`. The original review folders reflect the first decisions. Three more reviews were held after that pass, bringing the total to 11 held core reviews. For current status consult the serving desk. Use **Put on hold** there to withdraw a source and its dependent bundles.
 
 ## Verify and protect the local copy
 
@@ -87,4 +106,8 @@ Status counts internal source states and indexed text eligibility. Verification 
 
 The owner-only data directory is `~/Library/Application Support/Vademecum Director/Library`. Preserve authorized originals separately. Before a backup, stop imports and the desk. Make a consistent SQLite backup of `vademecum-common.sqlite3` with both `.local-director` and `.hosted-pilot` markers. For a fresh director login pair an empty local access store with a copy that has no enrollment rows. Never copy credentials or raw media to another deployment. Restore into a separate owner-only folder, reapply exclusions and test integrity before switching. Use a sanitized snapshot only. See the [rollout gates](hosted-pilot.md#proposed-rollout-gates).
 
-To give the [hosted machine](hosting.md) its library, run `./scripts/host.sh library` once. It makes that sanitized snapshot for you. This library is read and not changed, and its sign-ins stay here. The two libraries are separate from then on, so add later sources on the hosted desk.
+## Copy to the hosted machine
+
+`./scripts/host.sh library` gives the [hosted machine](hosting.md) a checked snapshot without local sign-ins. The libraries do not sync. Apply later changes and holds on the hosted director desk.
+
+Before the first enrollment only, `./scripts/host.sh library --replace` can refresh the snapshot. Even an ended enrollment blocks this. Back up first and deploy the matching release. The worker in the VM checks the upload and enrollment again with services stopped. It attempts to put the old library back if the new desk fails its health check. Follow the [interruption procedure](hosting.md#refresh-the-library-before-enrollment) if the command is interrupted.

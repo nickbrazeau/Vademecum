@@ -3,6 +3,7 @@
   ./scripts/host.sh check                      is this Mac ready to host
   ./scripts/host.sh create                     make the machine, lock it down, install Vademecum
   ./scripts/host.sh library                    give it a copy of the director library, once
+  ./scripts/host.sh library --replace          a newer copy, only while nobody is enrolled
   ./scripts/host.sh open                       use it from this Mac only, before it has a public address
   ./scripts/host.sh tunnel                     give it its public address, through Tailscale
   ./scripts/host.sh offline                    take the public address away at once
@@ -24,6 +25,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -42,6 +44,8 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
+
+from deploy.vm import library as transfer
 
 ROOT = Path(__file__).resolve().parents[1]
 KIT = ROOT / "deploy/vm"
@@ -77,7 +81,7 @@ def run(*command: str, quiet: bool = False, check: bool = True, **options) -> su
         options.setdefault("stderr", subprocess.PIPE)
     if "input" not in options:                    # Nothing here is typed into. What someone types is for this command.
         options.setdefault("stdin", subprocess.DEVNULL)
-    done = subprocess.run(command, **options)
+    done = subprocess.run(command, check=False, **options)
     if check and done.returncode:
         detail = (done.stderr or b"").decode(errors="replace").strip().splitlines()[-3:] if quiet else []
         raise Stop("\n".join([f"This step did not finish: {Path(command[0]).name} {command[1] if len(command) > 1 else ''}", *detail]))
@@ -110,7 +114,11 @@ def own(*command: str) -> str:
 
 
 def app(module: str, *arguments: str) -> str:
-    return own(f"{CURRENT}/venv/bin/python", "-m", module, *arguments)
+    command = (f"{CURRENT}/venv/bin/python", "-m", module, *arguments)
+    # An operator enrollment can run even while the API is down. Serialize it with a library change.
+    if module == "vademecum.pilot":
+        return own("flock", "--shared", "--wait", "120", str(transfer.LIBRARY.parent), *command)
+    return own(*command)
 
 
 def copies(*arguments: str) -> str:
@@ -157,7 +165,7 @@ def need_running() -> None:
 
 
 def public_address() -> str:
-    found = re.search(r"^VADEMECUM_MCP_PUBLIC_URL=(\S+)", told("cat", SETTINGS), re.M)
+    found = re.search(r"^VADEMECUM_MCP_PUBLIC_URL=(\S+)", told("cat", SETTINGS), re.MULTILINE)
     return found.group(1) if found else LOCAL
 
 
@@ -176,7 +184,7 @@ def facts() -> list[tuple[bool, str]]:
     vault = "FileVault is On" in output("fdesetup", "status")
     firewall = "enabled" in output("/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate")
     plugged = output("pmset", "-g", "custom").partition("AC Power:")[2]
-    awake = re.search(r"^\s*sleep\s+0\b", plugged, re.M) is not None
+    awake = re.search(r"^\s*sleep\s+0\b", plugged, re.MULTILINE) is not None
     version = re.search(r"\d+\.\d+", output("limactl", "--version") if shutil.which("limactl") else "")
     lima = version is not None and tuple(map(int, version.group().split("."))) >= (2, 3)
     return [
@@ -309,14 +317,18 @@ def lock() -> None:
 
 def hosted_library(original: Path, copy: Path) -> dict[str, int]:
     """A checked copy without anyone's sign-in. The original is opened for reading only."""
+    from vademecum.db import MigrationError, connect, prepare_common_database
+
     from scripts import director_library as local
-    from vademecum.db import connect, prepare_common_database
 
     with closing(sqlite3.connect(f"{original.as_uri()}?mode=ro", uri=True)) as live, closing(sqlite3.connect(copy)) as db:
         live.backup(db)
-    prepare_common_database(copy)
+    try:
+        prepare_common_database(copy)
+    except MigrationError:
+        raise Stop("This checkout and the library on this Mac do not match. Nothing was sent.") from None
     with closing(connect(copy)) as db:
-        if [row[0] for row in db.execute("SELECT id FROM sites")] != [SITE]:
+        if [tuple(row) for row in db.execute("SELECT id, status FROM sites")] != [(SITE, "active")]:
             raise Stop("That is not the director library.")
         for table in ("site_residents", "proposal_review_turns"):
             db.execute(f"DELETE FROM {table}")  # noqa: S608 - two fixed names
@@ -330,29 +342,91 @@ def hosted_library(original: Path, copy: Path) -> dict[str, int]:
     return totals
 
 
-def library() -> None:
-    from scripts import director_library as local
+# Every change to the hosted library needs an enrolled account, and an enrollment is never removed, only ended.
+BUILT_ON = "SELECT count(*) FROM site_residents"
+LIBRARY_TOTALS = (
+    "SELECT count(*), coalesce(sum(status='active'),0), coalesce(sum(status='held'),0),"
+    " (SELECT count(*) FROM context_passages) FROM knowledge_documents"
+)
+ENROLLED = ("Someone is enrolled in the hosted copy. A newer copy would undo what they have done.\n"
+            "Add sources in its browser desk instead.")
+RELEASED = ("import json; from vademecum.db import common_migrations_dir; from vademecum.db.migrate import discover; "
+            "print(json.dumps({str(step.version): step.checksum for step in discover(common_migrations_dir())}))")
+
+
+def opens_there(copy: Path) -> None:
+    """Refuse a copy that the release in the machine could not open. The desk would not start on it."""
+    released = json.loads(own(f"{CURRENT}/venv/bin/python", "-I", "-c", RELEASED))
+    with closing(sqlite3.connect(f"{copy.as_uri()}?mode=ro", uri=True)) as db:
+        applied = db.execute("SELECT version, checksum FROM schema_migrations").fetchall()
+    if released != {str(version): checksum for version, checksum in applied}:
+        raise Stop("The hosted release and this library do not have matching database migrations.\n"
+                   "Run ./scripts/host.sh deploy first, then this again. Nothing changed in the machine.")
+
+
+def library(replace: bool = False) -> None:
+    """Once. A newer copy may take its place only while nothing has been built on the first."""
     from vademecum.db import COMMON_DATABASE_FILENAME as FILENAME
 
+    from scripts import director_library as local
+
     need_running()
-    there = f"/var/lib/vademecum/{FILENAME}"
     if asked(FILENAME, "SELECT 1 FROM sites LIMIT 1"):
-        raise Stop("The hosted copy already has a library, and residents' work builds on it. Add sources in its browser desk instead.")
+        if not replace:
+            raise Stop("The hosted copy already has a library, and residents' work builds on it. Add sources in its browser desk instead.\n"
+                       "While nobody is enrolled yet, ./scripts/host.sh library --replace brings a newer copy from this Mac.")
+        if asked(FILENAME, BUILT_ON)[0][0]:
+            raise Stop(ENROLLED)
     original = local.BASE / "Library" / FILENAME
-    if not original.is_file():
-        raise Stop("There is no director library on this Mac yet. See docs/director-library.md")
+    root = original.parent
+    if (root.is_symlink() or local.BASE.is_symlink()
+            or any(p.is_symlink() or not p.is_file() for p in (original, root / ".hosted-pilot", root / ".local-director"))):
+        raise Stop("The dedicated director library on this Mac is missing or incomplete. See docs/director-library.md")
     with TemporaryDirectory() as temporary:
         copy = Path(temporary) / FILENAME
         totals = hosted_library(original, copy)
-        services("stop")
-        inside("rm", "-f", f"{there}-wal", f"{there}-shm", quiet=True)
-        inside("bash", "-c", f"cat > {there}", input=copy.read_bytes(), quiet=True)
-    inside("chown", "vademecum:vademecum", there, quiet=True)
-    inside("chmod", "0600", there, quiet=True)
-    services("start")
-    say(f"The hosted copy has the library: {totals['documents']:,} sources, {totals['active']:,} of them active.")
+        opens_there(copy)
+        data = copy.read_bytes()
+    args = (secrets.token_hex(16), hashlib.sha256(data).hexdigest(), "replace" if replace else "once")
+    step = ("/usr/bin/python3", "-I", "/opt/vademecum/bin/library.py")
+    received = as_vademecum(*step, "receive", *args, input=data, quiet=True, check=False)
+    if received.returncode:
+        raise Stop("The copy did not arrive whole. The current library is unchanged. Check the release and disk space.")
+
+    say("Checking the copy and restarting the desk inside the machine. This can take a minute.")
+    # No console pipe or terminal. Once started, this service owns the restart even if we lose the console.
+    try:
+        result = inside(
+            "systemd-run", "--quiet", "--wait", "--collect", f"--unit=vademecum-library-{args[0]}",
+            "-p", "IPAddressDeny=any", "-p", "IPAddressAllow=localhost", "-p", "UMask=0077",
+            *step, "install", *args, quiet=True, check=False,
+        )
+    except KeyboardInterrupt:
+        raise Stop("The machine may still be restarting the desk. Check ./scripts/host.sh status before retrying.") from None
+    if result.returncode:
+        journal = ("Check the machine with limactl shell vademecum sudo journalctl "
+                   f"-u vademecum-library-{args[0]} -u vademecum-api -u vademecum-gateway -n 40")
+        raise Stop({
+            transfer.ENROLLED: ENROLLED,
+            transfer.OCCUPIED: "The machine already has a library. Nothing was replaced.",
+            transfer.BUSY: "The machine could not take the library offline. Check ./scripts/host.sh status before retrying.",
+            transfer.INCOMPLETE: "The copy did not arrive whole. The current library is unchanged.",
+            transfer.PENDING: f"A previous library is still at {transfer.BEFORE}. Keep it until you check the desk. {journal}",
+            transfer.REVERTED: f"The desk did not start with the newer library, so the one before it is back in place. {journal}",
+            transfer.UNHEALTHY: f"The desk did not start. Keep any recovery copy at {transfer.BEFORE}. {journal}",
+        }.get(result.returncode, f"The library change could not be confirmed. Check ./scripts/host.sh status. {journal}"))
+    actual = asked(FILENAME, LIBRARY_TOTALS)
+    if actual != [[totals[key] for key in ("documents", "active", "held", "eligible_passages")]]:
+        raise Stop("The desk restarted but the hosted counts differ from the snapshot. Check the library before using it.")
+    say(f"The hosted library has {library_summary(actual[0])}.")
     say("The library on this Mac was only read. From now on the hosted copy is the one residents' bundles come from.")
     say("Next: ./scripts/host.sh open, then ./scripts/host.sh invite for your own director account.")
+
+
+def library_summary(counts: list[int]) -> str:
+    documents, active, held, eligible = counts
+    noun = "source" if documents == 1 else "sources"
+    return f"{documents:,} {noun}, {active:,} active, {held:,} on hold, {eligible:,} eligible sections"
 
 
 def invite(handle: str | None) -> None:
@@ -393,9 +467,10 @@ def people() -> None:
     known = asked("mcp/access.sqlite3", "SELECT id, handle, date(last_sign_in, 'localtime') FROM learners ORDER BY handle")
     if not known:
         say("Nobody has registered yet. ./scripts/host.sh invite makes a code.")
+    today = datetime.now(UTC).astimezone().date().isoformat()
     for account, handle, seen in known:
         role, now, last = access.get(account, ("", "registered, not let in yet", None))
-        if last and last < date.today().isoformat():
+        if last and last < today:
             now = "ended"
         say(f"{handle:<24} {role:<9} {now}{f', through {last}' if last else ''}. Last signed in {seen}")
 
@@ -502,6 +577,15 @@ def status() -> None:
         return
     for unit, name in (("vademecum-api", "Records and library"), ("vademecum-gateway", "Desk and assistant")):
         say(f"{name:<18} {'running' if told('systemctl', 'is-active', unit, check=False) == 'active' else 'NOT RUNNING'}")
+    if told("systemctl", "list-units", "vademecum-library-*.service", "--no-legend", "--state=activating,active"):
+        say("Library            change in progress. Let it finish before another operation.")
+    elif inside("test", "-e", str(transfer.BEFORE), quiet=True, check=False).returncode == 0:
+        say(f"Library            keep the previous copy at {transfer.BEFORE} until you check the desk.")
+    else:
+        try:
+            say(f"Library            {library_summary(asked(transfer.LIBRARY.name, LIBRARY_TOTALS)[0])}")
+        except Stop:
+            say("Library            counts unavailable. Check the release and services.")
     address = public_address()
     if address == LOCAL:
         say("Public address     none. Only this Mac can reach it")
@@ -620,8 +704,9 @@ def main(arguments: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="./scripts/host.sh", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                      usage=argparse.SUPPRESS, add_help=True)
     commands = parser.add_subparsers(dest="command", prog="./scripts/host.sh", metavar="command", help=argparse.SUPPRESS)
-    for name in ("check", "create", "library", "open", "offline", "people", "status", "deploy", "lock", "start", "stop"):
+    for name in ("check", "create", "open", "offline", "people", "status", "deploy", "lock", "start", "stop"):
         commands.add_parser(name)
+    commands.add_parser("library").add_argument("--replace", action="store_true")
     commands.add_parser("tunnel").add_argument("--name", default=NAME, type=host_name)
     commands.add_parser("invite").add_argument("--for", dest="handle", metavar="HANDLE")
     joining = commands.add_parser("enroll")
@@ -638,6 +723,8 @@ def main(arguments: list[str]) -> int:
             parser.print_help()
         case "open":
             open_here()
+        case "library":
+            library(chosen.replace)
         case "tunnel":
             tunnel(chosen.name)
         case "invite":
@@ -653,7 +740,7 @@ def main(arguments: list[str]) -> int:
         case "restore":
             restore(chosen.file)
         case name:
-            {"check": check, "create": create, "library": library, "offline": offline, "people": people,
+            {"check": check, "create": create, "offline": offline, "people": people,
              "status": status, "deploy": deploy, "lock": lock, "start": start, "stop": stop}[name]()
     return 0
 

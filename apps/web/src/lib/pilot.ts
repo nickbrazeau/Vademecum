@@ -34,6 +34,7 @@ export interface Publication extends Pick<Draft, 'title' | 'license' | 'source_k
 export type DocumentDetail = Publication & {
   chunks: Chunk[]
   credits?: { chunk_index: number; paragraph: number; credit: string }[]
+  note_reference_list?: boolean
   eligible: number[]
 }
 export interface Passage extends Chunk {

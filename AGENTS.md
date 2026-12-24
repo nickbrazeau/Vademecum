@@ -18,7 +18,9 @@ The [director library](docs/director-library.md) uses `./scripts/dev.sh --librar
 and a separate, persistent local directory. Require explicit rights and attribution
 for folder imports. Preserve originals, keep every import on hold, and require
 article and rights confirmation before activating legacy study notes. Preserve
-historical text citations for directors. Never import, publish, serve or use
+historical text citations for directors. Only a legacy card's sole title-line reference
+list may cover the whole original note. On revision carry credits only for unambiguous,
+unchanged text. Exclude incomplete and media citations. Never import, publish, serve or use
 slides, decks, article figures or patient material in this workflow. Block
 withdrawn originals on repeat imports. Do not add resident library sign-in.
 [ADR 0045](docs/adr/0045-gap-bundles-built-from-sources.md) governs what reaches a
@@ -28,9 +30,13 @@ a podcast. Send only the fenced excerpt and its title. Never send attribution, l
 or identifiers.
 Check every source quote verbatim, mark statements beyond the sources, and show a
 bundle only after its separate second check. Never call a bundle approved or verified.
-Machine text reaches the library only as a proposal. The director's own assistant reviews
+From a bundle, machine text reaches the library only as a proposal. The director's own assistant reviews
 proposals as a second reviewer; what it accepts becomes an active source labelled machine
-written and not reviewed by faculty. Unsure proposals wait for the director. A hold, new version or change to a
+written and not reviewed by faculty. Unsure proposals wait for the director. Machine-written text
+that a director imports needs a separate assistant check before use. Keep its review record
+outside the checkout. Leave unresolved texts on hold and label the attribution machine written
+and not reviewed by faculty. A citation restored by machine is labelled the same way, and the legacy note it
+belongs to is never changed. A hold, new version or change to a
 source withdraws every bundle built on it.
 [ADR 0046](docs/adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md): the server reads
 a bundle's podcast aloud with its own voices and sends nothing anywhere. The recording stays
@@ -42,7 +48,9 @@ hosted on the director's own server, in a virtual machine behind a tunnel, never
 Cloudflare. Use `./scripts/host.sh` ([guide](docs/hosting.md)). Keep the machine without
 shared folders, open ports or a route to the Mac and its network. Vademecum's account in it
 reaches no network. The gateway never sees a record. Install only the package versions the
-tests ran with (`./scripts/host.sh lock`). Never make the address public, enroll a person or
+tests ran with (`./scripts/host.sh lock`). Only replace the hosted library from the local
+director copy before the first enrollment. Ended enrollments still count. The two copies
+do not sync. Apply holds to the serving library. Never make the address public, enroll a person or
 restore a copy without the director's explicit request.
 Use `./scripts/dev.sh --library --audit` for the local aggregate inventory.
 Keep inputs, private reports and recovery copies outside the checkout.

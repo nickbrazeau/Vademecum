@@ -3,7 +3,7 @@
 *Vade mecum* means “go with me”. Residents bring their own learning questions.
 Their assistant builds a study bundle for each one from their program's sources.
 
-## Current cloud pilot
+## Hosted pilot
 
 The approved next architecture is a server-hosted, multi-site learning service
 for approximately 150 residents. Each resident owns a learning plan and
@@ -28,6 +28,9 @@ the printed local director login. Ctrl-C keeps the library. The [director
 guide](docs/director-library.md) covers importing approved folders in place,
 reviewing original citations and testing a gap topic. Imports start on hold.
 Slides, decks, images, article figures and patient material are excluded.
+Imported machine text and restored citations need a second assistant's check and
+a clear attribution. An original legacy card's sole title-line list may cover its
+text. Edited sections cannot inherit an old card's references.
 Use `./scripts/dev.sh --library --verify`, then `./scripts/dev.sh --library --audit`
 to refresh the [ABIM topic inventory](docs/curriculum-coverage.md) outside the checkout.
 If a matching local draft review is available, each worklist row links to that
@@ -36,7 +39,11 @@ dated director snapshot. Held drafts stay out of active counts.
 **Host it from your Mac** with `./scripts/host.sh`. Vademecum runs in a virtual machine
 that sees nothing of the Mac, and a tunnel ends inside it. The [hosting guide](docs/hosting.md)
 has the steps, and [ADR 0047](docs/adr/0047-hosted-in-a-virtual-machine-behind-a-tunnel.md)
-the protections and their limits.
+the protections and their limits. Before publication, `./scripts/host.sh open`
+gives this Mac private access without a tunnel provider. The local and hosted
+libraries are separate. `./scripts/host.sh library --replace` can refresh the
+hosted copy only before the first enrollment. Make later changes and holds on
+the hosted director desk.
 
 **Resident desk** — Today, Tutor, Improvement Map, ArXive and Settings.
 Read the study bundle for a gap or keep the question open. Cleared
@@ -77,7 +84,7 @@ blocks. It was the drive home, a gap between admissions, ten minutes before sign
 minutes were real, but nothing I had was built for them. A textbook needs a desk. A question
 bank needs a session. A tab I opened on Tuesday has no idea what I got wrong on Monday.
 
-The cloud pilot fills that gap:
+The hosted pilot fits those moments in four ways.
 
 - **Catch the question when it comes up.** A thought on rounds becomes a *knowledge gap flag*
   in two taps (`⌘K` on the Mac), instead of another tab.

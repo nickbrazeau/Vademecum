@@ -47,7 +47,7 @@ def enroll_everyone(app):
             )
 
 
-@pytest.fixture
+@pytest.fixture(name="pilot")
 def pilot(tmp_path):
     app = hosted_app(tmp_path / "pilot")
     with TestClient(app, base_url=LOCAL_ORIGIN) as client:
@@ -97,7 +97,7 @@ def answer(pending, **changes):
         "turn": pending["turn"],
         "explanation": [
             {"text": "A statement taken from the first source.", "basis": "source", "handle": "E1",
-             "quote": " ".join(pending["sources"][0]["text"].split())[:200]},
+             "quote": pending["sources"][0]["text"][:200]},
             {"text": "A statement that goes beyond the sources.", "basis": "new"},
         ],
         "flashcards": [{"front": f"Question {n}", "back": "Answer"} for n in range(3)],

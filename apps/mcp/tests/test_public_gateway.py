@@ -2,17 +2,41 @@
 
 import httpx
 import pytest
-from tests.mcp_support import MCP_ORIGIN, PASSPHRASE
-from tests.test_mcp_auth import pkce, register, start_authorization
-from tests.test_mcp_desk import dist, gateway, sign_up  # noqa: F401 - fixtures
-from tests.test_pilot_gateway import ORIGIN, enroll, hosted, open_view, start_stack  # noqa: F401 - fixtures
-
-from vademecum_mcp.auth import passphrase, store as access
+from vademecum_mcp.auth import passphrase
+from vademecum_mcp.auth import store as access
 from vademecum_mcp.auth.store import AccessStore
 from vademecum_mcp.desk import COOKIE
 from vademecum_mcp.guard import FORM_BYTES, JSON_BYTES, UPLOAD_BYTES, UPLOAD_PATH, Guard
 
+from tests.mcp_support import MCP_ORIGIN, PASSPHRASE
+from tests.test_mcp_auth import pkce, register, start_authorization
+from tests.test_mcp_desk import dist, gateway, sign_up  # noqa: F401 - fixtures
+from tests.test_pilot_gateway import (  # noqa: F401 - fixtures
+    ORIGIN,
+    enroll,
+    hosted,
+    open_view,
+    start_stack,
+)
+
 pytestmark = pytest.mark.anyio
+
+
+@pytest.mark.parametrize("pilot", [True, False])
+def test_hosted_gateway_keeps_idle_connections_longer_than_the_front_proxy(tmp_path, monkeypatch, pilot):
+    import uvicorn
+    from vademecum_mcp import main
+    from vademecum_mcp.config import McpSettings
+
+    options = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: options.update(kwargs))
+    settings = McpSettings(data_dir=tmp_path, mcp_public_url=MCP_ORIGIN, tenancy="multi", pilot_enabled=pilot)
+    assert main._serve_http(settings, tmp_path) == 0
+    assert options["host"] == "127.0.0.1"
+    if pilot:
+        assert options["timeout_keep_alive"] > 90
+    else:
+        assert "timeout_keep_alive" not in options
 
 
 async def test_a_request_bigger_than_its_route_needs_is_refused(hosted):  # noqa: F811

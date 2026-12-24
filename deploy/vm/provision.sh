@@ -77,6 +77,7 @@ systemctl restart systemd-journald
 # --- the services ---
 [ -f /etc/vademecum/vademecum.env ] || put 0644 vademecum.env /etc/vademecum/vademecum.env
 put 0644 backup.py /opt/vademecum/bin/backup.py
+put 0644 library.py /opt/vademecum/bin/library.py
 for unit in vademecum-api.service vademecum-gateway.service vademecum-backup.service vademecum-backup.timer; do
   put 0644 "$unit" "/etc/systemd/system/$unit"
   case "$unit" in *.service) put 0644 confined.conf "/etc/systemd/system/$unit.d/confined.conf" ;; esac
