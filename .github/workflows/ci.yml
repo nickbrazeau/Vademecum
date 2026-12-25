@@ -29,10 +29,13 @@ jobs:
           cache-dependency-path: |
             apps/api/pyproject.toml
             apps/mcp/pyproject.toml
+            deploy/vm/requirements.txt
+      # The versions the hosted machine runs. A pass with any others says nothing about it.
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e "apps/api[dev,voices]" -e apps/mcp
+          grep -oE '^[A-Za-z0-9_.-]+==[^ ]+' deploy/vm/requirements.txt > "$RUNNER_TEMP/locked.txt"
+          python -m pip install -c "$RUNNER_TEMP/locked.txt" -e "apps/api[dev,voices]" -e apps/mcp
       - name: Test
         run: >
           python -m pytest -p no:cacheprovider -o addopts="" -q
