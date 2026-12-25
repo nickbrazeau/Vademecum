@@ -237,7 +237,7 @@ PUBLIC = {
 }
 
 
-async def test_only_the_pinned_paths_answer_without_a_session(tmp_path) -> None:
+async def test_only_the_pinned_paths_answer_without_a_session(tmp_path, dist) -> None:  # noqa: F811
     import httpx
 
     from vademecum_mcp.api_client import ApiClient
@@ -248,7 +248,7 @@ async def test_only_the_pinned_paths_answer_without_a_session(tmp_path) -> None:
 
     settings = McpSettings(
         data_dir=tmp_path / "data", host="127.0.0.1", port=8765, mcp_port=8766,
-        mcp_public_url=MCP_ORIGIN, tenancy="single", mcp_desk_dist=None,
+        mcp_public_url=MCP_ORIGIN, tenancy="single", mcp_desk_dist=dist,  # not whatever this machine has built
     )
     store = AccessStore(settings.access_db_path)
     store.set_passphrase(PASS)
