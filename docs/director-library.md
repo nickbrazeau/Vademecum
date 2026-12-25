@@ -22,7 +22,7 @@ In **Sources**, filter by specialty, title or status. The summary separates acti
 
 Abbreviations are linked to their full names in both directions, with plurals and British spellings, so "HFrEF" and "heart failure with reduced ejection fraction" find the same sections. An abbreviation with several meanings is tried with each. To add or correct one, edit the [terminology list](../apps/api/src/vademecum/storage/terminology.tsv). The list only widens a search. It never changes any text.
 
-Capitalization and common question introductions are normalized. A section qualifies when it carries every search word of a short topic or most of a longer one. No generation runs on the server. The resident's assistant is the only model.
+Capitalization and common question introductions are normalized. A section qualifies when it carries every search word of a short topic or most of a longer one. Statements accepted from earlier bundles only fill places left over, and an accepted correction always comes with the source it disputes. No generation runs on the server. The resident's assistant is the only model.
 
 ## Review new material
 
@@ -30,9 +30,10 @@ A bundle may teach something the sources do not say. After the bundle passes its
 
 - Ask your own assistant, signed in on your director account, to review new material. It acts as a second reviewer. What it accepts becomes an active source at once, titled with "· Addition" or "· Correction" and attributed as machine written and not reviewed by faculty. What it rejects is closed with a reason. Anything it is unsure of stays for you.
 - Or decide in the browser. **Stage on hold** creates a held source for your usual review. **Dismiss** closes the proposal.
+- Let an assistant from another maker do the review. If most residents use Claude, review with ChatGPT, and the other way round. In the [December 2026 trial](adr/0045-gap-bundles-built-from-sources.md#the-assistant-trial-of-december-2026) Claude accepted a wrong statement that Claude had written, every time it was asked.
 - **Added by the second assistant** lists what entered the library without a person. Start your periodic source audit there. Open an item to read it or put it on hold.
 
-A correction is added beside the source it disputes. The original stays active until you hold or replace it. The local preparation copy has no residents and no assistant, so this page stays empty there.
+A correction is added beside the source it disputes. The original stays active until you hold or replace it, and from then on it is never sent to a build without its correction. A new version of the source keeps the correction. If the new version settles the point, put the correction on hold. The local preparation copy has no residents and no assistant, so this page stays empty there.
 
 For a full-text check before activation, expand **Search held passages** and choose **Find passages**. This director-only search checks all held documents independently of the title and specialty filters. It shows up to 15 matches where all search words occur together in a single passage. An exact subject title comes first, including titles with an added section or specialty after a middle dot. Choose a result to jump to the section. Search terms are not saved.
 

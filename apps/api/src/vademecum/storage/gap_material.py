@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections import defaultdict
+from collections.abc import Callable
 
 from ..db import transaction
 from ..ingest.collection import text_only
@@ -24,6 +26,7 @@ EXCERPT_CHARACTERS = 6000
 SECTIONS = 5
 WIDER = 2
 RARE = 40
+Allowed = Callable[[str], bool]  # which documents a search may use
 # "Nephrology" says where to file a gap, not what it is about.
 _SPECIALTIES = frozenset(SPECIALTY_ALIASES) | {
     name for slug in SPECIALTY_ALIASES.values() for name in (slug.replace("-", " "), slug.replace("-", " and "))
@@ -57,20 +60,25 @@ def _anchor(db: sqlite3.Connection, site: str, document_id: str, index: int) -> 
     return dict(row)
 
 
-def _articles(db: sqlite3.Connection, site: str, group: Group, whole: Question) -> list[coverage.Hit]:
+def _hits(db: sqlite3.Connection, site: str, question: Question, allowed: Allowed, **how) -> list[coverage.Hit]:
+    return [hit for hit in coverage.candidates(db, site, question, **how) if allowed(hit.row["document_id"])]
+
+
+def _articles(db: sqlite3.Connection, site: str, group: Group, whole: Question, allowed: Allowed) -> list[coverage.Hit]:
     """Sections of the articles about one thing the resident mentioned, best for the whole question first.
 
     A medical name may stand anywhere in a title or heading. An ordinary word
     must be the entire title: "Ascites", never the "fast" in "Acid-fast staining".
     """
     question = coverage.read(group.text)
-    hits = [hit for hit in coverage.candidates(
-        db, site, question, needed=len(question.groups), asked=whole, within="title locator" if group.known else "title",
+    hits = [hit for hit in _hits(
+        db, site, question, allowed, needed=len(question.groups), asked=whole,
+        within="title locator" if group.known else "title",
     ) if (hit.headed if group.known else hit.titled)]
     return coverage.best(coverage.meant(hits), SECTIONS * 2, by="asked") if hits else []
 
 
-def _chosen(db: sqlite3.Connection, site: str, about: str, asked: str) -> list[dict]:
+def _search(db: sqlite3.Connection, site: str, about: str, asked: str, allowed: Allowed) -> list[dict]:
     """Up to five eligible sections for one question, or for one topic and a question about it.
 
     A section must carry every part of a short topic, or most of a longer one.
@@ -90,7 +98,7 @@ def _chosen(db: sqlite3.Connection, site: str, about: str, asked: str) -> list[d
     rest = coverage.read(asked) if asked else None
     whole = coverage.read(f"{about} {asked}")
     parts = len(question.groups)
-    named = {group: _articles(db, site, group, whole) for group in whole.groups} if parts > 1 or rest else {}
+    named = {group: _articles(db, site, group, whole, allowed) for group in whole.groups} if parts > 1 or rest else {}
     relevant = coverage.best([hit for hits in named.values() for hit in hits if hit.asked_count > 1], SECTIONS * 2, by="asked")
     found: dict[str, dict] = {}
 
@@ -103,7 +111,7 @@ def _chosen(db: sqlite3.Connection, site: str, about: str, asked: str) -> list[d
                         found[row["id"]] = row
 
     def search(needed: int, among: set[str] | None = None) -> None:
-        hits = [hit for hit in coverage.candidates(db, site, question, needed=needed, asked=rest)
+        hits = [hit for hit in _hits(db, site, question, allowed, needed=needed, asked=rest)
                 if among is None or hit.row["id"] in among]
         hits = coverage.meant(hits)
         least = min((hit.asked_count for hit in hits), default=0)
@@ -111,22 +119,22 @@ def _chosen(db: sqlite3.Connection, site: str, about: str, asked: str) -> list[d
         take(coverage.best(hits, SECTIONS * 2), coverage.best(answering, SECTIONS * 2, by="asked"), relevant)
 
     for group in whole.groups:
-        if group.known and not _articles(db, site, group, whole):
-            wider = ([hit for hit in _articles(db, site, coverage.read(name).groups[0], whole) if hit.titled]
+        if group.known and not _articles(db, site, group, whole, allowed):
+            wider = ([hit for hit in _articles(db, site, coverage.read(name).groups[0], whole, allowed) if hit.titled]
                      for name in broader(group))
             take(next(filter(None, wider), [])[:WIDER])
     search(parts if parts <= 3 else -(-parts * 3 // 5))
     for known in (True, False):
         take(*(hits for group, hits in named.items() if group.known is known))
     if not found and not rest and parts > 1:
-        subject = _rarest(db, site, question)
+        subject = _rarest(db, site, question, allowed)
         if parts >= 3:
             search(-(-parts // 2), {hit.row["id"] for hit in subject} or None)
         take(coverage.best(coverage.meant(subject), SECTIONS * 2))
     return list(found.values())
 
 
-def _rarest(db: sqlite3.Connection, site: str, question: Question) -> list[coverage.Hit]:
+def _rarest(db: sqlite3.Connection, site: str, question: Question, allowed: Allowed) -> list[coverage.Hit]:
     """Sections with the rarest word of a question that no section covers: the "ferritin" in "high ferritin".
 
     A word that many sections use says too little to go on. Of two equally rare, the longer says more.
@@ -134,11 +142,60 @@ def _rarest(db: sqlite3.Connection, site: str, question: Question) -> list[cover
     each = []
     for group in question.groups:
         alone = coverage.read(group.text)
-        hits = list(coverage.candidates(db, site, alone, needed=len(alone.groups)))
+        hits = _hits(db, site, alone, allowed, needed=len(alone.groups))
         if hits:
             each.append((len(hits), -len(group.text), hits))
     fewest = min(each, key=lambda found: found[:2], default=(0, 0, []))[2]
     return fewest if len(fewest) <= RARE else []
+
+
+def _added(db: sqlite3.Connection, site: str) -> tuple[dict[str, str], Callable[[str], list[str]]]:
+    """The statements accepted from earlier bundles with their kind, and which corrections hold for a source now.
+
+    A director may have reworded a statement or its source, so each title leads to the version in use.
+    A correction that was itself corrected gives way to the later one.
+    """
+    in_use = "JOIN knowledge_documents {0} ON {0}.site_id = {1}.site_id AND {0}.title = {1}.title COLLATE NOCASE AND {0}.status = 'active'"
+    rows = db.execute(
+        "SELECT p.kind, statement.id, source.id AS beside FROM source_proposals p"
+        f" JOIN knowledge_documents a ON a.id = p.added_document_id {in_use.format('statement', 'a')}"
+        f" LEFT JOIN knowledge_documents b ON b.id = p.document_id LEFT {in_use.format('source', 'b')}"
+        " WHERE p.site_id = ? ORDER BY p.decided_on, p.id", (site,),
+    ).fetchall()
+    corrections = defaultdict(list)
+    for row in rows:
+        if row["kind"] == "correction" and row["beside"] != row["id"]:
+            corrections[row["beside"]].append(row["id"])
+
+    def holding(document: str) -> list[str]:
+        return [last for one in corrections.get(document, ()) for last in holding(one) or [one]]
+
+    return {row["id"]: row["kind"] for row in rows}, holding
+
+
+def _chosen(db: sqlite3.Connection, site: str, *questions: tuple[str, str]) -> list[dict]:
+    """Up to five sections: program text first, for the first question that finds any.
+
+    A statement accepted from an earlier bundle is one line with the topic in its
+    title. By rank alone a few of them would push out whole sections, and every
+    bundle adds more, so they only fill places left over. A correction is sent
+    only beside the source it disputes, always, and takes no place.
+    """
+    statements, corrections = _added(db, site)
+    chosen: list[dict] = []
+
+    def take(room: int, allowed: Allowed) -> int:
+        found = next(filter(None, (_search(db, site, about, asked, allowed) for about, asked in questions)), [])[:room]
+        for section in found:
+            for row in (section, *(_anchor(db, site, document, 0) for document in corrections(section["doc"]))):
+                if row and row["body"] not in {s["body"] for s in chosen}:
+                    chosen.append(row)
+        return room - len(found)
+
+    room = take(SECTIONS, lambda document: document not in statements)
+    if room and "addition" in statements.values():
+        take(room, lambda document: statements.get(document) == "addition")
+    return chosen
 
 
 def preview(db: sqlite3.Connection, site: str, topic: str) -> dict:
@@ -150,7 +207,7 @@ def preview(db: sqlite3.Connection, site: str, topic: str) -> dict:
             "sources": [
                 {"document_id": a["doc"], "title": a["title"], "version": a["version"],
                  "chunk_index": a["chunk_index"], "locator": a["locator"]}
-                for a in _chosen(db, site, topic, "")
+                for a in _chosen(db, site, (topic, ""))
             ],
         }
 
@@ -202,9 +259,9 @@ def sources_for_flag(db: sqlite3.Connection, site: str, flag: Flag) -> list[dict
     topic = flag.topic or ""
     if " ".join(topic.casefold().split()) in _SPECIALTIES:
         topic = ""
+    questions = [(topic, flag.text)] if topic else []
     with coverage.AT_ONCE, transaction(db):
-        rows = _chosen(db, site, topic, flag.text) if topic else []
-        return [_source(row, flag) for row in rows or _chosen(db, site, flag.text, "")]
+        return [_source(row, flag) for row in _chosen(db, site, *questions, (flag.text, ""))]
 
 
 def sources_by_reference(

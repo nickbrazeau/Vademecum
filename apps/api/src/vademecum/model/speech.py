@@ -24,7 +24,8 @@ def ready(voices: Path) -> bool:
 def read_aloud(voices: Path, episode: dict[str, Any], target: Path) -> None:
     import lameenc
 
-    script = {item["word"]: item["sounds_like"] for item in episode["pronunciations"]}
+    # The lines are put in plain words first, so the words are too: "TMP/SMX", "5-fluorouracil".
+    script = {speakable(item["word"]): item["sounds_like"] for item in episode["pronunciations"]}
     reader = kokoro.reader(voices, script=script)
     encoder = lameenc.Encoder()
     encoder.set_bit_rate(KILOBITS)

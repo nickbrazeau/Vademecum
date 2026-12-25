@@ -569,13 +569,13 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
                         {"text": beyond, "basis": "new"},
                     ],
                     "flashcards": [{"front": f"Prompt {n}", "back": "The comparison group"} for n in range(3)],
-                    "podcast_script": [{"speaker": speaker, "text": " ".join(["baseline"] * 50)} for speaker in "AB" * 5],
+                    "podcast_script": [{"speaker": speaker, "text": " ".join(["baseline"] * 50)} for speaker in "AB" * 7],
                 }).raise_for_status()
                 button(resident, "Check for a study bundle").click()
                 expect(resident.get_by_role("heading", name="Waiting for its second check")).to_be_visible()
                 expect(resident.get_by_text(study, exact=True)).to_have_count(0)
                 check = assistant.post(gap + "/bundle/check/start", json={}).raise_for_status().json()
-                assistant.post(gap + "/bundle/check", json={"turn": check["turn"], "overall": "sound"}).raise_for_status()
+                assistant.post(gap + "/bundle/check", json={"turn": check["turn"], "faults": [], "beyond": []}).raise_for_status()
 
             button(resident, "Check for a study bundle").click()
             expect(resident.get_by_text(study, exact=True)).to_be_visible()

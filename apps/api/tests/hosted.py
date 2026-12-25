@@ -81,7 +81,7 @@ def make_flag(pilot, text="How does masking work?", topic="Trial design", actor=
 # --- what a resident's assistant sends. No model runs here. -------------------------
 
 
-def script(words=500):
+def script(words=750):
     """Two hosts taking turns of up to fifty words."""
     turns = [min(50, words - said) for said in range(0, words, 50)]
     return [{"speaker": "AB"[n % 2], "text": " ".join(["masking"] * size)} for n, size in enumerate(turns)]
@@ -98,7 +98,7 @@ def answer(pending, **changes):
         "explanation": [
             {"text": "A statement taken from the first source.", "basis": "source", "handle": "E1",
              "quote": pending["sources"][0]["text"][:200]},
-            {"text": "A statement that goes beyond the sources.", "basis": "new"},
+            {"text": "A statement from general knowledge.", "basis": "new"},
         ],
         "flashcards": [{"front": f"Question {n}", "back": "Answer"} for n in range(3)],
         "podcast_script": script(), **changes,
@@ -109,10 +109,10 @@ def submit(pilot, flag, payload, actor="learner"):
     return pilot.post(flag + "/bundle", headers=auth(actor), json=payload)
 
 
-def check(pilot, flag, actor="learner", **verdict):
+def check(pilot, flag, actor="learner", **report):
     pending = pilot.post(flag + "/bundle/check/start", headers=auth(actor), json={}).json()
     return pilot.post(flag + "/bundle/check", headers=auth(actor),
-                      json={"turn": pending["turn"], "overall": "sound", **verdict})
+                      json={"turn": pending["turn"], "faults": [], "beyond": [], **report})
 
 
 def read(pilot, flag, actor="learner"):
@@ -122,6 +122,6 @@ def read(pilot, flag, actor="learner"):
 def ready_bundle(pilot, flag, actor="learner", **changes):
     pending = start(pilot, flag, actor).json()
     assert pending["status"] == "ready_to_build", pending
-    assert submit(pilot, flag, answer(pending, **changes), actor).json() == {"status": "needs_check"}
+    assert submit(pilot, flag, answer(pending, **changes), actor).json()["status"] == "needs_check"
     assert check(pilot, flag, actor).json() == {"status": "ready"}
     return pending

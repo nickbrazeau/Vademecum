@@ -211,6 +211,11 @@ def _clean(params: dict[str, Any] | None) -> dict[str, Any] | None:
     return cleaned or None
 
 
+def _counted(field: str) -> str:
+    """ "explanation.0.text" is the text of explanation 1."""
+    return " ".join(str(int(part) + 1) if part.isdigit() else part for part in field.split("."))
+
+
 def _decode(response: httpx.Response) -> Any:
     if response.status_code == 204:
         return None
@@ -226,6 +231,8 @@ def _decode(response: httpx.Response) -> Any:
         if isinstance(error, dict):
             code = str(error.get("code") or code)
             message = str(error.get("message") or message)
+            # Which field and which rule. The API never repeats a value here.
+            message += "".join(f" {_counted(f['field'])}: {f['problem']}." for f in (error.get("fields") or [])[:10])
         elif isinstance(body.get("detail"), str):
             message = body["detail"]
     raise ApiError(code, message, response.status_code)

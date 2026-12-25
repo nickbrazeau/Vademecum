@@ -11,7 +11,7 @@ institution-owned text, indexed once and accessible to directors only. Under
 [ADR 0045](adr/0045-gap-bundles-built-from-sources.md), the resident's assistant builds a bundle
 for each open flag from sections of active sources: an explanation, flashcards and a podcast,
 which the server [reads aloud](adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md). The
-server checks every quote, and a bundle is shown only after a separate second check. A hold or a
+server checks every quote and figure, and a bundle is shown only after a separate second check. A hold or a
 newer version of a source withdraws every bundle built on it. Reading and gap resolution remain
 resident-controlled. ABIM-style questions are planned as temporary reinforcement for open flags.
 Residents are hosted in a [virtual machine behind a tunnel](hosting.md).

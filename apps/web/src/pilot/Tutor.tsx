@@ -54,6 +54,8 @@ function Listen({ flag, audio, reload }: { flag: Flag; audio: Recording; reload:
   </>
 }
 
+const Beyond = () => <span className="pilot-tag held">Goes beyond the program sources</span>
+
 function Ready({ flag, bundle, reload }: { flag: Flag; bundle: Extract<Bundle, { status: 'ready' }>; reload: () => void }) {
   return <>
     <p className="pilot-callout small" role="note">{bundle.label}</p>
@@ -65,7 +67,7 @@ function Ready({ flag, bundle, reload }: { flag: Flag; bundle: Extract<Bundle, {
           {line.source ? <details className="pilot-details">
             <summary>From {line.source}</summary>
             <blockquote>{line.quote}</blockquote>
-          </details> : <span className="pilot-tag held">Goes beyond the program sources</span>}
+          </details> : <Beyond />}
         </li>)}
       </ol>
       {bundle.abbreviations.length > 0 && <>
@@ -82,6 +84,7 @@ function Ready({ flag, bundle, reload }: { flag: Flag; bundle: Extract<Bundle, {
           <details className="pilot-details">
             <summary>{card.front}</summary>
             <p>{card.back}</p>
+            {card.beyond && <Beyond />}
           </details>
         </li>)}
       </ul>
@@ -91,10 +94,13 @@ function Ready({ flag, bundle, reload }: { flag: Flag; bundle: Extract<Bundle, {
       <Listen flag={flag} audio={bundle.podcast.audio} reload={reload} />
       <details className="pilot-details">
         <summary>Read the script</summary>
-        {bundle.podcast.script.map((line, index) => <p key={index}><strong>Host {line.speaker}</strong> {line.text}</p>)}
+        {bundle.podcast.script.map((line, index) => <p key={index}>
+          <strong>Host {line.speaker}</strong> {line.text} {line.beyond && <Beyond />}
+        </p>)}
       </details>
       <p className="small muted">Two computer voices on the program’s server read the script. They can misread a word
-        or a number, so confirm any dose in writing.</p>
+        or a number, so confirm any dose in writing.{bundle.podcast.script.some((line) => line.beyond) &&
+        ' The script marks each line that goes beyond the program sources. The recording does not say so.'}</p>
     </section>
   </>
 }
@@ -121,8 +127,9 @@ function Reading({ flag, back, cleared }: { flag: Flag; back: () => void; cleare
         onClick={() => void action.run(async () => { await pilot.clearGap(flag.id); cleared() })}>Clear this gap</button>
     </div>
     {action.alert}
-    <p className="muted small">Only you can clear this gap. Nothing here is graded. Your assistant reads program
-      sources and your learning notes to build a bundle, and that exchange stays in your assistant conversation.</p>
+    <p className="muted small">Only you can clear this gap. Nothing here is graded. To build a bundle, your assistant
+      reads program sources and your learning notes, so both enter your assistant conversation. Statements that go
+      beyond the sources are offered to the program library, without your name, question or notes.</p>
   </div>
 }
 

@@ -90,7 +90,7 @@ The hosted pilot fits those moments in four ways.
   in two taps (`⌘K` on the Mac), instead of another tab.
 - **Learn from program material.** The resident's assistant builds an explanation, flashcards
   and a podcast for each flag from the program's active sources, shaped by how that
-  resident learns. Every source quote is checked and the bundle gets a second check.
+  resident learns. Every source quote and figure is checked and the bundle gets a second check.
 - **Revisit open questions.** The resident decides when a gap has been answered and clears it.
 - **Keep the library current.** What a bundle teaches beyond the sources is reviewed by a
   second assistant and added to the library, labelled as machine written. Directors audit it.
@@ -155,7 +155,9 @@ Then follow the tutorials, also on the [project website](https://nicholasbrazeau
 
 ## Roadmap
 
-1. Rehearse one site's curriculum and resident workflows with synthetic data.
+1. Rehearse one site's curriculum and resident workflows with synthetic data. Real assistants
+   have [built bundles for invented residents](docs/adr/0045-gap-bundles-built-from-sources.md#the-assistant-trial-of-december-2026)
+   over the full library. No faculty member has read them yet.
 2. Verify institutional sign-in, permissions, privacy, support, recovery and
    retrieval quality with program leadership and IT.
 3. Invite 5 residents, then 25, then 150 as the [release checks](docs/hosted-pilot.md)

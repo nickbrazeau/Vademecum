@@ -182,10 +182,16 @@ const ready = {
     { text: 'Observe afterwards.', source: null, quote: null, note: 'Goes beyond the program sources.' }
   ],
   abbreviations: [{ short: 'IM', full: 'intramuscular' }],
-  flashcards: [{ front: 'First drug?', back: 'Epinephrine' }],
+  flashcards: [
+    { front: 'First drug?', back: 'Epinephrine' },
+    { front: 'What comes after?', back: 'A period of observation', beyond: true }
+  ],
   podcast: {
     minutes: 5, audio: 'ready',
-    script: [{ speaker: 'A', text: 'Today we cover anaphylaxis.' }, { speaker: 'B', text: 'What comes first?' }]
+    script: [
+      { speaker: 'A', text: 'Today we cover anaphylaxis.' }, { speaker: 'B', text: 'What comes first?' },
+      { speaker: 'A', text: 'Then a period of observation.', beyond: true }
+    ]
   }
 }
 
@@ -202,9 +208,16 @@ it('shows a checked bundle with its label, its sources and what goes beyond them
   expect(await screen.findByText(ready.label)).toBeVisible()
   expect(screen.getByText('Give epinephrine first.')).toBeVisible()
   expect(screen.getByText('From Anaphylaxis')).toBeVisible()
-  expect(screen.getByText('Goes beyond the program sources')).toBeVisible()
-  expect(screen.getByText('First drug?')).toBeVisible()
+  const beyond = 'Goes beyond the program sources'
+  expect(screen.getByText('Observe afterwards.').closest('li')).toHaveTextContent(beyond)
+  expect(screen.getByText('Give epinephrine first.').closest('li')).not.toHaveTextContent(beyond)
+  expect(screen.getByText('First drug?').closest('li')).not.toHaveTextContent(beyond)
+  expect(screen.getByText('What comes after?').closest('li')).toHaveTextContent(beyond)
+  expect(screen.getByText(/Then a period of observation/)).toHaveTextContent(beyond)
+  expect(screen.getAllByText(beyond)).toHaveLength(3)
+  expect(screen.getByText(/offered to the program library, without your name, question or notes/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Podcast · about 5 minutes' })).toBeVisible()
+  expect(screen.getByText(/The recording does not say so/)).toBeVisible()
   expect(screen.getByText('intramuscular')).toBeVisible()
   expect(screen.queryByText(/verified|approved/i)).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Clear this gap' }))
@@ -304,7 +317,7 @@ it('lists new material for the director with no resident detail and opens what w
         created_on: '2026-12-23', beside: 'Anaphylaxis', unsure: 1 }],
       added: [{ id: 'prop_2', kind: 'addition', body: 'Observe afterwards.', decided_on: '2026-12-23', beside: 'Anaphylaxis',
         document_id: 'added', title: doc.title, source_status: 'active', revision: 2 }],
-      rejected: 3
+      counts: { waiting: 1, added: 640, rejected: 3 }
     },
     '/api/director/proposals/prop_1': { id: 'prop_1', status: 'dismissed', document_id: null },
     '/api/director/sources/added': { ...doc, eligible: [0], notes: [], chunks: [{ locator: 'Addition', body: 'Observe afterwards.' }] }
@@ -314,7 +327,8 @@ it('lists new material for the director with no resident detail and opens what w
   await user.click(await screen.findByRole('button', { name: 'New material' }))
   expect(await screen.findByRole('heading', { name: 'Waiting for review · 1' })).toBeVisible()
   expect(screen.getByText('Reviewer was unsure')).toBeVisible()
-  expect(screen.getByText(/rejected 3 others/)).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Added by the second assistant · 640' })).toBeVisible()
+  expect(screen.getByText(/The latest 1 are listed\. The second assistant rejected 3 others/)).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Dismiss' }))
   await waitFor(() => expect(paths).toContain('/api/director/proposals/prop_1'))
   await user.click(screen.getByRole('button', { name: doc.title }))

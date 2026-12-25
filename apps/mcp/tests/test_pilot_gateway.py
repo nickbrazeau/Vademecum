@@ -7,6 +7,8 @@ from datetime import date, timedelta
 
 import httpx
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from pydantic import BaseModel
 from tests.mcp_support import API_ORIGIN, MCP_ORIGIN, PASSPHRASE
 from tests.test_mcp_desk import sign_up as register_browser
 from tests.test_mcp_tenancy import Assistant, _payload, sign_up as register_assistant
@@ -19,7 +21,7 @@ from vademecum_mcp.api_client import TOKEN_HEADER, ApiClient
 from vademecum_mcp.auth.store import AccessStore
 from vademecum_mcp.config import McpSettings
 from vademecum_mcp.desk import COOKIE
-from vademecum_mcp.server import build_http_app
+from vademecum_mcp.server import Server, build_http_app
 
 pytestmark = pytest.mark.anyio
 ORIGIN = {"Origin": MCP_ORIGIN}
@@ -164,6 +166,7 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
         "submit_gap_bundle", "check_gap_bundle", "submit_gap_bundle_check", "get_gap_bundle", "clear_gap",
         "review_source_proposals", "submit_source_proposal_review",
     }
+    assert all(tool["inputSchema"]["additionalProperties"] is False for tool in tools)
     assert (await assistant.call("open_vademecum", {"view": "arxive"}))["view"] == "arxive"
     for path in ("/api/workspace/export", "/api/director/sources", "/api/flags/../director", "/api/piles", "/api/today"):
         result = await assistant.call("app_request", {"method": "GET", "path": path})
@@ -179,21 +182,47 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     assert "doc_" not in str(material) and "Faculty teaching team" not in str(material)
     blocked = await assistant.call("app_request", {"method": "POST", "path": f"/api/flags/{flag['id']}/coverage"})
     assert not blocked["ok"] and blocked["status"] == 403
-    built = await assistant.call("submit_gap_bundle", {
-        "flag_id": flag["id"], "turn": material["turn"],
-        "explanation": [
-            {"text": "Commit to a prediction first.", "basis": "source", "handle": "E1", "quote": "First record a prediction, then check it."},
-            {"text": "Comparing the two shows where your model was off.", "basis": "new"},
-        ],
-        "flashcards": [{"front": f"Step {n}?", "back": "Predict, then check."} for n in range(3)],
-        "podcast_script": [{"speaker": speaker, "text": " ".join(["predict"] * 50)} for speaker in "AB" * 5],
+    # Refused input is described by field and rule. What was sent is never repeated.
+    typed = "words a resident typed"
+    refused = await assistant.call_expecting_error("submit_gap_bundle", {
+        "flag_id": flag["id"], "turn": typed, "flashcards": [], "podcast_script": [{"speaker": "A", "text": typed}] * 2,
+        "explanation": [{"text": typed * 40, "basis": typed}, {"text": typed, "basis": "new", "number": 7}],
     })
-    assert built == {"status": "needs_check"}
+    assert refused.startswith("Not accepted. ") and typed not in refused and "http" not in refused and "7" not in refused.replace("700", "")
+    for field in ("turn:", "explanation 1 basis:", "explanation 1 text:", "explanation 2: Extra inputs", "flashcards:"):
+        assert field in refused, refused
+
+    async def build(tool=assistant.call, **changes):
+        turn = (await assistant.call("build_gap_bundle", {"flag_id": flag["id"]}))["data"]["turn"]
+        return await tool("submit_gap_bundle", {
+            "flag_id": flag["id"], "turn": turn,
+            "explanation": [
+                {"text": "Commit to a prediction first.", "basis": "source", "handle": "E1", "quote": "First record a prediction, then check it."},
+                {"text": "Comparing the two shows where your model was off.", "basis": "new"},
+            ],
+            "flashcards": [{"front": f"Step {name}?", "back": "Predict, then check."} for name in ("A", "B", "C")],
+            "podcast_script": [{"speaker": speaker, "text": " ".join(["predict"] * 50)} for speaker in "AB" * 7], **changes})
+
+    async def check(tool=assistant.call, **report):
+        turn = (await assistant.call("check_gap_bundle", {"flag_id": flag["id"]}))["data"]["turn"]
+        return await tool("submit_gap_bundle_check", {"flag_id": flag["id"], "turn": turn, "faults": [], "beyond": [], **report})
+
+    # A rule that only the API knows is named, too, and so is an argument that no tool has.
+    refused = await build(assistant.call_expecting_error, flashcards=[{"front": typed, "back": " "}] * 3)
+    assert "flashcards 1 back: String should have at least 1 character." in refused and typed not in refused
+    # An assistant that works from a script prints this and little else, so the reading rule is here.
+    built = await build()
+    assert built["status"] == "needs_check" and "read everything it returns" in built["next"]
     assert (await assistant.call("get_gap_bundle", {"flag_id": flag["id"]})) == {"status": "needs_check"}
-    review = (await assistant.call("check_gap_bundle", {"flag_id": flag["id"]}))["data"]
-    assert (await assistant.call("submit_gap_bundle_check", {"flag_id": flag["id"], "turn": review["turn"], "overall": "sound"})) == {"status": "ready"}
+    refused = await check(assistant.call_expecting_error, overall=typed)
+    assert "It takes only: flag_id, turn, faults, beyond, outdated." in refused and typed not in refused
+    # Everything the second check reports arrives.
+    assert (await check(faults=[{"line": "S1", "note": "The order is wrong."}]))["lines"] == ["S1"]
+    await build()
+    assert (await check(beyond=["C2"], outdated=[{"handle": "E1", "note": "Record the prediction in writing before any test."}])) == {"status": "ready"}
     bundle = await assistant.call("get_gap_bundle", {"flag_id": flag["id"]})
     assert bundle["status"] == "ready" and bundle["explanation"][0]["source"] == "Seminar"
+    assert [card.get("beyond") for card in bundle["flashcards"]] == [None, True, None]
     # The recording plays in the resident's own browser. An assistant never receives it.
     sound = f"/api/flags/{flag['id']}/bundle/podcast"
     refused = await assistant.call("app_request", {"method": "GET", "path": sound})
@@ -223,11 +252,36 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     faculty = Assistant(web, token_for_director)
     await faculty.connect()
     batch = (await faculty.call("review_source_proposals"))["data"]
-    assert batch["proposals"][0]["text"] == "Comparing the two shows where your model was off."
-    assert "prediction" not in str(batch["proposals"][0]["text"]) and "kgf_" not in str(batch)
-    done = await faculty.call("submit_source_proposal_review", {"turn": batch["turn"], "verdicts": [{"handle": "P1", "verdict": "accept"}]})
-    assert done == {"accepted": 1, "rejected": 0, "left_for_a_person": 0}
+    handles = {p["kind"]: p["handle"] for p in batch["proposals"]}
+    assert {p["text"] for p in batch["proposals"]} == {
+        "Comparing the two shows where your model was off.", "Record the prediction in writing before any test."}
+    assert "kgf_" not in str(batch)
+    refused = await faculty.call_expecting_error("submit_source_proposal_review", {"turn": batch["turn"], "verdicts": [
+        {"handle": handles["addition"], "verdict": "reject"}, {"handle": handles["correction"], "verdict": "unsure"}]})
+    assert "Give a reason for a rejection" in refused
+    done = await faculty.call("submit_source_proposal_review", {"turn": batch["turn"], "verdicts": [
+        {"handle": handles["addition"], "verdict": "accept"}, {"handle": handles["correction"], "verdict": "reject", "reason": "vague"}]})
+    assert (done["accepted"], done["rejected"], done["waiting"], done["totals"]["accepted"]) == (1, 1, 0, 1)
     await faculty.call_expecting_error("list_flags")
+
+
+async def test_a_failure_inside_a_tool_is_not_blamed_on_the_caller():
+    server, typed = Server("Vademecum"), "words a resident typed"
+
+    class Reply(BaseModel):
+        count: int
+
+    @server.tool()
+    async def measure(count: int) -> dict:
+        return Reply(count=typed).model_dump()
+
+    with pytest.raises(UnexpectedToolError) as crash:
+        await server.call_tool("measure", {"count": 1})
+    with pytest.raises(ToolError, match="Not accepted. count: ") as refused:
+        await server.call_tool("measure", {"count": typed})
+    with pytest.raises(ToolError, match="takes only: count") as unknown:
+        await server.call_tool("measure", {"count": 1, typed: 1})
+    assert not any(typed in str(found.value) for found in (crash, refused, unknown))
 
 
 async def test_offline_restore_separates_sites_and_residents_and_never_reuses_sessions(tmp_path, monkeypatch):

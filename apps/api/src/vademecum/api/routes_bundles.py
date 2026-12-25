@@ -47,8 +47,9 @@ def get_narrator(request: Request) -> Narrator:
 Voice = Annotated[Narrator, Depends(get_narrator)]
 
 Turn = Annotated[str, StringConstraints(pattern=r"^turn_[0-9a-f]{32}$")]
-Handle = Annotated[str, StringConstraints(pattern=r"^E[1-5]$")]
+Handle = Annotated[str, StringConstraints(pattern=r"^E[1-9]\d?$")]
 Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=700)]
+LineName = Annotated[str, StringConstraints(pattern=r"^[SCP][1-9]\d{0,2}$")]
 MAX_LINES = 240
 
 
@@ -77,9 +78,9 @@ class Spoken(Strict):
 
 
 class Pronunciation(Strict):
-    """Letters only: this text goes to a speech engine, which reads some symbols as commands."""
+    """The word is only looked up. Its spelling goes to a speech engine, which reads some symbols as commands."""
 
-    word: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[^\W\d_][\w'’ -]{0,59}$")]
+    word: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
     sounds_like: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z][A-Za-z' -]{0,99}$")]
 
 
@@ -91,24 +92,25 @@ class Build(Strict):
     pronunciations: list[Pronunciation] = Field(default_factory=list, max_length=60)
 
 
-class Problem(Strict):
-    part: Literal["explanation", "flashcard", "podcast", "source"]
-    number: Annotated[int, Field(ge=0, le=MAX_LINES)] = 0
-    kind: Literal["contradicts_sources", "unsafe", "wrong_subject", "source_outdated"]
-    handle: Handle | None = None
-    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=400)] = ""
+class Fault(Strict):
+    """A line the second check will not let through."""
 
-    @model_validator(mode="after")
-    def outdated_names_a_source(self) -> Problem:
-        if self.kind == "source_outdated" and not (self.handle and self.note):
-            raise ValueError("Name the source and say what changed.")
-        return self
+    line: LineName
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+
+
+class Outdated(Strict):
+    handle: Handle
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
 
 
 class Check(Strict):
+    """Only what the reader objects to. Everything it leaves out, it lets through."""
+
     turn: Turn
-    overall: Literal["sound", "unsound"]
-    problems: list[Problem] = Field(default_factory=list, max_length=20)
+    faults: Annotated[list[Fault], Field(max_length=40)]
+    beyond: Annotated[list[LineName], Field(max_length=16 + 12 + MAX_LINES)]
+    outdated: list[Outdated] = Field(default_factory=list, max_length=20)
 
 
 class Decision(Strict):

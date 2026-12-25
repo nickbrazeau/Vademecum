@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Awaitable
 from typing import Any, TypeVar
 
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import ValidationError
 
 from ..api_client import ApiError
 
@@ -32,6 +34,18 @@ async def call(awaitable: Awaitable[T]) -> T:
         return await awaitable
     except ApiError as exc:
         raise ToolError(exc.message) from None
+
+
+def refusal(error: ValidationError) -> str:
+    """ "Not accepted. explanation 3 quote: Field required." The field and the rule, never what was sent."""
+    rules: dict[str, list[str]] = defaultdict(list)
+    for problem in error.errors(include_input=False, include_url=False, include_context=False):
+        where = problem["loc"][:-1] if problem["type"] == "extra_forbidden" else problem["loc"]  # Its name was sent, too.
+        rules[problem["msg"]].append(" ".join(str(part + 1) if isinstance(part, int) else part for part in where))
+    return "Not accepted. " + " ".join(
+        f"{', '.join(fields[:10])}{f' and {len(fields) - 10} more' if len(fields) > 10 else ''}: {rule}."
+        for rule, fields in rules.items()
+    )
 
 
 def listing(items: list[Any], **extra: Any) -> dict[str, Any]:

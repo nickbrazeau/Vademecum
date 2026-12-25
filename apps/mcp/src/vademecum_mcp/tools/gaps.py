@@ -87,9 +87,10 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
         text: Annotated[str, Field(min_length=1, max_length=4000)],
         topic: Annotated[str | None, Field(min_length=1, max_length=120)] = None,
     ) -> dict[str, Any]:
-        """Save only a gap the resident explicitly wants flagged, in their own words.
-        Never infer one from a score or practice. No patient identifiers or patient-specific requests.
-        After saving, build its study bundle with build_gap_bundle.
+        """Save only a gap the resident explicitly wants flagged, in their own words: one question
+        or topic. A score or a whole subject is not one. Ask what in it they find hard and wait for
+        the answer. Never infer a gap from practice. No patient identifiers or patient-specific
+        requests. After saving, build its study bundle with build_gap_bundle.
         """
         return await call(api.post("/api/flags", {"text": text, "topic": topic}))
 

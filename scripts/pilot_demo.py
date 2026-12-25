@@ -178,7 +178,7 @@ def assistant_builds(desk: httpx.Client, path: str, site: str) -> dict:
         ],
         "flashcards": [{"front": f"Sample prompt {n}", "back": "Recall first"} for n in (1, 2, 3)],
         "podcast_script": [
-            {"speaker": speaker, "text": text} for _ in range(12) for speaker, text in (
+            {"speaker": speaker, "text": text} for _ in range(16) for speaker, text in (
                 ("A", "Close the handout and say what you remember before you read the feedback. Then compare "
                       "your answer with the example and note the one thing you left out."),
                 ("B", "So the order matters. I try to recall it first, and only then do I look at the feedback."),
@@ -186,10 +186,10 @@ def assistant_builds(desk: httpx.Client, path: str, site: str) -> dict:
         ],
         "pronunciations": [{"word": "recall", "sounds_like": "ree KAWL"}],
     }).raise_for_status().json()
-    require(built == {"status": "needs_check"} and desk.get(path + "/bundle").json() == built,
+    require(built["status"] == "needs_check" and desk.get(path + "/bundle").json() == {"status": "needs_check"},
             "A bundle was shown before its second check")
     check = desk.post(path + "/bundle/check/start", json={}).raise_for_status().json()
-    desk.post(path + "/bundle/check", json={"turn": check["turn"], "overall": "sound"}).raise_for_status()
+    desk.post(path + "/bundle/check", json={"turn": check["turn"], "faults": [], "beyond": []}).raise_for_status()
     return pending
 
 

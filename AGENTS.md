@@ -28,11 +28,17 @@ resident. Never return a pre-written note. For each open flag the resident's ass
 builds a bundle from eligible sections of active sources: an explanation, flashcards and
 a podcast. Send only the fenced excerpt and its title. Never send attribution, locations
 or identifiers.
-Check every source quote verbatim, mark statements beyond the sources, and show a
-bundle only after its separate second check. Never call a bundle approved or verified.
+Check every source quote verbatim and every figure against its source, mark every line beyond
+the sources, and show a bundle only after its separate second check. A bundle teaches its topic
+and never speaks of the sources or the resident. Never call a bundle approved or verified.
+The wording of the assistants' rules was settled in the December 2026 trial. After changing it, test
+again with real assistants on a disposable copy, planted errors included.
+Send program text first. Accepted statements only fill places left over, and an accepted
+correction always travels with the source it disputes, never alone.
 From a bundle, machine text reaches the library only as a proposal. The director's own assistant reviews
 proposals as a second reviewer; what it accepts becomes an active source labelled machine
-written and not reviewed by faculty. Unsure proposals wait for the director. Machine-written text
+written and not reviewed by faculty. That assistant comes from another maker than most residents use.
+Unsure proposals wait for the director. Machine-written text
 that a director imports needs a separate assistant check before use. Keep its review record
 outside the checkout. Leave unresolved texts on hold and label the attribution machine written
 and not reviewed by faculty. A citation restored by machine is labelled the same way, and the legacy note it

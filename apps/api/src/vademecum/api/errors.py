@@ -55,7 +55,8 @@ def install(app: FastAPI) -> None:
     async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:
         fields = [
             {
-                "field": ".".join(str(part) for part in error["loc"][1:]) or "body",
+                # The name of an unknown field was submitted, too, so only its place is given.
+                "field": ".".join(map(str, error["loc"][1:-1 if error["type"] == "extra_forbidden" else None])) or "body",
                 # error["msg"] is pydantic's rule description ("String should
                 # have at least 1 character"), not the submitted value.
                 "problem": error["msg"],

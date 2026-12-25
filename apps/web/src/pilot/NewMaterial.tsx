@@ -29,26 +29,28 @@ function Waiting({ item, reload }: { item: Proposals['waiting'][number]; reload:
 export function NewMaterial({ open }: { open: (id: string) => void }) {
   const { result, reload } = useLoad(pilot.proposals)
   if (result.state !== 'ready') return <Pending result={result} reload={reload} />
-  const { waiting, added, rejected } = result.value
+  const { waiting, added, counts } = result.value
+  const latest = (list: unknown[], all: number) => all > list.length && ` The latest ${list.length} are listed.`
   return <section className="stack">
     <div className="pilot-heading">
       <h2>New material</h2>
       <button className="button ghost" onClick={reload}>Refresh</button>
     </div>
-    <p className="pilot-lead">When a resident’s assistant teaches something the sources do not say, the statement
-      comes here without the resident or their question. A second assistant reviews it. What it accepts becomes an
-      active source, labelled as machine written and not reviewed by faculty.</p>
+    <p className="pilot-lead">When a resident’s assistant teaches something the sources do not say, or finds one out
+      of date, the statement comes here without the resident or their question. A second assistant reviews it. What
+      it accepts becomes an active source, labelled as machine written and not reviewed by faculty.</p>
     <div className="card">
-      <h3>Waiting for review · {waiting.length}</h3>
+      <h3>Waiting for review · {counts.waiting}</h3>
       <p className="small muted">Ask your own assistant to review new material, or decide here. Staging keeps the
-        text on hold until you activate it from Sources.</p>
+        text on hold until you activate it from Sources.{latest(waiting, counts.waiting)}</p>
       {waiting.length === 0 && <p className="muted">Nothing is waiting.</p>}
       <ul className="list">{waiting.map(item => <Waiting key={item.id} item={item} reload={reload} />)}</ul>
     </div>
     <div className="card">
-      <h3>Added by the second assistant · {added.length}</h3>
+      <h3>Added by the second assistant · {counts.added}</h3>
       <p className="small muted">Check these during your source audit. Open one to read it or put it on hold.
-        {rejected > 0 && ` The second assistant rejected ${rejected} other${rejected === 1 ? '' : 's'}.`}</p>
+        {latest(added, counts.added)}
+        {counts.rejected > 0 && ` The second assistant rejected ${counts.rejected} other${counts.rejected === 1 ? '' : 's'}.`}</p>
       {added.length === 0 && <p className="muted">Nothing has been added.</p>}
       <ul className="list">{added.map(item => <li key={item.id} className="pilot-heading">
         <div>

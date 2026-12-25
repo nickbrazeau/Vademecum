@@ -12,12 +12,14 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 from urllib.parse import urlsplit
 
 from mcp.server import MCPServer
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, ValidationError
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
@@ -30,6 +32,7 @@ from .auth.provider import OwnerAuthorizationServer
 from .auth.store import AccessStore
 from .config import MCP_PATH, SCOPE, McpSettings
 from .guard import Guard
+from .tools._shared import refusal
 
 # What the host model reads before it uses any tool. The first sentences carry
 # the boundaries; everything after is how the tools fit together.
@@ -40,15 +43,17 @@ PILOT_INSTRUCTIONS = (
     "Ask for a general learning question instead. Clinical judgment, current guidance and specialist "
     "consultation remain essential. Use open_vademecum for the resident desk. Residents alone decide "
     "what to flag or clear. Reports may identify areas. A board score, practice activity or program "
-    "objective must never create a flag. Ask before making changes. Every saved open gap gets a "
+    "objective must never create a flag. If a resident gives only a score or a whole subject, ask what in it they "
+    "find hard before you flag anything. Ask before making changes. Every saved open gap gets a "
     "study bundle built here: call build_gap_bundle, write an explanation, flashcards and a podcast "
     "from the returned program sources for this resident, then submit_gap_bundle, "
-    "check_gap_bundle and submit_gap_bundle_check in that order. Quote sources exactly and mark "
+    "check_gap_bundle and submit_gap_bundle_check in that order. The check counts only if you read "
+    "all of what check_gap_bundle returns: from a script, print it uncut. Quote sources exactly and mark "
     "anything beyond them as new. Show a bundle only after get_gap_bundle returns it ready, with "
     "its label: machine written and machine checked, not reviewed by faculty. Never claim "
     "verification. Vademecum reads the podcast aloud on the resident's desk in a browser, so say "
     "it can be heard there. Program sources reach this conversation only through those tools. Never offer "
-    "a library search or source identifiers. If there are no sources, say so and leave the flag open. "
+    "a library search or source identifiers. If there are no sources, do what 'next' says and leave the flag open. "
     "Clear a gap only after an explicit yes to clearing that gap. No feedback is required. "
     "For a program director, review_source_proposals and submit_source_proposal_review are the only "
     "tools: judge machine-written statements critically before they become program sources. "
@@ -75,6 +80,32 @@ INSTRUCTIONS = (
 )
 
 
+class Server(MCPServer):
+    """The library ignores an argument a tool does not have, so a verdict in the wrong field would be lost.
+
+    Its own message about bad input also repeats what was sent. This one names the field and the rule.
+    """
+
+    async def list_tools(self) -> list[Any]:
+        found = await super().list_tools()
+        for tool in found:
+            tool.input_schema["additionalProperties"] = False
+        return found
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        takes = next((tool.input_schema.get("properties") for tool in await self.list_tools() if tool.name == name), None)
+        # A tool without parameters loses nothing, and some hosts send it a filler.
+        if takes and arguments.keys() - takes.keys():
+            raise ToolError(f"Not accepted. There is a field this tool does not have. It takes only: {', '.join(takes)}.")
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as exc:
+            # A tool that fails inside is not the caller's mistake. The library logs that one.
+            if isinstance(exc.__cause__, ValidationError) and not isinstance(exc, UnexpectedToolError):
+                raise ToolError(refusal(exc.__cause__)) from None
+            raise
+
+
 def create_server(
     api: ApiClient,
     *,
@@ -83,7 +114,7 @@ def create_server(
     public_url: str | None = None,
     settings: McpSettings | None = None,
 ) -> MCPServer:
-    mcp = MCPServer(
+    mcp = Server(
         "Vademecum",
         title="Vademecum",
         description="A site-scoped clinical-learning service centered on resident-owned plans and explicit gap practice.",

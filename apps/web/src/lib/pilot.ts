@@ -96,15 +96,15 @@ export type Bundle = { status: 'none' | 'needs_check' | 'held' | 'outdated' } | 
   label: string
   explanation: { text: string; source: string | null; quote: string | null }[]
   abbreviations: { short: string; full: string }[]
-  flashcards: { front: string; back: string }[]
-  podcast: { minutes: number; script: { speaker: 'A' | 'B'; text: string }[]; audio: Recording }
+  flashcards: { front: string; back: string; beyond?: true }[]
+  podcast: { minutes: number; script: { speaker: 'A' | 'B'; text: string; beyond?: true }[]; audio: Recording }
 }
 export interface LearnerProfile { preferences: string; podcast_minutes: number }
 interface Proposal { id: string; kind: 'addition' | 'correction'; body: string; beside: string | null }
 export interface Proposals {
   waiting: (Proposal & { created_on: string; unsure: number })[]
   added: (Proposal & { decided_on: string; document_id: string; title: string; source_status: 'active' | 'held' | 'superseded' })[]
-  rejected: number
+  counts: { waiting: number; added: number; rejected: number }  // The lists hold the latest 200.
 }
 export interface ReviewTopics { topics: string[]; shared: boolean; choices: string[]; demo: boolean }
 export interface HeldMatches {
