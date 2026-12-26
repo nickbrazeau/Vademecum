@@ -3,6 +3,7 @@
 "48 hours", "forty-eight hours" and "48-hour" are one figure. Units are not read: 1.5 g agrees
 with 1500 mg, and so would 1500 g. That is left to the reader. A digit in a name (CD4, COVID-19,
 12-lead) is not a figure, and nor is a small count with nothing to measure it by ("two questions").
+How many times a day is compared apart from the amounts: "BID", "twice daily" and "every 12 hours" are one.
 """
 
 from __future__ import annotations
@@ -38,7 +39,8 @@ _UNIT = re.compile(
     r"(?:milli|micro)?(?:international )?units?|hz|hertz|joules?|"
     r"hours?|hourly|hrs?|h|days?|d|weeks?|weekly|wks?|months?|mo|years?|yrs?|y|minutes?|mins?|seconds?|secs?|s|"
     r"times|fold|degrees?|beats?|breaths?|bpm|cells?|copies|watts?|kcal|(?:kilo)?calories|drinks?|doses?|"
-    r"tablets?|puffs?|standard deviations?)\b(?!-[a-z]))"
+    r"tablets?|puffs?|sprays?|vials?|amp(?:o)?ules?|bolus(?:es)?|cycles?|gy|grays?|half-li(?:fe|ves)|ounces?|oz|pounds?|lbs?|"
+    r"standard deviations?)\b(?!-[a-z]))"
 )
 _ABOUT = r"(?:about |around |roughly |approximately |just |or equal to )?$"
 _MEASURED = re.compile(
@@ -49,6 +51,30 @@ _STRICTLY = re.compile(r"(?:\b(?:below|under|above|less than|greater than|equals
 _RANGE_BEFORE = re.compile(r"\d ?(?:to|-|through) ?$|between \d+(?:\.\d+)? and $")
 _RANGE_AFTER = re.compile(r" ?(?:to|-|through) ?\d")
 _OR_MORE = re.compile(r" or (?:more|less|fewer|higher|lower|above|below|greater|older|younger|longer)\b")
+
+
+# How many times a day, however it is written. "Every 48 hours" stays a number of hours.
+_IN_A_DAY = re.compile(r"\b(once|twice|thrice|times?|doses?) (?:in|within|per|over|every) (?:a )?24[ -]?h(?:ours?|rs?)?\b")
+_SOME = r"[1-9](?: ?(?:to|-|or) ?[1-9])?"
+_OFTEN = re.compile(
+    r"\b(?:(?:(?:once|twice|[1-9](?: times?)?)-? ?(?:to|-|or) ?)?(?:once|twice|thrice|[1-9](?: or more)?[ -]?(?:times?|x|×))"
+    r"(?:[ -](?:(?:a|per|each|every) )?(?:day|daily)|/ ?d(?:ay)?)"
+    rf"|{_SOME} (?:(?:equal(?:ly)? )?divided doses|daily doses|doses(?: (?:daily|(?:a|per|each|every) day)|/ ?d(?:ay)?))"
+    r"|(?P<short>[btq]\.?i\.?d|q\.?d)"
+    r"|(?P<hours>(?:every|q) ?\d+(?: ?(?:to|-|or) ?\d+)?[ -]?h(?:ours?|rs?)?|\d+[ -]hourly))\b"
+)
+_TOLD = {"once": 1, "twice": 2, "thrice": 3, "qd": 1, "bid": 2, "tid": 3, "qid": 4}
+# What a source may say instead. "10 mg daily" may be told as "once a day".
+_MEANS = tuple((re.compile(said), f"{times} a day") for times, said in (
+    (1, r"\bdaily\b|\b(?:a|per|each|every) day\b|/ ?d(?:ay)?\b|\b(?:each|every|the) (?:morning|evening|night)\b"
+        r"|\bnightly\b|\bat night\b|\bbedtime\b|\bq\.?(?:h\.?s|a\.?m|p\.?m)\b"),
+    (2, r"\bmorning\b[^.;]{0,40}\b(?:evening|night|bedtime)\b|\bq?\.?a\.?m\b[^;]{0,40}\bq?\.?p\.?m\b"),
+    (3, r"\bmeals?\b"), (4, r"\bmeals?,? and (?:at )?bedtime\b"), (24, r"\bhourly\b|\bevery hour\b")))
+_APART = re.compile(r"\b(?:(\d+)[ -]?h(?:ours?|rs?)? (?:apart|intervals?)|q ?(\d+)(?! ?[dwm]))\b")
+# "After a unit" is after one unit. "Three times a week" and "5 mg a dose" name no single one.
+_SINGLE = re.compile(
+    r"\b(?:an?|single) (?:tablet|pill|capsule|puff|spray|drop|vial|ampo?ule|bolus|cycle|course|unit|drink|half-life|gram|lit(?:er|re)|ounce|pound)\b"
+    r"|\bsingle dose\b|\b(?:within|after|for|over|in|about|than|least|by|another) an? (?:minute|hour|day|week|month|year)\b")
 
 
 def _spoken(words: list[str]) -> list[str]:
@@ -102,16 +128,37 @@ def _digits(text: str) -> str:
             line += ("~" if short else " ") + other
         return line
 
-    out = _SPOKEN.sub(said, out)
+    out = re.sub(r"\b(\d+)[ -]and[ -](?:a|1)[ -]half\b", r"\1.5", _SPOKEN.sub(said, out))
     # "ninety-fifth" is 95. A small ordinal is a place in a list, a fraction or a unit of time.
     return _ORDINAL.sub(lambda m: f"{int(m[1] or 0) + _ORDINALS[m[2]]}th" if m[1] or _ORDINALS[m[2]] > 10 else m[0], out)
 
 
-def known(*texts: str) -> frozenset[float]:
-    """Every number the texts give in any form, those in names included."""
-    found: set[float] = set()
+def _often(plain: str) -> tuple[set[str], str]:
+    """How many times a day, and the text without the words that say so."""
+    found: set[str] = set()
+
+    def said(match: re.Match[str]) -> str:
+        if match["short"]:
+            times = [_TOLD[match[0].replace(".", "")]]
+        else:
+            times = [_TOLD.get(n) or int(n) for n in re.findall(r"\d+|once|twice|thrice", match[0])]
+        if match["hours"]:
+            hours, times = times, [24 // n for n in times if n and 24 % n == 0]
+        found.update(f"{n} a day" for n in times)
+        return match[0] if match["hours"] and len(times) < len(hours) else " "
+
+    return found, _OFTEN.sub(said, _IN_A_DAY.sub(r"\1 a day", plain))
+
+
+def known(*texts: str) -> frozenset[float | str]:
+    """Every number the texts give in any form, those in names included, and how many times a day."""
+    found: set[float | str] = set()
     for text in texts:
         plain = _digits(text)
+        often, rest = _often(plain)
+        found |= often | {times for said, times in _MEANS if said.search(rest)}
+        found |= {f"{24 // int(n)} a day" for pair in _APART.findall(rest) for n in pair if n and int(n) and 24 % int(n) == 0}
+        found |= {1.0} if _SINGLE.search(plain) else set()
         found |= {float(n) for n in _NUMBER.findall(plain)}
         found |= {float(int(a) * 100 + int(b)) for a, b in re.findall(r"(\d+)~(\d+)", plain)}
         found |= {float(_ROMAN[r]) for r in re.findall(r"\b[IVX]+\b", text) if r in _ROMAN}
@@ -119,9 +166,8 @@ def known(*texts: str) -> frozenset[float]:
     return frozenset(found)
 
 
-def _claimed(text: str) -> Iterator[tuple[float, ...]]:
+def _claimed(plain: str) -> Iterator[tuple[float, ...]]:
     """Each figure a text states. A pair is one number said short, or two numbers."""
-    plain = _digits(text)
     for match in _NUMBER.finditer(plain):
         before, after, value = plain[:match.start()], plain[match.end():], float(match[0])
         if before.endswith("~"):
@@ -142,11 +188,15 @@ def _claimed(text: str) -> Iterator[tuple[float, ...]]:
             yield (value,)
 
 
-def stray(text: str, given: frozenset[float]) -> bool:
-    """Does the text state a figure that is not among those given?"""
+def stray(text: str, given: frozenset[float | str]) -> bool:
+    """Does the text state a figure, or a number of times a day, that is not among those given?"""
+    often, plain = _often(_digits(text))
+    if often - given:
+        return True
+
     def has(value: float) -> bool:
         return any(round(value * scale, 6) in given for scale in (1, 1000, 0.001))
 
     return any(
-        not all(map(has, values)) and not (len(values) == 2 and has(values[0] * 100 + values[1])) for values in _claimed(text)
+        not all(map(has, values)) and not (len(values) == 2 and has(values[0] * 100 + values[1])) for values in _claimed(plain)
     )

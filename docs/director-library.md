@@ -14,10 +14,10 @@ In **Sources**, filter by specialty, title or status. The summary separates acti
 
 ## Match a program topic
 
-[ADR 0045](adr/0045-gap-bundles-built-from-sources.md) requires an active source **and** an eligible section. Each resident's assistant builds a new bundle for the flag. No pre-written note is sent.
+Only an eligible section of an active source reaches a resident's assistant ([ADR 0045](adr/0045-gap-bundles-built-from-sources.md)). It names 5 to 20 search words for the flag, reads up to 20 sections, looks up current guidance and builds a new bundle ([ADR 0048](adr/0048-library-first-then-look-up.md), on this branch). No pre-written note is sent.
 
-1. Open **Sources → Test a gap topic**. Use a short program topic, such as a learning objective. Never enter an actual resident question or patient information. This runs the same lookup as a bundle build without opening a resident workspace.
-2. Up to five sections can appear. The assistant receives a title and a fenced excerpt per section. A long section may yield only part of its text, up to 6,000 characters. Select one to inspect its original text, edition, location, citations and rights. If an expected section is missing, check for a missing paragraph credit or an excluded source. **Curriculum coverage** has a broader search for faculty objectives and examples.
+1. Open **Sources → Test a gap topic**. Use a short program topic, such as a learning objective. Never enter an actual resident question or patient information. This looks up one topic the way a bundle build looks up each of its words, without opening a resident workspace.
+2. Up to five sections can appear. A build with several words can receive up to 20. The assistant receives a title and a fenced excerpt per section. A long section may yield only part of its text, up to 6,000 characters. Select one to inspect its original text, edition, location, citations and rights. If an expected section is missing, check for a missing paragraph credit or an excluded source. **Curriculum coverage** has a broader search for faculty objectives and examples.
 3. **Put on hold** removes the whole source from matching. Bundles already built on it stop being shown and the resident's assistant builds again. Activating a new version does the same for the older version.
 
 Abbreviations are linked to their full names in both directions, with plurals and British spellings, so "HFrEF" and "heart failure with reduced ejection fraction" find the same sections. An abbreviation with several meanings is tried with each. To add or correct one, edit the [terminology list](../apps/api/src/vademecum/storage/terminology.tsv). The list only widens a search. It never changes any text.
@@ -26,7 +26,7 @@ Capitalization and common question introductions are normalized. A section quali
 
 ## Review new material
 
-A bundle may teach something the sources do not say. After the bundle passes its second check, each such statement arrives on **New material** with a date and the source it sits beside. It carries no resident, question or time of day. The same applies when the check reports that a source looks out of date.
+When a resident's assistant finds that a source is out of date, a note with the current fact arrives on **New material** once the bundle has passed its second check, or was sent back because a part was missing. It shows a date and the source it disputes. It carries no resident, question or time of day. What a bundle teaches beyond the sources stays with the resident and is not offered to the library. Statements from earlier versions that still wait are listed here too.
 
 - Ask your own assistant, signed in on your director account, to review new material. It acts as a second reviewer. What it accepts becomes an active source at once, titled with "· Addition" or "· Correction" and attributed as machine written and not reviewed by faculty. What it rejects is closed with a reason. Anything it is unsure of stays for you.
 - Or decide in the browser. **Stage on hold** creates a held source for your usual review. **Dismiss** closes the proposal.

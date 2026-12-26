@@ -164,7 +164,7 @@ it('tests a program topic and opens the section an assistant would receive, with
   await user.click(await screen.findByText('Test a gap topic'))
   await user.type(screen.getByLabelText('Program topic'), 'masking')
   await user.click(screen.getByRole('button', { name: 'Check topic' }))
-  expect(await screen.findByText('These sections would be sent for a matching gap. Open one to check it.')).toBeVisible()
+  expect(await screen.findByText('These sections come first for this phrase. Open one to check it.')).toBeVisible()
   await user.click(await screen.findByRole('button', { name: /Workshop · Methods/ }))
   expect(await screen.findByText('Review masking.')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Approve study note' })).toBeNull()
@@ -176,10 +176,10 @@ const gap = {
   status: 'open', created_at: '2026-12-23T10:00:00.000Z', updated_at: '2026-12-23T10:00:00.000Z', addressed_at: null
 }
 const ready = {
-  status: 'ready', label: 'Built by your assistant from program sources and machine checked. Not reviewed by faculty.',
+  status: 'ready', label: 'Built by your assistant and machine checked. Not reviewed by faculty. 1 of its 2 statements quotes your program’s library.',
   explanation: [
     { text: 'Give epinephrine first.', source: 'Anaphylaxis', quote: 'Epinephrine is the first treatment.' },
-    { text: 'Observe afterwards.', source: null, quote: null, note: 'Goes beyond the program sources.' }
+    { text: 'Observe afterwards.', source: null, quote: null, note: 'From your assistant. Not checked by Vademecum.' }
   ],
   abbreviations: [{ short: 'IM', full: 'intramuscular' }],
   flashcards: [
@@ -195,7 +195,7 @@ const ready = {
   }
 }
 
-it('shows a checked bundle with its label, its sources and what goes beyond them, then clears on request', async () => {
+it('shows a checked bundle with its label, its sources and what comes from the assistant, then clears on request', async () => {
   const paths = hosted('resident', {
     '/api/pilot/gaps?page=0': { items: [{ flag: gap, available: false, bundle: 'ready' }], more: false },
     '/api/flags/kgf_one/bundle': ready,
@@ -208,14 +208,14 @@ it('shows a checked bundle with its label, its sources and what goes beyond them
   expect(await screen.findByText(ready.label)).toBeVisible()
   expect(screen.getByText('Give epinephrine first.')).toBeVisible()
   expect(screen.getByText('From Anaphylaxis')).toBeVisible()
-  const beyond = 'Goes beyond the program sources'
-  expect(screen.getByText('Observe afterwards.').closest('li')).toHaveTextContent(beyond)
-  expect(screen.getByText('Give epinephrine first.').closest('li')).not.toHaveTextContent(beyond)
-  expect(screen.getByText('First drug?').closest('li')).not.toHaveTextContent(beyond)
-  expect(screen.getByText('What comes after?').closest('li')).toHaveTextContent(beyond)
-  expect(screen.getByText(/Then a period of observation/)).toHaveTextContent(beyond)
-  expect(screen.getAllByText(beyond)).toHaveLength(3)
-  expect(screen.getByText(/offered to the program library, without your name, question or notes/)).toBeInTheDocument()
+  const own = 'From your assistant'
+  expect(screen.getByText('Observe afterwards.').closest('li')).toHaveTextContent(own)
+  expect(screen.getByText('Give epinephrine first.').closest('li')).not.toHaveTextContent(own)
+  expect(screen.getByText('First drug?').closest('li')).not.toHaveTextContent(own)
+  expect(screen.getByText('What comes after?').closest('li')).toHaveTextContent(own)
+  expect(screen.getByText(/Then a period of observation/)).toHaveTextContent(own)
+  expect(screen.getAllByText(own)).toHaveLength(3)
+  expect(screen.getByText(/Nothing else from a bundle leaves this workspace/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Podcast · about 5 minutes' })).toBeVisible()
   expect(screen.getByText(/The recording does not say so/)).toBeVisible()
   expect(screen.getByText('intramuscular')).toBeVisible()

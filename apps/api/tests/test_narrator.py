@@ -17,6 +17,7 @@ from hosted import (
     auth,
     check,
     enroll_everyone,
+    spoken_lines,
     hosted_app,
     make_flag,
     publish,
@@ -104,7 +105,7 @@ def test_a_checked_bundle_is_read_aloud_for_its_own_resident(desk, monkeypatch):
     heard = desk.listen(flag)
     assert heard.status_code == 200 and heard.headers["content-type"] == "audio/mpeg"
     assert heard.headers["cache-control"] == "no-store"
-    assert json.loads(heard.content) == {"lines": script(), "pronunciations": said}
+    assert json.loads(heard.content) == {"lines": spoken_lines(script()), "pronunciations": said}
     assert len(desk.started()) == 1  # Asking again does not make it again.
     assert desk.listen(flag, "peer").status_code == 404
     assert desk.listen(flag, "faculty").status_code == 403
@@ -185,7 +186,7 @@ def test_a_failed_reading_is_quiet_reported_and_not_repeated(desk, caplog, capfd
     assert [r.getMessage() for r in caplog.records if r.name == "vademecum.narrator"] == ["podcast_read outcome=ValueError"]
     out = capfd.readouterr()
     assert "masking masking" not in caplog.text + out.out + out.err
-    assert read(desk.client, flag)["podcast"]["script"] == script()  # The words are still there to read.
+    assert read(desk.client, flag)["podcast"]["script"] == spoken_lines(script())  # The words are still there to read.
     assert desk.audio(flag) == "unavailable" and len(desk.started()) == 1 and not desk.recordings()
 
 

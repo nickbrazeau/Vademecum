@@ -23,20 +23,26 @@ list may cover the whole original note. On revision carry credits only for unamb
 unchanged text. Exclude incomplete and media citations. Never import, publish, serve or use
 slides, decks, article figures or patient material in this workflow. Block
 withdrawn originals on repeat imports. Do not add resident library sign-in.
-[ADR 0045](docs/adr/0045-gap-bundles-built-from-sources.md) governs what reaches a
+[ADR 0045](docs/adr/0045-gap-bundles-built-from-sources.md) and, on this branch,
+[ADR 0048](docs/adr/0048-library-first-then-look-up.md) govern what reaches a
 resident. Never return a pre-written note. For each open flag the resident's assistant
-builds a bundle from eligible sections of active sources: an explanation, flashcards and
-a podcast. Send only the fenced excerpt and its title. Never send attribution, locations
-or identifiers.
-Check every source quote verbatim and every figure against its source, mark every line beyond
-the sources, and show a bundle only after its separate second check. A bundle teaches its topic
+builds a bundle: an explanation, flashcards and a podcast. It names 5 to 20 search words, reads up
+to 20 eligible sections of active sources, then looks up current guidance and writes. Current
+guidance in the United States counts where the library is silent or older. Send only the
+fenced excerpt and its title. Never send attribution, locations or identifiers.
+Check every library quote verbatim and the figures of a quoted statement against its source. Mark every
+other line as from the assistant and not checked by Vademecum. Such a line names no guideline or website
+as its origin. Show a bundle only after its separate second check, which looks things up again and
+corrects faulty lines in place. A bundle teaches its topic
 and never speaks of the sources or the resident. Never call a bundle approved or verified.
-The wording of the assistants' rules was settled in the December 2026 trial. After changing it, test
+After changing the wording of the assistants' rules, test
 again with real assistants on a disposable copy, planted errors included.
+Keep a tool result under 40,000 bytes and send its content once, or an assistant that
+prints it from a script sees only part of it.
 Send program text first. Accepted statements only fill places left over, and an accepted
 correction always travels with the source it disputes, never alone.
-From a bundle, machine text reaches the library only as a proposal. The director's own assistant reviews
-proposals as a second reviewer; what it accepts becomes an active source labelled machine
+A bundle offers the library nothing but notes on outdated sources, and those only as proposals. The
+director's own assistant reviews proposals as a second reviewer; what it accepts becomes an active source labelled machine
 written and not reviewed by faculty. That assistant comes from another maker than most residents use.
 Unsure proposals wait for the director. Machine-written text
 that a director imports needs a separate assistant check before use. Keep its review record

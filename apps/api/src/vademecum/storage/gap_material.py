@@ -1,9 +1,10 @@
-"""Choose the program sections one resident gap is built from (ADR 0045).
+"""Find the program sections one resident gap is built from (ADR 0045, ADR 0048).
 
-Only the common connection sees program material. No resident key, text or
-search result is written there. What leaves is the section text and its title,
-for the resident's own open flag, so their assistant can build from it. No
-prepared answer is stored or returned here.
+The resident's assistant names the words to look for. Only the common connection
+sees program material. No resident key, text, search word or result is written
+there. What leaves is the section text and its title, for the resident's own open
+flag, so their assistant can build from it. No prepared answer is stored or
+returned here.
 """
 
 from __future__ import annotations
@@ -11,26 +12,22 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 
 from ..db import transaction
 from ..ingest.collection import text_only
 from . import coverage
-from .common import content_hash
+from .common import RESULT_BYTES, content_hash, wire
 from .flags import Flag
-from .map import SPECIALTY_ALIASES
 from .sources import ConflictError
 from .terminology import Field, Group, Question, broader
 
 EXCERPT_CHARACTERS = 6000
-SECTIONS = 5
+PREVIEW = 5     # sections the director sees for one topic
+SECTIONS = 20   # sections for all of an assistant's words together
 WIDER = 2
 RARE = 40
 Allowed = Callable[[str], bool]  # which documents a search may use
-# "Nephrology" says where to file a gap, not what it is about.
-_SPECIALTIES = frozenset(SPECIALTY_ALIASES) | {
-    name for slug in SPECIALTY_ALIASES.values() for name in (slug.replace("-", " "), slug.replace("-", " and "))
-}
 
 _ANCHOR = """
     SELECT c.id, c.chunk_index, c.locator, c.body, c.content_hash AS passage_hash,
@@ -64,8 +61,17 @@ def _hits(db: sqlite3.Connection, site: str, question: Question, allowed: Allowe
     return [hit for hit in coverage.candidates(db, site, question, **how) if allowed(hit.row["document_id"])]
 
 
-def _articles(db: sqlite3.Connection, site: str, group: Group, whole: Question, allowed: Allowed) -> list[coverage.Hit]:
-    """Sections of the articles about one thing the resident mentioned, best for the whole question first.
+def _in_turn(lists: Iterable[list]) -> Iterator:
+    """The first of each list, then the second of each, and so on."""
+    lists = list(lists)
+    for n in range(max(map(len, lists), default=0)):
+        yield from (one[n] for one in lists if n < len(one))
+
+
+def _articles(
+    db: sqlite3.Connection, site: str, group: Group, whole: Question, allowed: Allowed, places: int,
+) -> list[coverage.Hit]:
+    """Sections of the articles about one thing a question mentions, best for the whole question first.
 
     A medical name may stand anywhere in a title or heading. An ordinary word
     must be the entire title: "Ascites", never the "fast" in "Acid-fast staining".
@@ -75,62 +81,52 @@ def _articles(db: sqlite3.Connection, site: str, group: Group, whole: Question, 
         db, site, question, allowed, needed=len(question.groups), asked=whole,
         within="title locator" if group.known else "title",
     ) if (hit.headed if group.known else hit.titled)]
-    return coverage.best(coverage.meant(hits), SECTIONS * 2, by="asked") if hits else []
+    return coverage.best(coverage.meant(hits), places * 2, by="asked") if hits else []
 
 
-def _search(db: sqlite3.Connection, site: str, about: str, asked: str, allowed: Allowed) -> list[dict]:
-    """Up to five eligible sections for one question, or for one topic and a question about it.
+def _search(db: sqlite3.Connection, site: str, words: str, allowed: Allowed, places: int) -> list[dict]:
+    """Eligible sections for one topic, best first.
 
     A section must carry every part of a short topic, or most of a longer one.
-    With a question as well, places alternate between the sections most about
-    the topic, the sections that best answer the question, and the articles
-    named for something in it. Otherwise "DKA: when do I add dextrose?" would
-    return the same sections as "DKA" alone.
-
-    Places left over go to any article named for something mentioned, so a
-    comparison ("TTP vs HUS") brings both sides even if no section covers both.
-    A name with no article of its own ("HFrEF") starts from the wider one
-    ("Heart failure"), not from sections that only mention it in passing.
+    Places alternate between the sections most about it and the articles named
+    for something in it. Places left over go to any article named for something
+    mentioned, so a comparison ("TTP vs HUS") brings both sides even if no
+    section covers both. A name with no article of its own ("HFrEF") starts from
+    the wider one ("Heart failure"), not from sections that only mention it in
+    passing.
     """
-    question = coverage.read(about)
+    question = coverage.read(words)
     if not question.needs:
         return []
-    rest = coverage.read(asked) if asked else None
-    whole = coverage.read(f"{about} {asked}")
     parts = len(question.groups)
-    named = {group: _articles(db, site, group, whole, allowed) for group in whole.groups} if parts > 1 or rest else {}
-    relevant = coverage.best([hit for hits in named.values() for hit in hits if hit.asked_count > 1], SECTIONS * 2, by="asked")
+    named = {group: _articles(db, site, group, question, allowed, places) for group in question.groups} if parts > 1 else {}
+    relevant = coverage.best([hit for hits in named.values() for hit in hits if hit.asked_count > 1], places * 2, by="asked")
     found: dict[str, dict] = {}
 
     def take(*turns: list[coverage.Hit]) -> None:
-        for n in range(max(map(len, turns), default=0)):
-            for turn in turns:
-                if n < len(turn) and turn[n].row["id"] not in found and len(found) < SECTIONS:
-                    row = _anchor(db, site, turn[n].row["document_id"], turn[n].row["chunk_index"])
-                    if row and row["id"] == turn[n].row["id"]:
-                        found[row["id"]] = row
+        for hit in _in_turn(turns):
+            if hit.row["id"] not in found and len(found) < places:
+                row = _anchor(db, site, hit.row["document_id"], hit.row["chunk_index"])
+                if row and row["id"] == hit.row["id"]:
+                    found[row["id"]] = row
 
     def search(needed: int, among: set[str] | None = None) -> None:
-        hits = [hit for hit in _hits(db, site, question, allowed, needed=needed, asked=rest)
-                if among is None or hit.row["id"] in among]
-        hits = coverage.meant(hits)
-        least = min((hit.asked_count for hit in hits), default=0)
-        answering = [hit for hit in hits if hit.asked_count > least]
-        take(coverage.best(hits, SECTIONS * 2), coverage.best(answering, SECTIONS * 2, by="asked"), relevant)
+        hits = [hit for hit in _hits(db, site, question, allowed, needed=needed) if among is None or hit.row["id"] in among]
+        take(coverage.best(coverage.meant(hits), places * 2), relevant)
 
-    for group in whole.groups:
-        if group.known and not _articles(db, site, group, whole, allowed):
-            wider = ([hit for hit in _articles(db, site, coverage.read(name).groups[0], whole, allowed) if hit.titled]
+    for group in question.groups:
+        if group.known and not _articles(db, site, group, question, allowed, places):
+            wider = ([hit for hit in _articles(db, site, coverage.read(name).groups[0], question, allowed, places) if hit.titled]
                      for name in broader(group))
             take(next(filter(None, wider), [])[:WIDER])
     search(parts if parts <= 3 else -(-parts * 3 // 5))
     for known in (True, False):
         take(*(hits for group, hits in named.items() if group.known is known))
-    if not found and not rest and parts > 1:
+    if not found and parts > 1:
         subject = _rarest(db, site, question, allowed)
         if parts >= 3:
             search(-(-parts // 2), {hit.row["id"] for hit in subject} or None)
-        take(coverage.best(coverage.meant(subject), SECTIONS * 2))
+        take(coverage.best(coverage.meant(subject), places * 2))
     return list(found.values())
 
 
@@ -149,57 +145,86 @@ def _rarest(db: sqlite3.Connection, site: str, question: Question, allowed: Allo
     return fewest if len(fewest) <= RARE else []
 
 
-def _added(db: sqlite3.Connection, site: str) -> tuple[dict[str, str], Callable[[str], list[str]]]:
-    """The statements accepted from earlier bundles with their kind, and which corrections hold for a source now.
+def _added(db: sqlite3.Connection, site: str) -> tuple[dict[str, str], Callable[[str, str], list[str]]]:
+    """The statements accepted from earlier bundles with their kind, and which corrections hold for a section now.
 
-    A director may have reworded a statement or its source, so each title leads to the version in use.
-    A correction that was itself corrected gives way to the later one.
+    A correction holds under the title of the source it disputes, also once a director has reworded that source or the
+    correction. It holds for the disputed words, too, wherever else they stand: under a second title, and also when the
+    first copy is on hold. A correction that was itself corrected gives way to the later one.
     """
     in_use = "JOIN knowledge_documents {0} ON {0}.site_id = {1}.site_id AND {0}.title = {1}.title COLLATE NOCASE AND {0}.status = 'active'"
     rows = db.execute(
-        "SELECT p.kind, statement.id, source.id AS beside FROM source_proposals p"
+        "SELECT p.kind, statement.id, p.document_id AS disputed, source.id AS beside FROM source_proposals p"
         f" JOIN knowledge_documents a ON a.id = p.added_document_id {in_use.format('statement', 'a')}"
         f" LEFT JOIN knowledge_documents b ON b.id = p.document_id LEFT {in_use.format('source', 'b')}"
         " WHERE p.site_id = ? ORDER BY p.decided_on, p.id", (site,),
     ).fetchall()
-    corrections = defaultdict(list)
-    for row in rows:
-        if row["kind"] == "correction" and row["beside"] != row["id"]:
-            corrections[row["beside"]].append(row["id"])
 
-    def holding(document: str) -> list[str]:
-        return [last for one in corrections.get(document, ()) for last in holding(one) or [one]]
+    def words(document: str | None) -> list[str]:
+        return [part["body"] for part in db.execute("SELECT body FROM knowledge_chunks WHERE document_id = ?", (document,))]
 
-    return {row["id"]: row["kind"] for row in rows}, holding
+    corrections = [row for row in rows if row["kind"] == "correction" and row["beside"] != row["id"]]
+    said = {row["id"]: words(row["id"]) for row in corrections}
+    titled: dict[str, list[str]] = defaultdict(list)
+    worded: dict[str, list[str]] = defaultdict(list)
+    for row in corrections:
+        titled[row["beside"]].append(row["id"])
+        for body in dict.fromkeys(words(row["disputed"]) + words(row["beside"])):
+            if body not in said[row["id"]]:
+                worded[body].append(row["id"])
+
+    def against(document: str, body: str, before: tuple[str, ...] = ()) -> list[str]:
+        found = [one for one in (*titled.get(document, ()), *worded.get(body, ())) if one not in before]
+        return [*dict.fromkeys(
+            last for one in found for last in [*(x for text in said[one] for x in against(one, text, (*before, one)))] or [one])]
+
+    return {row["id"]: row["kind"] for row in rows}, against
 
 
-def _chosen(db: sqlite3.Connection, site: str, *questions: tuple[str, str]) -> list[dict]:
-    """Up to five sections: program text first, for the first question that finds any.
+def _chosen(db: sqlite3.Connection, site: str, topics: list[str], places: int, room: int) -> list[dict]:
+    """The best section for each topic, then the second best for each, until the places or the room are used up.
 
-    A statement accepted from an earlier bundle is one line with the topic in its
-    title. By rank alone a few of them would push out whole sections, and every
-    bundle adds more, so they only fill places left over. A correction is sent
-    only beside the source it disputes, always, and takes no place.
+    Program text comes first. A statement accepted from an earlier bundle is one
+    line with the topic in its title. By rank alone a few of them would push out
+    whole sections, so they only fill places left over. The sections of one
+    source stay together. What corrects it follows the last of them, always, and
+    takes no place. Each section keeps the topic it was found by. `room` is the
+    bytes that all of them together may take in the assistant's result.
     """
-    statements, corrections = _added(db, site)
-    chosen: list[dict] = []
+    statements, against = _added(db, site)
+    chosen: dict[str, list[dict]] = {}
+    beside: dict[str, list[dict]] = defaultdict(list)
+    bodies: set[str] = set()
 
-    def take(room: int, allowed: Allowed) -> int:
-        found = next(filter(None, (_search(db, site, about, asked, allowed) for about, asked in questions)), [])[:room]
-        for section in found:
-            for row in (section, *(_anchor(db, site, document, 0) for document in corrections(section["doc"]))):
-                if row and row["body"] not in {s["body"] for s in chosen}:
-                    chosen.append(row)
-        return room - len(found)
+    def size(*rows: dict) -> int:
+        """Of a long section one part is sent. Which one is settled later, so the largest counts."""
+        return sum(max(wire({"handle": "E20", "title": row["title"], "text": text}) for text in _parts(row["body"])) + 1 for row in rows)
 
-    room = take(SECTIONS, lambda document: document not in statements)
-    if room and "addition" in statements.values():
-        take(room, lambda document: statements.get(document) == "addition")
-    return chosen
+    def take(allowed: Allowed) -> None:
+        nonlocal places, room
+        for section in _in_turn([row | {"topic": topic} for row in _search(db, site, topic, allowed, places)] for topic in topics):
+            if not places:
+                return
+            if section["body"] in bodies:
+                continue
+            document = section["doc"]
+            listed = {row["doc"] for row in beside[document]}
+            more = [row for one in against(document, section["body"]) if one not in listed and (row := _anchor(db, site, one, 0))]
+            needs = size(section, *more)
+            if needs <= room:
+                chosen.setdefault(document, []).append(section)
+                beside[document] += more
+                bodies.add(section["body"])
+                places, room = places - 1, room - needs
+
+    take(lambda document: document not in statements)
+    if places and "addition" in statements.values():
+        take(lambda document: statements.get(document) == "addition")
+    return [row for document, sections in chosen.items() for row in (*sections, *beside[document])]
 
 
 def preview(db: sqlite3.Connection, site: str, topic: str) -> dict:
-    """The sections a bundle build would receive for this topic. Nothing comes from resident accounts."""
+    """The first sections a build would receive for these words. Nothing comes from resident accounts."""
     if not 1 <= len(coverage.terms(topic)) <= coverage.MAX_TERMS:
         raise ConflictError("invalid_topic", "Use a specific topic of up to twelve words.")
     with coverage.AT_ONCE, transaction(db):
@@ -207,77 +232,78 @@ def preview(db: sqlite3.Connection, site: str, topic: str) -> dict:
             "sources": [
                 {"document_id": a["doc"], "title": a["title"], "version": a["version"],
                  "chunk_index": a["chunk_index"], "locator": a["locator"]}
-                for a in _chosen(db, site, (topic, ""))
+                for a in _chosen(db, site, [topic], PREVIEW, RESULT_BYTES)
             ],
         }
 
 
-def _excerpt(body: str, flag: Flag) -> str:
-    """Choose a verbatim part of a long section, preferring whole paragraphs about the question."""
+def _parts(body: str) -> list[str]:
+    """A section, or a long one cut into verbatim parts, at paragraphs where it can."""
     if len(body) <= EXCERPT_CHARACTERS:
-        return body
-    question = coverage.read(f"{flag.text} {flag.topic or ''}")
-    parts = []
-    rest = body
+        return [body]
+    parts, rest = [], body.lstrip()
     while len(rest) > EXCERPT_CHARACTERS:
-        # Imported sections are bounded at 12,000 characters. An unusually
-        # long paragraph can still be cut at a line, sentence or word.
-        for boundary in ("\n\n", "\n", ". ", " "):
-            cut = rest.rfind(boundary, 0, EXCERPT_CHARACTERS + 1)
-            if cut > 0:
-                cut += int(boundary == ". ")
-                break
-        else:
-            # Never invent the end of a word or send a fragment of a long token.
-            return ""
+        # Imported sections are bounded at 12,000 characters. An unusually long paragraph can still
+        # be cut at a line, sentence or word. No word is longer than a part: `_anchor` refuses those.
+        # A cut in the second half comes first, so that a heading is not sent without its text.
+        boundary, cut = next((b, at) for least in (EXCERPT_CHARACTERS // 2, 0) for b in ("\n\n", "\n", ". ", " ")
+                             if (at := rest.rfind(b, least, EXCERPT_CHARACTERS + 1)) > 0)
+        cut += boundary == ". "
         parts.append(rest[:cut].rstrip())
         rest = rest[cut:].lstrip()
-    parts.append(rest)
+    return [*parts, rest]
 
-    def score(part: str) -> int:
-        field = Field(part)
-        return sum(need.met(field) for need in question.needs)
+
+def _excerpts(row: dict) -> list[dict]:
+    """Every part of a section that may be sent. The hash names the part, so the second check sees the same one."""
+    return [{
+        "document_id": row["doc"], "chunk_index": row["chunk_index"], "title": row["title"], "revision": row["revision"],
+        "passage_hash": row["passage_hash"] if text == row["body"] else content_hash(row["passage_hash"], text), "text": text,
+    } for text in _parts(row["body"])]
+
+
+def _source(row: dict, flag: Flag) -> dict:
+    """Of a long section the part about the words that found it, and of two such parts the one about the question."""
+    parts = _excerpts(row)
+    if len(parts) == 1:
+        return parts[0]
+    wanted = [coverage.read(words).needs for words in (row.get("topic", ""), f"{flag.text} {flag.topic or ''}")]
+
+    def score(part: dict) -> tuple[int, ...]:
+        field = Field(part["text"])
+        return tuple(sum(need.met(field) for need in needs) for needs in wanted)
 
     return max(parts, key=score)
 
 
-def _source(row: dict, flag: Flag) -> dict:
-    text = _excerpt(row["body"], flag)
-    digest = row["passage_hash"]
-    if text != row["body"]:
-        digest = content_hash(digest, text)  # The second check must see exactly the same excerpt.
-    return {
-        "document_id": row["doc"], "chunk_index": row["chunk_index"], "title": row["title"],
-        "passage_hash": digest, "revision": row["revision"], "text": text,
-    }
-
-
-def sources_for_flag(db: sqlite3.Connection, site: str, flag: Flag) -> list[dict]:
-    """Sections for an open flag. A topic no source covers falls back to the question alone."""
+def sources_for_words(db: sqlite3.Connection, site: str, flag: Flag, words: list[str], room: int) -> list[dict]:
+    """Sections for an open flag, found by the words its resident's assistant named, in no more than `room` bytes."""
     if flag.status != "open":
         return []
-    topic = flag.topic or ""
-    if " ".join(topic.casefold().split()) in _SPECIALTIES:
-        topic = ""
-    questions = [(topic, flag.text)] if topic else []
+    topics: dict[str, str] = {}
+    for word in words:
+        topics.setdefault(" ".join(word.casefold().split()), word)
     with coverage.AT_ONCE, transaction(db):
-        return [_source(row, flag) for row in _chosen(db, site, *questions, (flag.text, ""))]
+        return [_source(row, flag) for row in _chosen(db, site, [*topics.values()], SECTIONS, room)]
 
 
-def sources_by_reference(
-    db: sqlite3.Connection, site: str, references: list[dict], flag: Flag,
-) -> list[dict] | None:
-    """The same sections again, or None if any was held, replaced or changed."""
-    out = []
+def sources_by_reference(db: sqlite3.Connection, site: str, references: list[dict]) -> list[dict] | None:
+    """The same sections again, or None if any was held, replaced, changed or corrected since."""
+    out, rows = [], []
     with transaction(db):
         for ref in references:
             row = _anchor(db, site, ref["document_id"], ref["chunk_index"])
             if row is None or row["revision"] != ref["revision"]:
                 return None
-            source = _source(row, flag)
-            if source["passage_hash"] != ref["passage_hash"]:
+            source = next((part for part in _excerpts(row) if part["passage_hash"] == ref["passage_hash"]), None)
+            if source is None:
                 return None
             out.append(source)
+            rows.append(row)
+        against = _added(db, site)[1]
+        sent = {ref["document_id"] for ref in references}
+        if any(one not in sent and _anchor(db, site, one, 0) for row in rows for one in against(row["doc"], row["body"])):
+            return None
     return out
 
 

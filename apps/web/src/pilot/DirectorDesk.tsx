@@ -39,7 +39,7 @@ function Library({ open, add, filters, setFilters }: {
         <button className="button primary" onClick={add}>Add source</button>
       </div>
     </div>
-    <p className="pilot-lead">Only directors can open sources. A resident’s assistant receives matching sections of active sources to build a study bundle for a flagged gap. You never see who asked.</p>
+    <p className="pilot-lead">Only directors can open sources. A resident’s assistant searches active sources with its own words and receives up to 20 matching sections to build a study bundle for a flagged gap. You never see who asked.</p>
     {result.value.length === 0 ? <div className="card">
       <h3>Your library is empty</h3>
       <p>Add a teaching note or import a document you have permission to share.</p>

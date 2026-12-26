@@ -307,11 +307,11 @@ def test_a_gap_can_be_cleared_without_a_bundle_and_leaves_no_review(pilot):
 def test_a_gap_waits_for_a_source_and_the_library_outlives_the_workspace(pilot):
     h = auth("learner")
     url = make_flag(pilot, "Masking", topic=None)
-    assert start(pilot, url).json()["status"] == "no_sources"
+    assert start(pilot, url).json()["sources"] == []
     first = publish(pilot)
     ready_bundle(pilot, url)
     held = visibility(pilot, first, "held")
-    assert read(pilot, url) == {"status": "outdated"} and start(pilot, url).json()["status"] == "no_sources"
+    assert read(pilot, url) == {"status": "outdated"} and start(pilot, url).json()["sources"] == []
     visibility(pilot, held, "active")
     assert read(pilot, url) == {"status": "outdated"}  # Built on an earlier review of the source.
     ready_bundle(pilot, url)
@@ -595,7 +595,7 @@ def test_study_note_permissions_citations_and_revisions_are_site_scoped(pilot):
     sent = start(pilot, make_flag(pilot, "masking")).json()
     assert [item["text"] for item in sent["sources"]] == ["Practice masking before the exercise."]
     assert "Director citation" not in str(sent) and "Lecture.pptx" not in str(sent)
-    assert start(pilot, make_flag(pilot, "assignment", topic=None)).json()["status"] == "no_sources"
+    assert start(pilot, make_flag(pilot, "assignment", topic=None)).json()["sources"] == []
     replacement = stage(pilot, title=source["title"], replaces_id=source["id"])
     assert replacement["study_area"] == "Methods" and not replacement["rights_confirmed_at"]
     visibility(pilot, replacement, "active", expected=409)
@@ -631,7 +631,7 @@ def test_corrupt_or_unlicensed_material_fails_closed(pilot, sql):
         db.execute(sql)
     assert read(pilot, shown) == {"status": "outdated"}
     assert submit(pilot, building, answer(pending)).json()["error"]["code"] == "material_changed"
-    assert start(pilot, untouched).json()["status"] == "no_sources"
+    assert start(pilot, untouched).json()["sources"] == []
 
 
 def test_director_can_preview_an_independent_topic_without_exposing_candidates(pilot):
@@ -699,7 +699,7 @@ def test_incomplete_legacy_citations_block_the_section_and_changed_citations_voi
         sent = ready_bundle(pilot, flag)
         assert [item["text"] for item in sent["sources"]] == ["Use masking during assessment.\n\nRecord outcomes."]
         db.execute("UPDATE study_credits SET credit='Slides.pptm, slide 2' WHERE chunk_index=1")
-        assert read(pilot, flag) == {"status": "outdated"} and start(pilot, flag).json()["status"] == "no_sources"
+        assert read(pilot, flag) == {"status": "outdated"} and start(pilot, flag).json()["sources"] == []
         db.execute("UPDATE study_credits SET credit='Text, p. 2' WHERE chunk_index=1")
         assert read(pilot, flag)["status"] == "ready"
         db.execute("UPDATE knowledge_documents SET title='Changed title'")
@@ -779,7 +779,7 @@ def test_a_long_section_yields_a_whole_excerpt_for_the_question_and_the_same_one
     check = pilot.post(flag + "/bundle/check/start", headers=auth("learner"), json={}).json()
     assert check["sources"] == pending["sources"]
     done = pilot.post(flag + "/bundle/check", headers=auth("learner"),
-                      json={"turn": check["turn"], "faults": [], "beyond": []})
+                      json={"turn": check["turn"], "corrections": [], "missing": []})
     assert done.json()["status"] == "ready"
     visibility(pilot, doc, "held")
     assert read(pilot, flag) == {"status": "outdated"}

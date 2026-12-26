@@ -1,8 +1,8 @@
-"""New material offered to the program library, and its second review (ADR 0045).
+"""New material offered to the program library, and its second review (ADR 0045, ADR 0048).
 
-A checked bundle may say something the sources do not, or note that a source
-looks out of date. That text is recorded here with no resident, flag, question
-or time of day. A second assistant, signed in to a director account, reads each
+A checked bundle may note that a source looks out of date. That note is recorded
+here with no resident, flag, question or time of day. What a bundle says beyond
+the sources is no longer offered. A second assistant, signed in to a director account, reads each
 proposal beside the source it came from and accepts, rejects or leaves it. An
 accepted proposal becomes an active source whose attribution says it is machine
 written and machine reviewed. A director can hold it like any other source.
@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from ..db import transaction
 from ..ingest.collection import resident_text
 from . import curriculum, knowledge
-from .common import NotFoundError, content_hash, new_id, utc_now
+from .common import RESULT_BYTES, NotFoundError, content_hash, new_id, utc_now, wire
 from .sources import ConflictError
 
 MACHINE_ATTRIBUTION = (
@@ -179,6 +179,15 @@ def start_review(db: sqlite3.Connection, site: str) -> dict:
         if not rows:
             return {"status": "empty"}
         turn, expires = new_id("turn"), _time(minutes=TURN_MINUTES)
+        # An assistant that works from a script sees no more than this. The rest comes with the next batch.
+        proposals, room = [], RESULT_BYTES - wire({"rules": REVIEW_RULES, "turn": turn, "expires_at": expires}) - 500
+        for n, row in enumerate(rows, 1):
+            proposal = {"handle": f"P{n}", "kind": row["kind"], "text": row["body"], "beside": _beside(tx, site, row["document_id"])}
+            room -= wire(proposal) + 1
+            if proposals and room < 0:
+                break
+            proposals.append(proposal)
+        rows = rows[:len(proposals)]
         # The count so far travels with the turn: an assistant that adds up thirty batches gets it wrong.
         last = tx.execute(
             "SELECT proposals FROM proposal_review_turns WHERE site_id = ? AND created_at > ?", (site, _time(hours=-REVIEW_HOURS)),
@@ -195,12 +204,7 @@ def start_review(db: sqlite3.Connection, site: str) -> dict:
             "read": f"All of this before you answer: every proposal ({len(rows)}) and the source beside it. "
                     "From a script, print it uncut and stop there.",
             "status": "ready_to_review", "waiting": _waiting(tx, site)[0], "turn": turn, "expires_at": expires,
-            "rules": REVIEW_RULES,
-            "proposals": [
-                {"handle": f"P{n}", "kind": row["kind"], "text": row["body"],
-                 "beside": _beside(tx, site, row["document_id"])}
-                for n, row in enumerate(rows, 1)
-            ],
+            "rules": REVIEW_RULES, "proposals": proposals,
         }
 
 

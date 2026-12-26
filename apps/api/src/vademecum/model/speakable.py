@@ -206,6 +206,8 @@ def speakable(text: str) -> str:
     out = re.sub(r"[*`#]+|(?<!\w)_|_(?!\w)", "", out)
     out = re.sub(r"\[\d+(?:[-–,]\s?\d+)*\]", "", out)                         # citation numbers
     out = re.sub("[‐‑−]", "-", out).replace("...", "…").replace("--", "—")
+    out = re.sub(r"(\d)\s?([%°])\s?[-–]\s?(?=\d+(?:\.\d+)?\s?\2)", r"\1-", out)  # 30°-45° is 30-45°
+    out = re.sub(r"(?<![\w.)%°/])(?<![\d%°]\s)[-–](?=\.?\d)", "minus ", out)   # a T-score of -2.5
     out = re.sub(r"(\d)\s+[-–]\s+(\d)", r"\1-\2", out)                         # a range, not a pause
     out = re.sub(r"\s[-–]\s", " — ", out)
     out = _GENERA.sub(lambda m: _BY_SHAPE[re.sub(r"\s", "", m[0])], out)

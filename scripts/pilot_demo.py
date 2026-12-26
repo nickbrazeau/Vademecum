@@ -159,26 +159,28 @@ def seed(demo: Demo, site: str = "north") -> Account:
 
 
 NEW_STATEMENT = "Spacing the next attempt a day later strengthens recall."
+NOTE = "Compare your answer with two examples, not with one."
+WORDS = ["recall", "recall before feedback", "retrieval practice", "feedback", "self testing"]
 
 
 def assistant_builds(desk: httpx.Client, path: str, site: str) -> dict:
     """The requests a resident's assistant makes for one flag. No model runs here."""
-    pending = desk.post(path + "/bundle/start", json={}).raise_for_status().json()
-    sources = pending.get("sources", [])
+    pending = desk.post(path + "/bundle/start", json={"words": WORDS}).raise_for_status().json()
+    sources = pending["sources"]
     require(pending["status"] == "ready_to_build" and sources
             and all(set(s) == {"handle", "title", "text"} and s["title"].startswith(site) for s in sources),
             "Unexpected material or cross-site access")
     quote = "Try recall before reading feedback."
+    handle = next(s["handle"] for s in sources if quote in s["text"])
     built = desk.post(path + "/bundle", json={
         "turn": pending["turn"],
         "explanation": [
-            {"text": "Answer from memory before you read the feedback.", "basis": "source",
-             "handle": next(s["handle"] for s in sources if quote in s["text"]), "quote": quote},
+            {"text": "Answer from memory before you read the feedback.", "basis": "source", "handle": handle, "quote": quote},
             {"text": NEW_STATEMENT, "basis": "new"},
         ],
-        "flashcards": [{"front": f"Sample prompt {n}", "back": "Recall first"} for n in (1, 2, 3)],
+        "flashcards": [{"front": f"Sample prompt {n}", "back": "Recall first", "rests_on": [1]} for n in (1, 2, 3)],
         "podcast_script": [
-            {"speaker": speaker, "text": text} for _ in range(16) for speaker, text in (
+            {"speaker": speaker, "text": text, "rests_on": [1]} for _ in range(16) for speaker, text in (
                 ("A", "Close the handout and say what you remember before you read the feedback. Then compare "
                       "your answer with the example and note the one thing you left out."),
                 ("B", "So the order matters. I try to recall it first, and only then do I look at the feedback."),
@@ -189,7 +191,14 @@ def assistant_builds(desk: httpx.Client, path: str, site: str) -> dict:
     require(built["status"] == "needs_check" and desk.get(path + "/bundle").json() == {"status": "needs_check"},
             "A bundle was shown before its second check")
     check = desk.post(path + "/bundle/check/start", json={}).raise_for_status().json()
-    desk.post(path + "/bundle/check", json={"turn": check["turn"], "faults": [], "beyond": []}).raise_for_status()
+    fix = {"line": "C3", "why": "The answer is too short to learn from.", "back": "Recall first, then compare"}
+    again = desk.post(path + "/bundle/check", json={"turn": check["turn"], "corrections": [fix], "missing": []}).raise_for_status().json()
+    require(again["status"] == "needs_check" and desk.get(path + "/bundle").json() == {"status": "needs_check"},
+            "A corrected line was shown before it was read again")
+    check = desk.post(path + "/bundle/check/start", json={}).raise_for_status().json()
+    require([line["line"] for line in check["lines"]] == ["S1", "C3"], "The second look has other lines than those that changed")
+    desk.post(path + "/bundle/check", json={
+        "turn": check["turn"], "corrections": [], "missing": [], "outdated": [{"handle": handle, "note": NOTE}]}).raise_for_status()
     return pending
 
 
@@ -250,8 +259,8 @@ def rehearse(demo: Demo) -> None:
     require(control[1] not in tokens, "The second site received the first site's turn")
     with demo.desk(director) as desk:
         offered = desk.get("/api/director/proposals").raise_for_status().json()
-        require([item["body"] for item in offered["waiting"]] == [NEW_STATEMENT] and not offered["added"],
-                "150 identical statements must reach the director once")
+        require([item["body"] for item in offered["waiting"]] == [NOTE] and not offered["added"],
+                "150 identical notes must reach the director once, and nothing else")
         require(set(offered["waiting"][0]) == {"id", "kind", "body", "status", "created_on", "beside", "unsure"},
                 "A proposal carried more than its text, source and date")
     with demo.desk(peers[0]) as first:
@@ -262,7 +271,7 @@ def rehearse(demo: Demo) -> None:
             require(first.get("/api/flags").status_code == 403, "Suspended site still active")
             membership.set_status(common, site_id="north", status="active")
             require(first.get("/api/flags").status_code == 200, "Reactivation failed")
-    print("Passed 150 bundle journeys, separate-site control, one shared proposal, access denials and suspension recovery.")
+    print("Passed 150 bundle journeys, separate-site control, one shared note, access denials and suspension recovery.")
     rehearse_library(demo, director, peers[:12])
 
 
@@ -303,7 +312,9 @@ def rehearse_library(demo: Demo, director: Account, readers: list[Account]) -> N
                 phrase = f"series{j:03} skill{j:03} feedback"
                 question = (phrase, phrase + " unanswered", phrase + " series099", f"unlisted{j}")[j % 4]
                 flag = desk.post("/api/flags", json={"text": question}).raise_for_status().json()
-                expected[flag["id"]] = f"Workshop {j:03}" if j % 4 < 3 else None
+                # Twelve words, as an assistant sends them. The first text answers the first word that has one.
+                words = [question, *(f"series{k:03} skill{k:03}" for k in range(j + 1, j + 12))]
+                expected[flag["id"]] = words, f"Workshop {j if j % 4 < 3 else j + 1:03}"
             start.wait()
             timings = []
 
@@ -316,10 +327,9 @@ def rehearse_library(demo: Demo, director: Account, readers: list[Account]) -> N
             page = timed(lambda: desk.get("/api/pilot/gaps?page=0"))
             require({item["flag"]["id"]: item["bundle"] for item in page["items"]} == dict.fromkeys(expected, "none")
                     and not page["more"], "Unexpected gap list")
-            for flag_id, title in expected.items():
-                found = timed(lambda: desk.post(f"/api/flags/{flag_id}/bundle/start", json={}))  # noqa: B023
-                first = found["sources"][0]["title"] if found["status"] == "ready_to_build" else None
-                require(first == title, "A gap reached the wrong source")
+            for flag_id, (words, title) in expected.items():
+                found = timed(lambda: desk.post(f"/api/flags/{flag_id}/bundle/start", json={"words": words}))  # noqa: B023
+                require(found["sources"][0]["title"] == title, "A gap reached the wrong source")
             return timings
 
     with ThreadPoolExecutor(max_workers=len(readers)) as pool:

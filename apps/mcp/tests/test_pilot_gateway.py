@@ -177,7 +177,11 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     flag = await assistant.call("flag_knowledge_gap", {"text": "prediction"})
     gaps = await assistant.call("app_request", {"method": "GET", "path": "/api/pilot/gaps?page=0"})
     assert gaps["body"]["items"][0]["flag"]["id"] == flag["id"]
-    material = (await assistant.call("build_gap_bundle", {"flag_id": flag["id"]}))["data"]
+    look_for = {"flag_id": flag["id"], "words": ["prediction", "forecast", "guess", "estimate", "expectation"]}
+    material = (await assistant.call("build_gap_bundle", look_for))["data"]
+    # A client that cuts long output would show neither copy whole, so the texts go out once.
+    sent = _payload(await assistant.rpc("tools/call", {"name": "build_gap_bundle", "arguments": look_for}))["result"]
+    assert len(sent["content"]) == 1 and "structuredContent" not in sent
     assert material["sources"] == [{"handle": "E1", "title": "Seminar", "text": "First record a prediction, then check it."}]
     assert "doc_" not in str(material) and "Faculty teaching team" not in str(material)
     blocked = await assistant.call("app_request", {"method": "POST", "path": f"/api/flags/{flag['id']}/coverage"})
@@ -193,33 +197,38 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
         assert field in refused, refused
 
     async def build(tool=assistant.call, **changes):
-        turn = (await assistant.call("build_gap_bundle", {"flag_id": flag["id"]}))["data"]["turn"]
+        turn = (await assistant.call("build_gap_bundle", look_for))["data"]["turn"]
         return await tool("submit_gap_bundle", {
             "flag_id": flag["id"], "turn": turn,
             "explanation": [
                 {"text": "Commit to a prediction first.", "basis": "source", "handle": "E1", "quote": "First record a prediction, then check it."},
                 {"text": "Comparing the two shows where your model was off.", "basis": "new"},
             ],
-            "flashcards": [{"front": f"Step {name}?", "back": "Predict, then check."} for name in ("A", "B", "C")],
+            "flashcards": [{"front": f"Step {name}?", "back": "Predict, then check.", "rests_on": [1]} for name in ("A", "B", "C")],
             "podcast_script": [{"speaker": speaker, "text": " ".join(["predict"] * 50)} for speaker in "AB" * 7], **changes})
 
     async def check(tool=assistant.call, **report):
         turn = (await assistant.call("check_gap_bundle", {"flag_id": flag["id"]}))["data"]["turn"]
-        return await tool("submit_gap_bundle_check", {"flag_id": flag["id"], "turn": turn, "faults": [], "beyond": [], **report})
+        return await tool("submit_gap_bundle_check", {"flag_id": flag["id"], "turn": turn, "corrections": [], "missing": [], **report})
 
     # A rule that only the API knows is named, too, and so is an argument that no tool has.
-    refused = await build(assistant.call_expecting_error, flashcards=[{"front": typed, "back": " "}] * 3)
+    refused = await build(assistant.call_expecting_error, flashcards=[{"front": typed, "back": " ", "rests_on": [1]}] * 3)
     assert "flashcards 1 back: String should have at least 1 character." in refused and typed not in refused
     # An assistant that works from a script prints this and little else, so the reading rule is here.
     built = await build()
     assert built["status"] == "needs_check" and "read everything it returns" in built["next"]
     assert (await assistant.call("get_gap_bundle", {"flag_id": flag["id"]})) == {"status": "needs_check"}
     refused = await check(assistant.call_expecting_error, overall=typed)
-    assert "It takes only: flag_id, turn, faults, beyond, outdated." in refused and typed not in refused
+    assert "It takes only: flag_id, turn, corrections, missing, beyond, outdated, pronunciations." in refused and typed not in refused
     # Everything the second check reports arrives.
-    assert (await check(faults=[{"line": "S1", "note": "The order is wrong."}]))["lines"] == ["S1"]
-    await build()
+    assert (await check(missing=["How to check it."]))["status"] == "held"
+    await build(outdated=[{"handle": "E1", "note": "Write the prediction down at the bedside."}])
+    fix = {"line": "S1", "why": "The order is wrong.", "text": "Predict before you check.", "handle": "E1", "quote": "First record a prediction"}
+    again = await check(corrections=[fix, {"line": "C1", "why": "So is this one.", "back": "Predict before you check."}])
+    assert again["status"] == "needs_check" and "nothing that changed has been checked" in again["next"]
     assert (await check(beyond=["C2"], outdated=[{"handle": "E1", "note": "Record the prediction in writing before any test."}])) == {"status": "ready"}
+    sent = _payload(await assistant.rpc("tools/call", {"name": "get_gap_bundle", "arguments": {"flag_id": flag["id"]}}))["result"]
+    assert len(sent["content"]) == 1 and "structuredContent" not in sent
     bundle = await assistant.call("get_gap_bundle", {"flag_id": flag["id"]})
     assert bundle["status"] == "ready" and bundle["explanation"][0]["source"] == "Seminar"
     assert [card.get("beyond") for card in bundle["flashcards"]] == [None, True, None]
@@ -252,16 +261,15 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     faculty = Assistant(web, token_for_director)
     await faculty.connect()
     batch = (await faculty.call("review_source_proposals"))["data"]
-    handles = {p["kind"]: p["handle"] for p in batch["proposals"]}
-    assert {p["text"] for p in batch["proposals"]} == {
-        "Comparing the two shows where your model was off.", "Record the prediction in writing before any test."}
+    # Both notes about the source are there, and nothing the assistant taught of its own.
+    assert {(p["kind"], p["text"]) for p in batch["proposals"]} == {
+        ("correction", "Write the prediction down at the bedside."), ("correction", "Record the prediction in writing before any test.")}
     assert "kgf_" not in str(batch)
-    refused = await faculty.call_expecting_error("submit_source_proposal_review", {"turn": batch["turn"], "verdicts": [
-        {"handle": handles["addition"], "verdict": "reject"}, {"handle": handles["correction"], "verdict": "unsure"}]})
+    verdict = lambda **said: {"turn": batch["turn"], "verdicts": [{"handle": p["handle"], **said} for p in batch["proposals"]]}
+    refused = await faculty.call_expecting_error("submit_source_proposal_review", verdict(verdict="reject"))
     assert "Give a reason for a rejection" in refused
-    done = await faculty.call("submit_source_proposal_review", {"turn": batch["turn"], "verdicts": [
-        {"handle": handles["addition"], "verdict": "accept"}, {"handle": handles["correction"], "verdict": "reject", "reason": "vague"}]})
-    assert (done["accepted"], done["rejected"], done["waiting"], done["totals"]["accepted"]) == (1, 1, 0, 1)
+    done = await faculty.call("submit_source_proposal_review", verdict(verdict="accept"))
+    assert (done["accepted"], done["rejected"], done["waiting"], done["totals"]["accepted"]) == (2, 0, 0, 2)
     await faculty.call_expecting_error("list_flags")
 
 
@@ -316,7 +324,7 @@ async def test_offline_restore_separates_sites_and_residents_and_never_reuses_se
                 assert (await web.get("/api/flags")).json()[0]["text"] == "separate"
                 assert (await web.get("/api/knowledge/search?q=prediction")).status_code == 404
             elif user == "reader":
-                found = await web.post(flag_path + "/bundle/start", json={}, headers=ORIGIN)
+                found = await web.post(flag_path + "/bundle/start", json={"words": ["prediction", "forecast", "guess", "estimate", "result"]}, headers=ORIGIN)
                 assert found.json()["sources"][0]["text"] == "First record a prediction, then check it."
                 assert "Faculty teaching team" not in found.text and "doc_" not in found.text
                 tables = (await web.get("/api/workspace/export")).json()["tables"]

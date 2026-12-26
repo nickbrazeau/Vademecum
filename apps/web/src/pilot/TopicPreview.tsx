@@ -9,8 +9,9 @@ export function TopicPreview({ open }: { open: (id: string, index: number, topic
   const { busy, alert, run } = useAction()
   return <details className="pilot-details">
     <summary>Test a gap topic</summary>
-    <p className="small muted">Try a program topic, up to 12 words. Include any qualifiers.
-      This shows the sections a resident’s assistant would receive for a gap on this topic. It never reads resident questions.</p>
+    <p className="small muted">Try one phrase that an assistant might look for, such as a condition, a drug or a test.
+      This shows the sections that come first for it. For a real gap an assistant names 5 to 20 such phrases and receives
+      up to 20 sections. This page never reads resident questions.</p>
     <form autoComplete="off" onSubmit={e => {
       e.preventDefault()
       setResult(undefined)
@@ -26,7 +27,7 @@ export function TopicPreview({ open }: { open: (id: string, index: number, topic
     {alert}
     {result && <>
       <p className="small" role="status">{result.sources.length
-        ? 'These sections would be sent for a matching gap. Open one to check it.'
+        ? 'These sections come first for this phrase. Open one to check it.'
         : 'No eligible section matched. Check the wording or add a source.'}</p>
       <ul className="list">{result.sources.map(s => <li key={s.document_id + '-' + s.chunk_index}>
         <button className="pilot-link" onClick={() => open(s.document_id, s.chunk_index, topic.trim())}>

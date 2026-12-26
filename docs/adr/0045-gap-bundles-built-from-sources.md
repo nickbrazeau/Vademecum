@@ -2,6 +2,8 @@
 
 Accepted 23 December 2026 by the program director. This replaces the delivery half of [ADR 0044](0044-director-context-and-gap-notes.md): a resident no longer receives a pre-written study note. Enrollment, site and resident isolation, intake rules, media exclusions and the director-only library desk are unchanged.
 
+**On this branch** [ADR 0048](0048-library-first-then-look-up.md) replaces three parts: the limit of five sections, going beyond the sources only sparingly, and the second check. Statements beyond the sources are no longer offered to the library. The text below records the version of 23 to 25 December 2026.
+
 ## Decision
 
 When a resident flags a gap, their assistant builds a **bundle** for that gap and that resident: an explanation, flashcards and a podcast script of the length the resident chose. The assistant is still the only model. Vademecum calls no provider and holds no key.

@@ -1,9 +1,9 @@
-"""Gap bundles for the hosted resident, and the director's proposal queue (ADR 0045).
+"""Gap bundles for the hosted resident, and the director's proposal queue (ADR 0045, ADR 0048).
 
-The assistant is the model. These routes hand it sources and the resident's own
-profile, then check what it returns. Source text leaves only in a build or check
-request for the resident's own open flag. A director sees proposals, never who
-asked what.
+The assistant is the model. It names the words to look for. These routes hand it
+sources and the resident's own profile, then check what it returns. Source text
+leaves only in a build or check request for the resident's own open flag. A
+director sees notes about sources, never who asked what.
 """
 
 from __future__ import annotations
@@ -49,8 +49,14 @@ Voice = Annotated[Narrator, Depends(get_narrator)]
 Turn = Annotated[str, StringConstraints(pattern=r"^turn_[0-9a-f]{32}$")]
 Handle = Annotated[str, StringConstraints(pattern=r"^E[1-9]\d?$")]
 Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=700)]
+Front = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+Said = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1200)]
+Quote = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 LineName = Annotated[str, StringConstraints(pattern=r"^[SCP][1-9]\d{0,2}$")]
+Word = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+MAX_STATEMENTS = 16
 MAX_LINES = 240
+RestsOn = Annotated[list[Annotated[int, Field(ge=1, le=MAX_STATEMENTS)]], Field(max_length=MAX_STATEMENTS)]
 
 
 class Profile(Strict):
@@ -58,23 +64,31 @@ class Profile(Strict):
     podcast_minutes: Annotated[int, Field(ge=2, le=20)] = 5
 
 
+class Words(Strict):
+    """What to look for in the library. The search runs here and the words are not kept."""
+
+    words: Annotated[list[Word], Field(min_length=5, max_length=20)]
+
+
 class Statement(Strict):
     text: Line
     basis: Literal["source", "new"]
     handle: Handle | None = None
-    quote: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] | None = None
+    quote: Quote | None = None
 
 
 class Card(Strict):
-    front: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    front: Front
     back: Line
+    rests_on: Annotated[RestsOn, Field(min_length=1)]
 
 
 class Spoken(Strict):
     """One turn of the podcast. A teaches and B asks."""
 
     speaker: Literal["A", "B"]
-    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1200)]
+    text: Said
+    rests_on: RestsOn = Field(default_factory=list)
 
 
 class Pronunciation(Strict):
@@ -84,33 +98,55 @@ class Pronunciation(Strict):
     sounds_like: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z][A-Za-z' -]{0,99}$")]
 
 
+class Outdated(Strict):
+    """A library text that current guidance has overtaken, and what holds now."""
+
+    handle: Handle
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+
+
 class Build(Strict):
     turn: Turn
-    explanation: Annotated[list[Statement], Field(min_length=2, max_length=16)]
+    explanation: Annotated[list[Statement], Field(min_length=2, max_length=MAX_STATEMENTS)]
     flashcards: Annotated[list[Card], Field(min_length=3, max_length=12)]
     podcast_script: Annotated[list[Spoken], Field(min_length=2, max_length=MAX_LINES)]
     pronunciations: list[Pronunciation] = Field(default_factory=list, max_length=60)
+    outdated: list[Outdated] = Field(default_factory=list, max_length=20)
 
 
-class Fault(Strict):
-    """A line the second check will not let through."""
+class Correction(Strict):
+    """A line the second check found wrong, and what takes its place: a card's front or back, any other line's text.
+
+    A card or podcast line that now repeats other statements names those, too.
+    """
 
     line: LineName
-    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+    why: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+    text: Said | None = None
+    front: Front | None = None
+    back: Line | None = None
+    handle: Handle | None = None
+    quote: Quote | None = None
+    rests_on: Annotated[RestsOn, Field(min_length=1)] | None = None
 
-
-class Outdated(Strict):
-    handle: Handle
-    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+    @model_validator(mode="after")
+    def a_statement_keeps_its_form(self) -> Correction:
+        if self.line[0] == "S" and len(self.text or "") > 700:
+            raise ValueError("A statement has at most 700 characters.")
+        if self.line[0] == "S" and self.rests_on:
+            raise ValueError("Only a card or podcast line rests on statements.")
+        return self
 
 
 class Check(Strict):
     """Only what the reader objects to. Everything it leaves out, it lets through."""
 
     turn: Turn
-    faults: Annotated[list[Fault], Field(max_length=40)]
-    beyond: Annotated[list[LineName], Field(max_length=16 + 12 + MAX_LINES)]
+    corrections: Annotated[list[Correction], Field(max_length=80)]
+    missing: Annotated[list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]], Field(max_length=8)]
+    beyond: list[LineName] = Field(default_factory=list, max_length=MAX_STATEMENTS + 12 + MAX_LINES)
     outdated: list[Outdated] = Field(default_factory=list, max_length=20)
+    pronunciations: list[Pronunciation] = Field(default_factory=list, max_length=60)
 
 
 class Decision(Strict):
@@ -138,6 +174,12 @@ class Empty(Strict):
     """Only the flag in the route selects material."""
 
 
+class Rest(Strict):
+    """A check too long for one result goes on at the place that the last result named."""
+
+    after: Annotated[str, StringConstraints(pattern=r"^[SCP][1-9]\d{0,2}-[0-9a-f]{8}$")] | None = None
+
+
 def shown(connection: sqlite3.Connection, common: sqlite3.Connection, site: str, flag: flags.Flag) -> dict:
     """A ready bundle is shown only while every section it used is still active and unchanged.
 
@@ -145,7 +187,7 @@ def shown(connection: sqlite3.Connection, common: sqlite3.Connection, site: str,
     reaches bundles that were already built.
     """
     references = bundles.ready_references(connection, flag)
-    current = references is None or gap_material.sources_by_reference(common, site, references, flag) is not None
+    current = references is None or gap_material.sources_by_reference(common, site, references) is not None
     return bundles.read(connection, flag, current=current)
 
 
@@ -180,26 +222,27 @@ def hear_podcast(flag_id: str, connection: Workspace, common: Program, site: Sit
 
 
 @resident.post("/flags/{flag_id}/bundle/start")
-def start_build(flag_id: str, payload: Empty, connection: Workspace, common: Program, site: Site) -> dict:
+def start_build(flag_id: str, payload: Words, connection: Workspace, common: Program, site: Site) -> dict:
     flag = bundles.require_flag(connection, flag_id)
-    return bundles.start_build(
-        connection, flag, gap_material.sources_for_flag(common, site, flag), gap_material.abbreviations(flag))
+    short = gap_material.abbreviations(flag)
+    sources = gap_material.sources_for_words(common, site, flag, payload.words, bundles.room(connection, flag, short))
+    return bundles.start_build(connection, flag, sources, short)
 
 
 @resident.post("/flags/{flag_id}/bundle")
 def submit_build(flag_id: str, payload: Build, connection: Workspace, common: Program, site: Site) -> dict:
     flag = bundles.require_flag(connection, flag_id)
     references, _ = bundles.turn_references(connection, flag, "build", payload.turn)
-    sources = gap_material.sources_by_reference(common, site, references, flag)
+    sources = gap_material.sources_by_reference(common, site, references)
     return bundles.submit_build(connection, flag, payload.model_dump(), sources)
 
 
 @resident.post("/flags/{flag_id}/bundle/check/start")
-def start_check(flag_id: str, payload: Empty, connection: Workspace, common: Program, site: Site) -> dict:
+def start_check(flag_id: str, payload: Rest, connection: Workspace, common: Program, site: Site) -> dict:
     flag = bundles.require_flag(connection, flag_id)
     references = bundles.bundle_references(connection, flag)
     return bundles.start_check(
-        connection, flag, gap_material.sources_by_reference(common, site, references, flag), gap_material.abbreviations(flag))
+        connection, flag, gap_material.sources_by_reference(common, site, references), gap_material.abbreviations(flag), payload.after)
 
 
 @resident.post("/flags/{flag_id}/bundle/check")
@@ -208,7 +251,7 @@ def submit_check(
 ) -> dict:
     flag = bundles.require_flag(connection, flag_id)
     references, _ = bundles.turn_references(connection, flag, "check", payload.turn)
-    sources = gap_material.sources_by_reference(common, site, references, flag)
+    sources = gap_material.sources_by_reference(common, site, references)
     outcome, offered = bundles.submit_check(connection, flag, payload.model_dump(), sources)
     if offered:
         proposals.record(common, site, offered)

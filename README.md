@@ -1,18 +1,19 @@
 # Vademecum
 
 *Vade mecum* means “go with me”. Residents bring their own learning questions.
-Their assistant builds a study bundle for each one from their program's sources.
+For each one their assistant reads the program's library, looks up current guidance and builds a study bundle.
 
 ## Hosted pilot
 
 The approved next architecture is a server-hosted, multi-site learning service
 for approximately 150 residents. Each resident owns a learning plan and
 explicitly flags gaps. Each program has a director-only text library.
-For each open flag the resident's assistant builds a study bundle from active program
-sources: an explanation, flashcards and a podcast that the server reads aloud, checked by the
-server and in a second pass before it is shown. Residents have no direct library access. See
-[ADR 0045](docs/adr/0045-gap-bundles-built-from-sources.md), which replaces the note
-delivery in [ADR 0044](docs/adr/0044-director-context-and-gap-notes.md).
+For each open flag the resident's assistant reads up to 20 passages from the library, looks up
+what is missing or may have changed, and builds a study bundle: an explanation, flashcards and a
+podcast that the server reads aloud. The server checks library quotes word for word and marks every
+other line as the assistant's own. A second pass corrects the bundle before it is shown. Residents
+have no direct library access. See [ADR 0045](docs/adr/0045-gap-bundles-built-from-sources.md) and
+[ADR 0048](docs/adr/0048-library-first-then-look-up.md), which is on this branch and not yet adopted.
 
 **Try the hosted workflow** with `./scripts/dev.sh --pilot`. The terminal gives
 you a temporary URL and separate resident and director logins. Use two browser
@@ -88,12 +89,13 @@ The hosted pilot fits those moments in four ways.
 
 - **Catch the question when it comes up.** A thought on rounds becomes a *knowledge gap flag*
   in two taps (`⌘K` on the Mac), instead of another tab.
-- **Learn from program material.** The resident's assistant builds an explanation, flashcards
-  and a podcast for each flag from the program's active sources, shaped by how that
-  resident learns. Every source quote and figure is checked and the bundle gets a second check.
+- **Learn from the library and from current guidance.** The resident's assistant reads the library
+  first, then looks things up, and writes an explanation, flashcards and a podcast for each flag,
+  shaped by how that resident learns. Library quotes are checked word for word, every other line is
+  marked, and the bundle gets a second check.
 - **Revisit open questions.** The resident decides when a gap has been answered and clears it.
-- **Keep the library current.** What a bundle teaches beyond the sources is reviewed by a
-  second assistant and added to the library, labelled as machine written. Directors audit it.
+- **Keep the library current.** When an assistant finds a library text out of date, the director
+  gets a note. Nothing else from a resident's bundle goes into the library.
 - **Remember the learning.** Residents can see their own history, export their records
   and delete their workspace. No score feed goes to the program.
 - **Stay current.** Vademecum watches PubMed for the topics and subspecialties you choose, and

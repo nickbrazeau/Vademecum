@@ -9,19 +9,19 @@ import { Pending, useAction } from './shared'
 const waiting: Record<Exclude<Bundle['status'], 'ready'>, { title: string; text: string }> = {
   none: {
     title: 'No study bundle yet',
-    text: 'Ask your assistant to build the study bundle for this gap. It writes an explanation, flashcards and a podcast from your program’s sources.'
+    text: 'Ask your assistant to build the study bundle for this gap. It reads your program’s library, looks up current guidance and writes an explanation, flashcards and a podcast.'
   },
   needs_check: {
     title: 'Waiting for its second check',
-    text: 'Your assistant built a bundle and still has to check it against the sources. Ask it to finish checking this gap.'
+    text: 'Your assistant built a bundle and still has to check it and look its points up again. Ask it to finish checking this gap.'
   },
   held: {
     title: 'Held after the second check',
-    text: 'The check found something that disagreed with the sources, so this bundle is not shown. Ask your assistant to build it again.'
+    text: 'The check found something wrong or missing, so this bundle is not shown. Ask your assistant to correct it.'
   },
   outdated: {
     title: 'A source changed',
-    text: 'Your program changed or withdrew a source this bundle used, so it is no longer shown. Ask your assistant to build it again.'
+    text: 'Your program changed, corrected or withdrew a source your assistant read for this bundle, so it is no longer shown. Ask your assistant to build it again.'
   }
 }
 
@@ -54,7 +54,7 @@ function Listen({ flag, audio, reload }: { flag: Flag; audio: Recording; reload:
   </>
 }
 
-const Beyond = () => <span className="pilot-tag held">Goes beyond the program sources</span>
+const Own = () => <span className="pilot-tag held">From your assistant</span>
 
 function Ready({ flag, bundle, reload }: { flag: Flag; bundle: Extract<Bundle, { status: 'ready' }>; reload: () => void }) {
   return <>
@@ -67,7 +67,7 @@ function Ready({ flag, bundle, reload }: { flag: Flag; bundle: Extract<Bundle, {
           {line.source ? <details className="pilot-details">
             <summary>From {line.source}</summary>
             <blockquote>{line.quote}</blockquote>
-          </details> : <Beyond />}
+          </details> : <Own />}
         </li>)}
       </ol>
       {bundle.abbreviations.length > 0 && <>
@@ -84,7 +84,7 @@ function Ready({ flag, bundle, reload }: { flag: Flag; bundle: Extract<Bundle, {
           <details className="pilot-details">
             <summary>{card.front}</summary>
             <p>{card.back}</p>
-            {card.beyond && <Beyond />}
+            {card.beyond && <Own />}
           </details>
         </li>)}
       </ul>
@@ -95,12 +95,12 @@ function Ready({ flag, bundle, reload }: { flag: Flag; bundle: Extract<Bundle, {
       <details className="pilot-details">
         <summary>Read the script</summary>
         {bundle.podcast.script.map((line, index) => <p key={index}>
-          <strong>Host {line.speaker}</strong> {line.text} {line.beyond && <Beyond />}
+          <strong>Host {line.speaker}</strong> {line.text} {line.beyond && <Own />}
         </p>)}
       </details>
       <p className="small muted">Two computer voices on the program’s server read the script. They can misread a word
         or a number, so confirm any dose in writing.{bundle.podcast.script.some((line) => line.beyond) &&
-        ' The script marks each line that goes beyond the program sources. The recording does not say so.'}</p>
+        ' The script marks each line that comes from your assistant and not from your program’s library. The recording does not say so.'}</p>
     </section>
   </>
 }
@@ -128,8 +128,9 @@ function Reading({ flag, back, cleared }: { flag: Flag; back: () => void; cleare
     </div>
     {action.alert}
     <p className="muted small">Only you can clear this gap. Nothing here is graded. To build a bundle, your assistant
-      reads program sources and your learning notes, so both enter your assistant conversation. Statements that go
-      beyond the sources are offered to the program library, without your name, question or notes.</p>
+      reads library texts and your learning notes, so both enter your assistant conversation. It is told to search the
+      web with general medical words only. If it finds a library text out of date, your director sees a note about that
+      text, without your name, question or notes. Nothing else from a bundle leaves this workspace.</p>
   </div>
 }
 
@@ -143,9 +144,10 @@ export function Tutor({ selected, back, cleared, ...actions }: FlagActions & {
       <section className="card">
         <h3>How a study bundle is made</h3>
         <p>Each flagged gap gets an explanation, flashcards and a podcast you can listen to, written for you by your
-          assistant from your program’s sources.</p>
+          assistant. It reads your program’s library first and then looks up current guidance.</p>
         <p className="small muted">Ask your assistant to build the bundle for a gap. It is checked a second time
-          before it appears here. It is machine written and not reviewed by faculty.</p>
+          before it appears here. Each line shows whether it quotes the library or comes from your assistant. It is
+          machine written and not reviewed by faculty.</p>
       </section>
     </>}
   </div>

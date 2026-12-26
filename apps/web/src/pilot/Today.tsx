@@ -30,7 +30,7 @@ export function OpenFlags({ capture, review, title = 'Open questions' }: FlagAct
     {result.state !== 'ready' ? <Pending result={result} reload={reload} /> : <>
       {!result.value.items.length && page === 0 && <>
         <p>What did you need to look up today?</p>
-        <p className="muted">Flag a question and ask your assistant to build its study bundle from your program’s sources. Only you decide when to clear it.</p>
+        <p className="muted">Flag a question and ask your assistant to build its study bundle. Only you decide when to clear it.</p>
         <button className="button" onClick={() => capture()}>Write a question</button>
       </>}
       <ul className="list">

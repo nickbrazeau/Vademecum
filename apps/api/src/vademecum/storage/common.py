@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import uuid
 from datetime import datetime, timezone
+
+# An assistant that calls tools from a script sees 10,000 tokens of one result, about 40,000 bytes.
+# What is cut off there it never reads, so no result of a bundle's tools is longer than this.
+RESULT_BYTES = 37_500
 
 
 class NotFoundError(LookupError):
@@ -15,6 +20,11 @@ class NotFoundError(LookupError):
         super().__init__(f"{kind} {record_id!r} does not exist")
         self.kind = kind
         self.record_id = record_id
+
+
+def wire(value: object) -> int:
+    """How many bytes a value takes in a tool's result."""
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
 
 
 def new_id(prefix: str) -> str:

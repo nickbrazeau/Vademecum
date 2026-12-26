@@ -44,7 +44,7 @@ On the hosted machine (four processor cores) a 2½-minute episode took 35 second
 ## Limits
 
 - American English only.
-- The recording does not say which lines go beyond the program sources. The script marks them, and the page says so beside the player.
+- The recording does not say which lines come from the assistant alone. The script marks them, and the page says so beside the player.
 - A new drug name can still be said wrongly. Add it to `medical_words.tsv`.
 - A recogniser is not a listener. Residents should say when a word sounds wrong.
 - Several long episodes asked for at once wait their turn. At the pilot's full size this needs a faster server or a queue that says how long.

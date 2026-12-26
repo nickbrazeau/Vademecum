@@ -186,11 +186,12 @@ def test_either_wording_brings_the_same_sources(pilot):
     assert "Hyperkalemia" in titles(pilot, "hyperkalaemia")
 
 
-def test_the_rest_of_the_question_picks_the_meaning(pilot):
+def test_the_rest_of_a_phrase_picks_the_meaning(pilot):
     publish(pilot, title="Multiple sclerosis", chunks=[{"locator": "Relapse", "body": "Treat a disabling relapse with steroids."}])
     publish(pilot, title="Mitral stenosis", chunks=[{"locator": "Murmur", "body": "Listen for a diastolic rumble at the apex."}])
-    assert titles(pilot, "How is a relapse treated?", topic="MS") == ["Multiple sclerosis"]
-    assert titles(pilot, "Where is the diastolic rumble heard?", topic="MS") == ["Mitral stenosis"]
+    assert titles(pilot, "How is a relapse of MS treated?") == ["Multiple sclerosis"]
+    assert titles(pilot, "Where is the diastolic rumble of MS heard?") == ["Mitral stenosis"]
+    assert sorted(titles(pilot, "MS")) == ["Mitral stenosis", "Multiple sclerosis"]
 
 
 def test_a_comparison_brings_both_sides(pilot):
@@ -240,7 +241,8 @@ def test_looking_only_for_the_rarest_parts_of_a_question_loses_no_section(pilot,
 def test_a_specialty_says_where_to_file_a_gap_and_not_what_it_is_about(pilot):
     publish(pilot, title="Nephrology rotation", chunks=[{"locator": "Schedule", "body": "Nephrology rounds start with the list."}])
     publish(pilot, title="Hyponatremia", chunks=[{"locator": "Correction", "body": "Correct hyponatremia slowly."}])
-    assert titles(pilot, "How fast do I correct hyponatremia?", topic="Nephrology") == ["Hyponatremia"]
+    gap = make_flag(pilot, "How fast do I correct it?", "Nephrology")
+    assert [s["title"] for s in start(pilot, gap, words=["low sodium", "hyponatremia"]).json()["sources"]] == ["Hyponatremia"]
 
 
 def test_a_resident_keeps_one_label_for_one_topic(pilot):
@@ -259,6 +261,6 @@ def test_the_bundle_tells_the_assistant_and_the_reader_what_each_short_form_mean
     flag = make_flag(pilot, text="What comes first in DKA?", topic=None)
     pending = start(pilot, flag).json()
     assert pending["gap"]["abbreviations"] == [{"short": "DKA", "meanings": ["diabetic ketoacidosis"]}]
-    assert submit(pilot, flag, answer(pending, flashcards=[{"front": f"DKA {n}", "back": "IV fluid"} for n in range(3)])).status_code == 200
+    assert submit(pilot, flag, answer(pending, flashcards=[{"front": f"DKA {n}", "back": "IV fluid", "rests_on": [1]} for n in range(3)])).status_code == 200
     assert check(pilot, flag).json() == {"status": "ready"}
     assert {"short": "DKA", "full": "diabetic ketoacidosis"} in shown(pilot, flag)["abbreviations"]

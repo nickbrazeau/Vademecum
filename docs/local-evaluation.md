@@ -2,7 +2,7 @@
 
 [Open the director library guide](director-library.md) · [Review the bundle rules](adr/0045-gap-bundles-built-from-sources.md)
 
-**Goal** — Can a resident return to a question, read the study bundle built for it and decide when to clear the gap? Can a director see what a build would send and what new material came back?
+**Goal** — Can a resident return to a question, read the study bundle built for it and decide when to clear the gap? Can a director see what the library holds on a topic and which source an assistant found out of date?
 
 **Date** __________  **Browser / device** __________  **Build or branch** __________
 
@@ -47,11 +47,11 @@ pbcopy < docs/pilot-reference-questions.tsv
 | Passage text | Write down the comparison group before discussing the exercise. |
 
 - [ ] **07 · Both** — Save for review. As the resident, open **Comparison group** and choose **Check for a study bundle**. It still reads **No study bundle yet**.
-- [ ] **08 · Director** — Check the source and choose **Activate source**. Rerun the reference check and expect **4 of 4**. In **Sources → Test a gap topic**, check `Comparison group`. The new section is listed as what would be sent for that gap. There is no study-note form.
-- [ ] **09 · Resident** — Open **Recall before feedback**. The page shows the label **Built by your assistant from program sources and machine checked. Not reviewed by faculty. 1 of its 2 statements goes beyond the program sources.** One statement opens to **From North teaching seminar** with its quote. One is tagged **Goes beyond the program sources**. Flashcards and the podcast open on request. Without the voices installed the podcast is its script, and the page says so. No attribution, location or identifier appears.
+- [ ] **08 · Director** — Check the source and choose **Activate source**. Rerun the reference check and expect **4 of 4**. In **Sources → Test a gap topic**, check `Comparison group`. The new section is listed among those that come first for this phrase. There is no study-note form.
+- [ ] **09 · Resident** — Open **Recall before feedback**. The page shows the label **Built by your assistant and machine checked. Not reviewed by faculty. 1 of its 2 statements quotes your program's library. The rest comes from your assistant, which was told to look it up. Vademecum did not check that.** One statement opens to **From North teaching seminar** with its quote. One is tagged **From your assistant**. Flashcards and the podcast open on request. Without the voices installed the podcast is its script, and the page says so. No attribution, location or identifier appears.
 - [ ] **10 · Resident** — Choose **Clear this gap**. No grade or feedback is asked for. **ArXive** lists **Learning methods** with **1 review**.
 - [ ] **11 · Resident** — Choose **Reopen question**. The bundle opens again. Confirm **Recall before feedback** is back on **Today** and **Learning methods** is absent from **ArXive**.
-- [ ] **11a · Director** — Open **New material**. One statement is waiting: `Spacing the next attempt a day later strengthens recall.` It shows a date and the source beside it. No resident, question or topic appears. Choose **Stage on hold**, then find the new held source under **Sources**.
+- [ ] **11a · Director** — Open **New material**. One note is waiting: `Compare your answer with two examples, not with one.` It shows a date and the source it disputes. No resident, question or topic appears. Choose **Stage on hold**, then find the new held source under **Sources**.
 
 ### Optional topic exercise in the disposable demo
 
@@ -84,7 +84,7 @@ These optional checks use your saved preparation copy. Leave all material in its
 
 - [ ] **D1 · Director** — After closing the demo, run `./scripts/dev.sh --library --status` and `./scripts/dev.sh --library --verify`. Record the totals. The database, text hashes, text index and media exclusions should pass.
 - [ ] **D2 · Director** — Run `./scripts/dev.sh --library` and sign in with the temporary `director` passphrase printed in the terminal. Compare **Sources** with the status totals. Test **Next**, a **Specialty**, **Visibility → On hold** and **Filter by title**.
-- [ ] **D3 · Director** — Use **Search held passages**. Open a match and inspect **Original citations** where available. There must be no figure access. Keep the source on hold. **Back to library** preserves filters. Choose **Test a gap topic** with a program topic. The result lists the sections a resident's assistant would receive.
+- [ ] **D3 · Director** — Use **Search held passages**. Open a match and inspect **Original citations** where available. There must be no figure access. Keep the source on hold. **Back to library** preserves filters. Choose **Test a gap topic** with a program topic. The result lists the sections that come first for this phrase, at most five.
 - [ ] **D4 · Director** — Stop the desk with Ctrl-C. Run `./scripts/dev.sh --library --status` again. All totals should be unchanged. Record any discrepancies without copying source text into the checklist.
 
 ## Record the outcome
@@ -104,5 +104,5 @@ Pass only when all required steps worked. Record omitted optional sections as sk
 
 ### Optional technical checks
 
-- [ ] Run `./scripts/dev.sh --rehearse` separately. Expect 150 synthetic bundle journeys, one shared proposal, a second-site control, 10,000 additional passages, 50 reference checks and 12 simultaneous pages of 20 flags. Record the reported median and maximum times. This exercises 12 concurrent readers.
+- [ ] Run `./scripts/dev.sh --rehearse` separately. Expect 150 synthetic bundle journeys, one shared note on an outdated source, a second-site control, 10,000 additional passages, 50 reference checks and 12 simultaneous pages of 20 flags. Record the reported median and maximum times. This exercises 12 concurrent readers.
 - [ ] Follow the [browser and server checks](hosted-pilot.md#reproducible-preflight) and [offline recovery drill](hosted-pilot.md#withdrawal-and-recovery) for a release candidate.

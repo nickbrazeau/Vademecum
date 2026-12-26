@@ -186,7 +186,7 @@ class Assistant:
         assert "result" in message, message
         result = message["result"]
         assert not result.get("isError"), result
-        return result["structuredContent"]
+        return result.get("structuredContent") or json.loads(result["content"][0]["text"])  # Long results are text only.
 
     async def call_expecting_error(self, name: str, arguments: dict | None = None) -> str:
         response = await self.rpc("tools/call", {"name": name, "arguments": arguments or {}})

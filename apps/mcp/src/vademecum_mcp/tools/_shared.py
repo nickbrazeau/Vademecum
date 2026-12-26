@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from collections.abc import Awaitable
 from typing import Any, TypeVar
@@ -46,6 +47,11 @@ def refusal(error: ValidationError) -> str:
         f"{', '.join(fields[:10])}{f' and {len(fields) - 10} more' if len(fields) > 10 else ''}: {rule}."
         for rule, fields in rules.items()
     )
+
+
+def once(result: dict[str, Any]) -> str:
+    """A long result, as text only. As an object it goes out twice, and a client that cuts long output shows neither whole."""
+    return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
 
 def listing(items: list[Any], **extra: Any) -> dict[str, Any]:

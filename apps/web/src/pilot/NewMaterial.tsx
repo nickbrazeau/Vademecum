@@ -36,9 +36,9 @@ export function NewMaterial({ open }: { open: (id: string) => void }) {
       <h2>New material</h2>
       <button className="button ghost" onClick={reload}>Refresh</button>
     </div>
-    <p className="pilot-lead">When a resident’s assistant teaches something the sources do not say, or finds one out
-      of date, the statement comes here without the resident or their question. A second assistant reviews it. What
-      it accepts becomes an active source, labelled as machine written and not reviewed by faculty.</p>
+    <p className="pilot-lead">When a resident’s assistant finds a source out of date, its note comes here without the
+      resident or their question. A second assistant reviews it. What it accepts becomes a correction that is always
+      sent with that source, labelled as machine written and not reviewed by faculty.</p>
     <div className="card">
       <h3>Waiting for review · {counts.waiting}</h3>
       <p className="small muted">Ask your own assistant to review new material, or decide here. Staging keeps the

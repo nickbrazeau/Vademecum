@@ -556,10 +556,12 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             # The resident's assistant is the only model. These are the requests it would make.
             study = "Name the comparison group before you discuss the result."
             beyond = "Saying the choice aloud makes a later disagreement easier to notice."
+            newer = "Name the comparison group in writing before the meeting starts."
             with demo.desk(student) as assistant:
                 gaps = assistant.get("/api/flags").raise_for_status().json()
                 gap = "/api/flags/" + next(item["id"] for item in gaps if item["text"] == "Comparison group")
-                pending = assistant.post(gap + "/bundle/start", json={}).raise_for_status().json()
+                pending = assistant.post(gap + "/bundle/start", json={"words": [
+                    "comparison group", "control group", "study arms", "placebo", "allocation"]}).raise_for_status().json()
                 assert "Original program handout" not in str(pending)
                 handle = next(item["handle"] for item in pending["sources"] if item["text"] == passage)
                 assistant.post(gap + "/bundle", json={
@@ -568,19 +570,20 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
                         {"text": study, "basis": "source", "handle": handle, "quote": passage},
                         {"text": beyond, "basis": "new"},
                     ],
-                    "flashcards": [{"front": f"Prompt {n}", "back": "The comparison group"} for n in range(3)],
-                    "podcast_script": [{"speaker": speaker, "text": " ".join(["baseline"] * 50)} for speaker in "AB" * 7],
+                    "flashcards": [{"front": f"Prompt {n}", "back": "The comparison group", "rests_on": [1]} for n in range(3)],
+                    "podcast_script": [{"speaker": speaker, "text": " ".join(["baseline"] * 50), "rests_on": [1]} for speaker in "AB" * 7],
                 }).raise_for_status()
                 button(resident, "Check for a study bundle").click()
                 expect(resident.get_by_role("heading", name="Waiting for its second check")).to_be_visible()
                 expect(resident.get_by_text(study, exact=True)).to_have_count(0)
                 check = assistant.post(gap + "/bundle/check/start", json={}).raise_for_status().json()
-                assistant.post(gap + "/bundle/check", json={"turn": check["turn"], "faults": [], "beyond": []}).raise_for_status()
+                assistant.post(gap + "/bundle/check", json={
+                    "turn": check["turn"], "corrections": [], "missing": [], "outdated": [{"handle": handle, "note": newer}]}).raise_for_status()
 
             button(resident, "Check for a study bundle").click()
             expect(resident.get_by_text(study, exact=True)).to_be_visible()
             expect(resident.get_by_text("From Methods handout", exact=True)).to_be_visible()
-            expect(resident.get_by_text("Goes beyond the program sources", exact=True)).to_be_visible()
+            expect(resident.get_by_text("From your assistant", exact=True)).to_be_visible()
             expect(resident.get_by_text("not reviewed by faculty", exact=False).first).to_be_visible()
             expect(resident.get_by_text("Original program handout")).to_have_count(0)
             expect(resident.get_by_text("Section 4")).to_have_count(0)
@@ -598,10 +601,12 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             _no_overflow(resident)
             resident.screenshot(path=str(tmp_path / "pilot-bundle.png"), full_page=True)
 
-            # The statement beyond the sources reaches the director without the resident or the question.
+            # What the assistant wrote itself stays with the resident. Its note about a source reaches the
+            # director without the resident or the question.
             button(director, "New material").click()
             expect(director.get_by_text("Waiting for review · 2", exact=True)).to_be_visible()
-            expect(director.get_by_text(beyond, exact=True)).to_be_visible()
+            expect(director.get_by_text(newer, exact=True)).to_be_visible()
+            expect(director.get_by_text(beyond, exact=True)).to_have_count(0)
             expect(director.get_by_text("Trial design")).to_have_count(0)
             with demo.desk(faculty) as second:
                 batch = second.post("/api/director/proposals/review/start", json={}).raise_for_status().json()
@@ -609,12 +614,13 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
                 assert "Trial design" not in str(batch) and "kgf_" not in str(batch)
                 second.post("/api/director/proposals/review", json={
                     "turn": batch["turn"],
-                    "verdicts": [{"handle": item["handle"], "verdict": "accept"} for item in batch["proposals"]],
+                    "verdicts": [{"handle": item["handle"], "verdict": "unsure" if item["text"] == newer else "accept"} for item in batch["proposals"]],
                 }).raise_for_status()
             button(director, "Refresh").click()
-            expect(director.get_by_text("Added by the second assistant · 2", exact=True)).to_be_visible()
-            expect(director.get_by_text("Nothing is waiting.", exact=True)).to_be_visible()
-            expect(director.get_by_text("Active", exact=True)).to_have_count(2)
+            expect(director.get_by_text("Added by the second assistant · 1", exact=True)).to_be_visible()
+            expect(director.get_by_text("Waiting for review · 1", exact=True)).to_be_visible()
+            expect(director.get_by_text("Reviewer was unsure", exact=True)).to_be_visible()
+            expect(director.get_by_text("Active", exact=True)).to_have_count(1)
             _no_overflow(director)
             director.screenshot(path=str(tmp_path / "pilot-new-material.png"), full_page=True)
 

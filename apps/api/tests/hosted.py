@@ -82,25 +82,36 @@ def make_flag(pilot, text="How does masking work?", topic="Trial design", actor=
 
 
 def script(words=750):
-    """Two hosts taking turns of up to fifty words."""
+    """Two hosts taking turns of up to fifty words, all about the first statement."""
     turns = [min(50, words - said) for said in range(0, words, 50)]
-    return [{"speaker": "AB"[n % 2], "text": " ".join(["masking"] * size)} for n, size in enumerate(turns)]
+    return [{"speaker": "AB"[n % 2], "text": " ".join(["masking"] * size), "rests_on": [1]} for n, size in enumerate(turns)]
 
 
-def start(pilot, flag, actor="learner"):
-    return pilot.post(flag + "/bundle/start", headers=auth(actor), json={})
+def spoken_lines(lines):
+    """What a resident and the voice get of these lines. The numbers of the statements stay inside."""
+    return [{"speaker": line["speaker"], "text": line["text"]} for line in lines]
+
+
+NOWHERE = ["qxa", "qxb", "qxc", "qxd", "qxe"]  # No text has these words.
+
+
+def start(pilot, flag, actor="learner", words=()):
+    """Looks for the gap's own words unless a test names others. An assistant has to name at least five."""
+    own = next((f for f in pilot.get("/api/flags", headers=auth(actor)).json() if flag.endswith(f["id"])), {})
+    words = list(words) or [own[name][:80] for name in ("topic", "text") if own.get(name)]
+    return pilot.post(flag + "/bundle/start", headers=auth(actor), json={"words": words + NOWHERE[:max(0, 5 - len(words))]})
 
 
 def answer(pending, **changes):
-    """A valid bundle for whatever was sent: one statement quoted from the first source, one beyond it."""
+    """A valid bundle for whatever was sent: one statement quoted from the first source, one of the assistant's own."""
     return {
         "turn": pending["turn"],
         "explanation": [
             {"text": "A statement taken from the first source.", "basis": "source", "handle": "E1",
-             "quote": pending["sources"][0]["text"][:200]},
-            {"text": "A statement from general knowledge.", "basis": "new"},
+             "quote": pending["sources"][0]["text"][:200].rsplit(" ", 1)[0]},
+            {"text": "A statement the assistant looked up.", "basis": "new"},
         ],
-        "flashcards": [{"front": f"Question {n}", "back": "Answer"} for n in range(3)],
+        "flashcards": [{"front": f"Question {n}", "back": "Answer", "rests_on": [1]} for n in range(3)],
         "podcast_script": script(), **changes,
     }
 
@@ -112,7 +123,7 @@ def submit(pilot, flag, payload, actor="learner"):
 def check(pilot, flag, actor="learner", **report):
     pending = pilot.post(flag + "/bundle/check/start", headers=auth(actor), json={}).json()
     return pilot.post(flag + "/bundle/check", headers=auth(actor),
-                      json={"turn": pending["turn"], "faults": [], "beyond": [], **report})
+                      json={"turn": pending["turn"], "corrections": [], "missing": [], **report})
 
 
 def read(pilot, flag, actor="learner"):
