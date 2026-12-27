@@ -69,8 +69,11 @@ def test_an_error_that_nobody_caught_is_logged_without_its_message(
         raise ValueError(MARKER)
 
     monkeypatch.setattr(flags, "list_flags", fails)
-    monkeypatch.setattr(logging.getLogger(), "handlers", [])  # As in a new process, so that the service sets up its own.
-    configure_logging()
+    # Exercise startup without changing the next test's logging level or server filters.
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", [])
+    monkeypatch.setattr(logging.getLogger("uvicorn.error"), "filters", [])
+    configure_logging(level=root.level)
     with listeners() as (sock, _), serve(create_app(settings), sock):
         address, here = f"http://127.0.0.1:{sock.getsockname()[1]}/api/flags", {"Host": f"127.0.0.1:{settings.port}"}
         assert httpx.get(address, headers=here, trust_env=False).status_code == 500

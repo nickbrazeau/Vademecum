@@ -60,6 +60,7 @@ async def test_a_new_passphrase_ends_everything_but_this_browser(hosted, caplog)
         (app, mine), (_, theirs) = await connect(web, "reader"), await connect(web, "visitor")
         given = store.create_invite(handle="reader")               # By the operator, for a passphrase thought lost.
         before = reader.cookies[COOKIE]
+        caplog.clear()  # Check just the change, even when the test runner logs the preceding sign-ins.
         with caplog.at_level(logging.DEBUG, logger="vademecum_mcp"):
             changed = await change(reader)
         assert changed.status_code == 204 and {"httponly", "samesite=strict"} <= set(changed.headers["set-cookie"].lower().split("; "))
