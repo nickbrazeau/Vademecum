@@ -1,5 +1,5 @@
-# The server tests exercise the Mac frameworks as well as the hosted pilot.
-# The web build and tests use Node and jsdom and can run independently on Linux.
+# Exercise the server on the same architecture as the hosted machine.
+# Only the desktop compatibility tests need a Mac.
 name: CI
 
 on:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   server:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -27,10 +27,24 @@ jobs:
             apps/api/pyproject.toml
             apps/mcp/pyproject.toml
             deploy/vm/requirements.txt
-      # The versions the hosted machine runs. A pass with any others says nothing about it.
-      - name: Install
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      # The launcher test needs both of its real child processes installed.
+      - name: Install the hosted packages and the local launcher
         run: |
+          if ! command -v lsof; then
+            sudo apt-get update
+            sudo apt-get install --yes lsof
+          fi
+          npm ci --prefix apps/web
+          python -m venv apps/api/.venv
+          source apps/api/.venv/bin/activate
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
           python -m pip install --upgrade pip
+          python -m pip install --require-hashes --only-binary :all: -r deploy/vm/requirements.txt
           grep -oE '^[A-Za-z0-9_.-]+==[^ ]+' deploy/vm/requirements.txt > "$RUNNER_TEMP/locked.txt"
           python -m pip install -c "$RUNNER_TEMP/locked.txt" -e "apps/api[dev,voices]" -e apps/mcp
       - name: Test
@@ -40,6 +54,33 @@ jobs:
           apps/api/tests apps/mcp/tests deploy/cloudflare/tests deploy/vm/tests
       - name: Exercise the two-site hosted pilot with 150 synthetic residents
         run: python scripts/pilot_demo.py --rehearse
+
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            apps/api/pyproject.toml
+            deploy/vm/requirements.txt
+      # The desktop uses Apple's voices. The full server job tests the ARM audio engine.
+      - name: Install the Mac API and check the native readers and voices
+        run: |
+          grep -oE '^[A-Za-z0-9_.-]+==[^ ]+' deploy/vm/requirements.txt > "$RUNNER_TEMP/locked.txt"
+          python -m pip install -c "$RUNNER_TEMP/locked.txt" -e "apps/api[dev]" httpx2
+          python -c 'from vademecum.ingest import vision; assert vision.available()'
+          command -v say
+          command -v afconvert
+      - name: Test the Mac frameworks and system shell
+        run: >
+          python -m pytest -p no:cacheprovider -o addopts="" -q -rs
+          apps/api/tests/test_case_feeds.py apps/api/tests/test_case_series.py
+          apps/api/tests/test_images_and_schematics.py apps/api/tests/test_socratic_podcasts.py
+          apps/api/tests/test_dev_script.py
 
   web:
     runs-on: ubuntu-24.04
