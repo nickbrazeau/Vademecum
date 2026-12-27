@@ -61,8 +61,9 @@ describe('flashcards', () => {
     expect(screen.queryByText(/Lactate in sepsis/)).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Show the answer' }))
     expect(screen.getByRole('link', { name: 'Lactate in sepsis' })).toHaveAttribute('href', '/encyclopedia?page=ency_1')
-    expect(screen.getByRole('button', { name: /Again · 10 min/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Got it · next in 3 days/ })).toBeInTheDocument()
+    // The accessible name can trim the leading space inside the interval span.
+    expect(screen.getByRole('button', { name: /^Again ?· 10 min$/ })).toHaveTextContent(/^Again · 10 min$/)
+    expect(screen.getByRole('button', { name: /^Got it ?· next in 3 days$/ })).toHaveTextContent(/^Got it · next in 3 days$/)
     expect(calls.length).toBeGreaterThan(0)
   })
 

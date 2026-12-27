@@ -39,12 +39,7 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
     restoreMocks: true,
-    // Node 25+ defines its own experimental Web Storage globals, and without
-    // `--localstorage-file` its `localStorage` is `undefined`. Vitest copies
-    // that global over jsdom's, and every test that touches storage dies on
-    // it. Turning the Node feature off for the test workers restores jsdom's.
-    poolOptions: {
-      forks: { execArgv: ['--no-experimental-webstorage'] }
-    }
+    // Keep jsdom's per-window storage even when Node provides Web Storage.
+    execArgv: ['--no-experimental-webstorage']
   }
 })
