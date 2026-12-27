@@ -82,11 +82,15 @@ class Verdict(_Strict):
 
 
 def _shortened(bundle: dict[str, Any]) -> dict[str, Any]:
-    """A bundle too long for one result goes without the podcast's script and, if that is not enough, without its cards."""
+    """Until a bundle fits into one result, it goes without the podcast's script, then its cards, its quotes and its explanation."""
     if wire(bundle) > RESULT_BYTES:
         bundle["podcast"]["script"] = ON_THE_DESK
     if wire(bundle) > RESULT_BYTES:
         bundle["flashcards"] = ON_THE_DESK
+    if wire(bundle) > RESULT_BYTES:  # In an alphabet whose letters take two or three bytes.
+        bundle["explanation"] = [s | {"quote": s["quote"] and ON_THE_DESK} for s in bundle["explanation"]]
+    if wire(bundle) > RESULT_BYTES:
+        bundle["explanation"] = ON_THE_DESK
     return bundle
 
 

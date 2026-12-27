@@ -306,6 +306,8 @@ def sources_by_reference(
     """The same sections again, or None if any was held, replaced, changed or corrected since.
 
     A bundle that brought a correction itself already says what holds now. The library accepting it changes nothing there.
+    One correction may hold for several of them: also for a copy of the disputed text, and for the source behind a disputed
+    correction. It is enough that the bundle told it about one.
     """
     def even(text: str) -> str:
         return " ".join(text.split()).casefold()
@@ -324,9 +326,13 @@ def sources_by_reference(
         against = against or _added(db, site)[1]
         sent = {ref["document_id"] for ref in references}
         told = {(ref["document_id"], even(note)) for ref in references for note in ref.get("outdated", ())}
+        disputed: dict[str, set[str]] = defaultdict(set)  # By the correction that holds for them now.
         for row in rows:
-            late = (_anchor(db, site, one, 0) for one in against(row["doc"], row["body"]) if one not in sent)
-            if any(new and (row["doc"], even(new["body"])) not in told for new in late):
+            for one in against(row["doc"], row["body"]):
+                disputed[one].add(row["doc"])
+        for one, documents in disputed.items():
+            new = None if one in sent else _anchor(db, site, one, 0)
+            if new and not any((document, even(new["body"])) in told for document in documents):
                 return None
     return out
 

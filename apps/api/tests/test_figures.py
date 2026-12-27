@@ -53,6 +53,15 @@ from vademecum.model.figures import known, stray
     ("COVID-19", "COVID nineteen"),
     ("a TSH of 5 mU/L", "a TSH of 5 mIU/L"),
     ("1.5 1000 mg", "1000 mg"),                             # two cells of a table, not 1.5 thousand
+    ("Factor VIII 50 units/kg", "factor eight fifty units per kilogram"),
+    ("class II to IV; type II cells", "class two to four; type two cells"),
+    ("CA-125", "CA one twenty-five"),
+    ("day-7 mortality in the over-65s", "death within seven days at 65 years or older"),
+    ("half a liter, a gram and a unit", "0.5 L, 1 g and one unit"),
+    ("single-unit transfusions", "one unit"),
+    ("each liter removed", "one liter removed"),
+    ("U-500 insulin; KCl20 mEq", "500 units per milliliter; 20 mEq"),
+    ("500 mg every 8\nhours", "500 mg three times a day"),
 ])
 def test_one_figure_in_two_forms(source: str, line: str) -> None:
     assert not stray(line, known(source))
@@ -121,6 +130,12 @@ def test_a_different_figure_is_stray(source: str, line: str) -> None:
     ["2.4 million units", "2,400,000 units", "2.4 MU", "two point four million units"],
     ["20 thousand cells", "20,000 cells", "twenty thousand cells"],
     ["1.5 million", "one and a half million", "1,500,000"],
+    ["65 mmHg", "65 mm Hg", "65 mm hg"],
+    ["2 cm", "2 centimeters", "two centimetres"],
+    ["10 units/h", "10 U/h", "10 IU/h", "10 units an hour", "10 international units per hour", "10 units of insulin an hour"],
+    ["15 mg/kg", "15 mg per kilogram", "15 mg of vancomycin per kilogram", "15 mg for every kilogram", "fifteen milligrams per kilo"],
+    ["375 mg/m²", "375 mg/m2", "375 mg per square meter"],
+    ["15 mg PO weekly", "15 mg p.o. once weekly", "15 mg by mouth once a week", "15 mg of methotrexate a week", "15 mg weekly"],
 ])
 def test_a_unit_is_one_however_it_is_spelled(ways: list[str]) -> None:
     for source in ways:
@@ -156,7 +171,51 @@ def test_a_figure_with_another_unit_of_its_kind_is_stray(source: str, line: str)
 
 
 @pytest.mark.parametrize(("source", "line"), [
+    ("naloxone 0.04 to 0.4 mg IV", "naloxone 4 mg IV"),
+    ("0.4 to 8 mg IV", "4 to 8 mg IV"),
+    ("insulin 0.1 units/kg/hour IV", "insulin 4 units/kg/hour"),
+    ("potassium 10 mEq/h IV", "potassium 4 mEq/h"),
+    ("1 mg; order a chest X-ray", "10 mg"),
+    ("1 g at a CD4 count below 200", "4 g"),
+    ("vitamin B12 1000 mcg", "12 mcg of vitamin B12"),
+    ("0.2 mg twice daily", "2 mg twice daily"),
+    ("0.1 mg/kg over an hour", "1 mg/kg over an hour"),
+    ("0.1 mL in a single dose", "1 mL in a single dose"),
+    ("5 mcg/kg; the half-life is long", "50 mcg/kg"),
+])
+def test_what_only_a_word_or_a_name_gives_is_no_dose(source: str, line: str) -> None:
+    assert stray(line, known(source))
+
+
+@pytest.mark.parametrize(("source", "lines"), [
+    ("1000 mcg daily for 7 days, then weekly for 4 weeks, then monthly for life", ["1000 mcg weekly for 4 weeks", "1000 mcg monthly"]),
+    ("1000 mcg daily for a week, weekly for a month, and monthly thereafter", ["1000 mcg once a week", "1000 mcg every month"]),
+    ("300 mg weekly for five doses, followed by a monthly dose", ["300 mg monthly"]),
+    ("1 g daily for 3 days. Thereafter, once a week.", ["1 g weekly"]),
+    ("150 to 300 mg weekly, then every month", ["150 to 300 mg monthly", "150 mg monthly"]),
+    ("1000 mcg daily x 7 d, weekly × 4 wk → monthly", ["1000 mcg weekly", "1000 mcg monthly"]),
+])
+def test_an_amount_keeps_its_figure_when_the_rhythm_slows(source: str, lines: list[str]) -> None:
+    assert [line for line in lines if stray(line, known(source))] == []
+
+
+@pytest.mark.parametrize(("source", "line"), [
+    ("15 mg weekly, then folic acid daily", "15 mg daily"),
+    ("15 mg weekly, never daily", "15 mg daily"),
+    ("15 mg weekly, then daily", "15 mg daily"),                         # Methotrexate every day can kill, so no rhythm speeds up.
+    ("5 mg daily. Check the level, then weekly.", "5 mg weekly"),
+    ("5 mg daily and monthly blood counts", "5 mg monthly"),
+])
+def test_a_rhythm_of_something_else_is_not_the_amounts(source: str, line: str) -> None:
+    assert stray(line, known(source))
+
+
+@pytest.mark.parametrize(("source", "line"), [
     ("5 mg twice daily for 5 days", "5 g twice daily for 5 days"),       # The five days do not excuse five grams.
+    ("CD4 count, then 4 mg", "4 g"),                                     # And a name does not either.
+    ("125 mcg", "one twenty-five milligrams"),
+    ("a gram", "1 mg"),
+    ("a post-24 h sample", "a sample after 24 days"),
     ("40 mg over 40 minutes", "40 mg over 40 hours"),
     ("every 8 hours", "for 8 days"),
     ("q8h", "for 8 days"),
@@ -173,7 +232,6 @@ def test_a_slip_is_found_among_other_figures(source: str, line: str) -> None:
     ("a score of 5, then 5 mg", "5 g"),
     ("5, 10 or 20 mg", "5 mg"),
     ("5 tablets", "5 mg"),
-    ("5 mEq/L", "5 mg/L"),
     ("14 d", "14 days"),
     ("3D imaging within 3 hours", "3 days"),
     ("in her 60s, for 60 minutes", "for 60 seconds"),
@@ -186,6 +244,72 @@ def test_a_slip_is_found_among_other_figures(source: str, line: str) -> None:
     ("20 mg/kg in 24 hours", "20 mg/kg/day"),
 ])
 def test_a_figure_passes_where_its_unit_is_in_doubt(source: str, line: str) -> None:
+    assert not stray(line, known(source))
+
+
+@pytest.mark.parametrize(("source", "line"), [
+    ("Hydromorphone 0.4 mg IV every 4 hours", "4 mg every 4 hours"),
+    ("Insulin 0.4 units/kg every 4 hours", "4 units/kg every 4 hours"),
+    ("Lorazepam 0.2 mg over 2 minutes", "2 mg over 2 minutes"),
+    ("Apixaban 10 mg twice daily", "for 10 weeks"),
+    ("5 mEq/L", "5 mg/L"),
+    ("5.5 cm in men", "5.5 mm in men"),
+    ("10 mEq/h", "10 mEq per minute"),
+    ("15 or more hours a day", "15 minutes a day"),
+    ("8 g for each liter removed", "8 mg of albumin per liter"),
+])
+def test_a_figure_with_a_unit_of_another_kind_is_stray(source: str, line: str) -> None:
+    assert stray(line, known(source))
+    assert not stray(line, known(source, line))
+
+
+@pytest.mark.parametrize(("source", "line"), [
+    ("Methotrexate 15 mg PO weekly", "Methotrexate 15 mg PO daily"),                 # Every day it can kill.
+    ("Methotrexate 15 mg once weekly", "Take methotrexate 15 mg by mouth daily"),
+    ("Methotrexate 15 mg by mouth once weekly with folic acid 1 mg daily", "Methotrexate is 15 mg by mouth every day"),
+    ("Methotrexate 7.5 to 25 mg SC weekly", "Give 25 mg of methotrexate every day"),
+    ("Zoledronic acid 5 mg IV once a year", "Give 5 mg of zoledronic acid each month"),
+    ("Benzathine penicillin 2.4 million units IM weekly", "2.4 million units intramuscularly daily"),
+    ("Limit sodium to 2 g/day", "no more than 2 g of sodium a week"),
+])
+def test_an_amount_keeps_its_rhythm_past_the_way_and_the_drug(source: str, line: str) -> None:
+    assert stray(line, known(source))
+
+
+@pytest.mark.parametrize(("source", "line"), [
+    ("Dalbavancin 1000 mg IV, then 500 mg IV a week later", "500 mg one week later, 1000 mg each week"),
+    ("Methotrexate 15 mg PO. Weekly blood counts", "15 mg a day"),
+    ("40 mg of prednisone and a daily walk", "40 mg a week"),
+])
+def test_a_rhythm_is_only_read_where_it_belongs_to_the_amount(source: str, line: str) -> None:
+    assert not stray(line, known(source))
+
+
+@pytest.mark.parametrize(("source", "line"), [
+    ("Vancomycin 15 mg/kg every 12 hours", "Give 15 mg of vancomycin every 12 hours"),
+    ("Heparin 80 units/kg, then 18 units/kg/h", "a bolus of 80 units"),
+    ("Heparin 80 units/kg, then 18 units/kg/h", "18 units an hour"),
+    ("Saline 30 mL/kg within 3 hours", "30 mL within three hours"),
+    ("Potassium 0.5 mEq/kg over an hour", "0.5 mEq over an hour"),
+    ("Rituximab 375 mg/m² weekly", "375 mg weekly"),
+    ("Enoxaparin 40 mg daily", "40 mg/kg daily"),                                    # And none is added.
+])
+def test_a_dose_by_weight_keeps_its_weight(source: str, line: str) -> None:
+    assert stray(line, known(source))
+
+
+@pytest.mark.parametrize(("source", "line"), [
+    ("Vancomycin 15 mg/kg every 12 hours", "dosed by body weight, at 15 mg twice a day"),
+    ("Heparin 80 units/kg", "The bolus is weight-based: eighty units for each kilogram"),
+    ("Weight-based heparin: a bolus of 80 units", "80 units/kg"),
+    ("Enoxaparin 1 mg/kg every 12 hours, or 40 mg daily to prevent a clot", "40 mg a day prevents a clot"),
+    ("Epinephrine 0.01 mg/kg, maximum 0.5 mg", "never more than 0.5 mg"),
+    ("Prednisone 1 mg/kg/day, maximum 60 mg/day", "1 mg/kg daily, no more than 60 mg a day"),
+    ("An albumin-creatinine ratio above 30 mg/g", "more than 30 mg of albumin per gram of creatinine"),
+    ("100 units/mL", "each milliliter holds 100 units"),
+    ("a GFR of 60 mL/min/1.73 m²", "60 milliliters a minute"),
+])
+def test_a_dose_by_weight_may_be_told_in_other_words(source: str, line: str) -> None:
     assert not stray(line, known(source))
 
 

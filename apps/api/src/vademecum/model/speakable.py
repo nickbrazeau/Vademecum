@@ -99,8 +99,8 @@ def _year(n: int) -> str:
 # "In her 60s", "sodium in the 120s" and "the 1990s". Anywhere else, or after a space, an s is a second. A ribosome's "50S" is neither.
 _DECADE = r"['’]?([1-9]\d{0,2}0)['’]?s\b"
 _DECADES = re.compile(
-    r"(?:\b(?i:his|her|their|your|early|mid|late|low|lower|high|upper|(?:in|into|to|from|through|since|by) the)[ -]"
-    rf"|\b(?=1[7-9]\d0|20\d0)){_DECADE}(?:(?:(?:,|,? (?:and|or|to|through)) |/){_DECADE})*")
+    r"(?:\b(?i:his|her|their|your|age[ds]?|early|mid|late|low|lower|high|upper|(?:in|into|to|from|through|since|by|between) the)[ -]"
+    rf"|\b(?=1[7-9]\d0|20\d0)){_DECADE}(?:(?:(?:,|,? (?:and|or|to|through)| over)(?: the)? |/){_DECADE})*")
 
 
 def _decade(match: re.Match[str]) -> str:

@@ -24,6 +24,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from ..db import transaction
@@ -75,9 +76,10 @@ _ABOUT_RESIDENT = re.compile(
     r"|\byour (?:question|notes?|flag|exam|boards?|preferences?|learning)\b", re.IGNORECASE)
 # Few residents are enrolled, and their director knows them. So a note speaks of no single person in other words either.
 _ABOUT_SOMEONE = re.compile("|".join((
-    # "The resident froze", "Resident was unsure". Not "a resident of a nursing home" or "the resident flora".
-    r"(?:^|[.;:] |\b(?:(?:the|this|that|my|our|one|another) (?:(?:\w+ year|[\w-]+) )?|an? (?:(?:\w+[- ]year|junior|senior|chief|medical) )?))"
-    r"(?:resident|learner|intern|trainee)\b(?! of\b| (?:in|at) (?:an? |the )?(?:nursing|long|skilled|assisted|care|group)\b"
+    # "The resident froze", "One of the residents". Not "a resident of a nursing home" or "the resident flora".
+    r"(?:(?:^|[.;:] |\b(?:(?:the|this|that|my|our|one|another) (?:(?:\w+ year|[\w-]+) )?|an? (?:(?:\w+[- ]year|junior|senior|chief|medical) )?))"
+    r"(?:resident|learner|intern|trainee)|\bone of the (?:(?:\w+[- ]year|junior|senior|chief|medical) )?(?:resident|learner|intern|trainee)s)"
+    r"\b(?! of\b| (?:in|at) (?:an? |the )?(?:nursing|long|skilled|assisted|care|group)\b"
     r"| (?:flora|micro\w+|bacteria|macrophages?|memory|tissue|skin|immune|cells?|[TB])\b)",
     r"\bthe user\b(?! of\b)|\bPGY[- ]?\d",
     # "She has trouble with it", "my clinic", "I think". Not "he or she", "HER-2", "the bundle of His" or "class I".
@@ -85,10 +87,13 @@ _ABOUT_SOMEONE = re.compile("|".join((
     r"(?-i:(?:^|[.;:] )His (?!bundle|pacing|potential|lead)[a-z])",
     r"\bI(?:['’](?:m|ve|d|ll)| (?:am|think|thought|saw|asked|told|missed|forgot|know|gave|learned))\b",
     r"\b(?:yesterday|tonight|last night|this (?:morning|afternoon|evening)|(?<!the )last week(?! of))\b",
-    # "A 54-year-old man". Not "65-year-old women", "45 years old and older" or "a 10-year-old valve".
-    r"\b\d{1,3}(?:[- ]years?[- ]old|[- ]?y/?o) (?:[\w-]+ ){0,2}(?:man|woman|male|female|boy|girl|patient|person)\b",
-    r"\ban? \d{1,3}(?:[- ]year[- ]old|[- ]?y/?o)(?= (?:with|who|on|in|from|was|had|came)\b|[,.]|$)",
-    r"\b\d{1,2} ?(?-i:(?:West|East|North|South)\b(?! [A-Z]))|\b(?:room|bed|ward) \d+|\bthis patient\b(?! (?:population|group)\b)",
+    # "A 54-year-old man", "67M with sepsis". Not "65-year-old women", "45 years old and older", "a 10-year-old valve" or "95 F".
+    r"\b\d{1,3}(?:[- ]years?[- ]old|[- ]?y[/.]?o\.?) (?:(?:[\w-]+ ){0,2}(?:man|woman|male|female|boy|girl|patient|person)|(?-i:[MF]))\b",
+    r"(?:^|[.;:] |\b(?:an?|the) )(?:\d{1,3}(?:[- ]year[- ]old|[- ]?y[/.]?o\.?)|\d{2} ?(?-i:[MF]))"
+    r"(?= (?:with|who|on|in|from|was|had|came|admitted|presented)\b|[,.]|$)",
+    # "7 West", "bed 12". Not "the head of the bed 30 to 45 degrees".
+    r"\b\d{1,2} ?(?-i:(?:West|East|North|South)\b(?! [A-Z]))|\bthis patient\b(?! (?:population|group)\b)",
+    r"\b(?:room|bed|ward) \d+\b(?!(?: ?(?:to|or|[-–]) ?\d+)? ?(?:°|degrees?\b|inch|cm\b|(?:hour|day|week|month)s?\b))",
 )), re.IGNORECASE)
 # Vademecum opens no address and looks up no article, so a line cannot lean on one.
 _ADDRESS = re.compile(
@@ -256,10 +261,18 @@ def _words(minutes: int) -> dict[str, int]:
 # --- turns ---------------------------------------------------------------------
 
 
+CLOSED = ("turn_closed", "That request has expired or was already answered. Start it again.")
+
+
 def _material_hash(flag: flags.Flag, sources: list[dict], extra: str) -> str:
     return content_hash(flag_hash(flag), extra, *(
         part for s in sources for part in (s["document_id"], str(s["chunk_index"]), s["passage_hash"], str(s["revision"]))
     ))
+
+
+def _stands(flag: flags.Flag, sources: list[dict], extra: str, expected: str) -> bool:
+    """Whether a turn was opened for this material and this question. A first topic that came since only files the question."""
+    return expected in {_material_hash(asked, sources, extra) for asked in (flag, replace(flag, topic=None))}
 
 
 def _references(sources: list[dict]) -> list[dict]:
@@ -302,7 +315,7 @@ def _take_turn(tx: sqlite3.Connection, flag: flags.Flag, kind: str, turn: str) -
         "SELECT * FROM gap_bundle_turns WHERE id = ? AND flag_id = ? AND kind = ?", (turn, flag.id, kind),
     ).fetchone()
     if row is None or row["status"] != "pending" or row["expires_at"] < utc_now():
-        raise ConflictError("turn_closed", "That request has expired or was already answered. Start it again.")
+        raise ConflictError(*CLOSED)
     # The answer that comes first counts. Whatever else was handed out for the same step is closed with it.
     tx.execute("UPDATE gap_bundle_turns SET status = 'used' WHERE flag_id = ? AND kind = ?", (flag.id, kind))
 
@@ -313,7 +326,7 @@ def turn_references(db: sqlite3.Connection, flag: flags.Flag, kind: str, turn: s
         (turn, flag.id, kind),
     ).fetchone()
     if row is None:
-        raise ConflictError("turn_closed", "That request has expired or was already answered. Start it again.")
+        raise ConflictError(*CLOSED)
     return json.loads(row["handles"]), row["material_hash"]
 
 
@@ -483,7 +496,7 @@ def submit_build(
         if used and draft is not None and draft["status"] == "unchecked" and all(draft[part] == text for part, text in written.items()):
             return saved  # Only the reply was lost.
         _take_turn(tx, flag, "build", submission["turn"])
-        if sources is None or _material_hash(flag, sources, _wishes(learner)) != expected:
+        if sources is None or not _stands(flag, sources, _wishes(learner), expected):
             raise ConflictError("material_changed", "The question, your profile or a source changed. Start the build again.")
         _check_content(submission, sources, learner["podcast_minutes"])
         tx.execute("DELETE FROM gap_bundles WHERE flag_id = ? AND status <> 'ready'", (flag.id,))
@@ -702,9 +715,11 @@ def submit_check(
                 raise ConflictError("already_passed", "This check was already answered and the bundle has passed. If something in it is wrong, build it again.")
             return {"status": "ready"}, _offered(json.loads(row["handles"]))  # The reply was lost, and the notes may be, too.
         row = _unchecked(tx, flag)
-        expected = turn_references(tx, flag, "check", submission["turn"])[1]
+        sent, expected = turn_references(tx, flag, "check", submission["turn"])
         _take_turn(tx, flag, "check", submission["turn"])
-        if sources is None or _material_hash(flag, sources, row["id"]) != expected:
+        if not _stands(flag, sent, row["id"], expected):  # Another bundle was built since, and that one is to be checked.
+            raise ConflictError(*CLOSED)
+        if sources is None:
             raise ConflictError("material_changed", "A source changed after the bundle was built. Build it again.")
         references = json.loads(row["handles"])  # With the notes that came with the bundle.
         parts = _parts(row)

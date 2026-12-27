@@ -765,6 +765,10 @@ def test_an_explanation_says_nothing_about_the_resident(pilot, line, kept):
     "In our clinic a second dose follows after five minutes.", "I think a second dose follows after five minutes.",
     "I've learned that a second dose follows.", "Yesterday the second dose came too late.", "A second dose was needed this morning.",
     "A second dose was missed last week.",
+    "67M with cirrhosis needed a second dose.", "In a 54F who had wheezing the second dose came late.", "67yo F with sepsis got only one liter.",
+    "Give fluids first. 81F admitted with urosepsis got none.", "The second dose was missed in 72 y.o. woman.",
+    "The 67-year-old with a GI bleed needed a second dose.", "The patient went from room 5 to surgery without a second dose.",
+    "One of the residents struggles with the second dose.", "One of the second-year residents gave only one dose.",
 ])
 def test_a_note_to_the_director_speaks_of_no_single_person(note):
     (kind, message), = bundles._check_notes([{"handle": "E1", "note": note}], {"E1"})
@@ -790,6 +794,11 @@ def test_a_note_to_the_director_speaks_of_no_single_person(note):
     "The 15-year-old recommendation for daily aspirin no longer holds.", "Ask about symptoms in the last week.",
     "The last week of a taper is given every other day.", "In 7 North American trials the drug lowered mortality.",
     "Bed rest is no longer advised for back pain.", "Patients and their families should know the warning signs.",
+    "Raise the head of the bed 30 degrees to prevent pneumonia.", "Keep the head of the bed 30–45° during tube feeding.",
+    "Raise the head of the bed 6 inches for reflux at night.", "Raise the head of the bed 15 to 20 cm for reflux at night.",
+    "The sheet is changed daily in the burn ward 2 weeks after grafting.",
+    "Hypothermia is a temperature below 95 F with confusion.", "Adults 65 years old with M protein need a second test.",
+    "If one of the residents of a nursing home has influenza, treat all of them.",
 ])
 def test_a_general_note_reaches_the_director(note):
     assert bundles._check_notes([{"handle": "E1", "note": note}], {"E1"}) == []
@@ -1079,6 +1088,10 @@ def test_a_bundle_sent_again_after_a_lost_reply_gets_the_same_answer(pilot):
     assert post().json()["error"]["code"] == "turn_closed"
     assert check(pilot, path).json() == {"status": "ready"}
     assert post().json()["error"]["code"] == "turn_closed" and shown(pilot, gap)["explanation"][1]["text"] == "Observe for hours."
+    # Nor does a bundle that was sent back for a missing part count as saved.
+    sent["turn"] = start(pilot, gap).json()["turn"]
+    assert post().json()["status"] == "needs_check" and check(pilot, path, missing=["How long to observe."]).json()["status"] == "held"
+    assert post().json()["error"]["code"] == "turn_closed"
 
 
 def test_the_same_bundle_in_a_new_turn_is_checked_like_any_other(pilot):
@@ -1297,11 +1310,12 @@ def test_a_number_from_the_question_is_not_a_source(pilot):
 
 
 def test_a_figure_with_a_wrong_unit_is_never_shown_as_if_a_source_gave_it(pilot):
-    source(pilot, body=BODY + " Give 0.5 mg to an adult.")
+    source(pilot, body=BODY + " Give 0.5 mg IV to an adult.")
     gap = flag(pilot)
-    cited = {"basis": "source", "handle": "E1", "quote": "Give 0.5 mg to an adult."}
+    cited = {"basis": "source", "handle": "E1", "quote": "Give 0.5 mg IV to an adult."}
     more = {"text": "Observe afterwards.", "basis": "new"}
-    assert send(pilot, gap, explanation=[{"text": "Give 0.5 mcg.", **cited}, more]).json()["error"]["code"] == "number_not_found"
+    for wrong in ("Give 0.5 mcg.", "Give 4 mg IV."):  # And the word IV gives no dose.
+        assert send(pilot, gap, explanation=[{"text": wrong, **cited}, more]).json()["error"]["code"] == "number_not_found"
     send(pilot, gap, explanation=[{"text": "Give half a milligram.", **cited}, more], flashcards=[
         {"front": "Adult dose?", "back": dose, "rests_on": [1]} for dose in ("0.5 mg.", "0.5 g.", "Point five micrograms.")])
     check(pilot, f"/api/flags/{gap}")
@@ -1348,7 +1362,7 @@ def test_each_line_answers_to_the_right_source(pilot):
 
 
 def test_a_check_answers_for_the_bundle_it_was_opened_for(pilot):
-    source(pilot)
+    doc = source(pilot)
     gap = flag(pilot)
     path, h = f"/api/flags/{gap}", auth("learner")
     send(pilot, gap)
@@ -1356,9 +1370,15 @@ def test_a_check_answers_for_the_bundle_it_was_opened_for(pilot):
     for report in ({"corrections": []}, {"missing": []}, {"faults": [], "beyond": []}, {"corrections": [], "missing": [], "overall": "sound"},
                    {"corrections": [{"line": "S1", "text": "Other."}], "missing": []}):
         assert pilot.post(path + "/bundle/check", headers=h, json={"turn": old, **report}).status_code == 422
-    send(pilot, gap)
-    refused = pilot.post(path + "/bundle/check", headers=h, json={"turn": old, "corrections": [], "missing": []})
-    assert refused.status_code == 409 and shown(pilot, gap) == {"status": "needs_check"}
+    answer = lambda turn: pilot.post(path + "/bundle/check", headers=h, json={"turn": turn, "corrections": [], "missing": []}).json()["error"]["code"]
+    send(pilot, gap)  # Another conversation. Its bundle can be checked, so nobody has to build again.
+    assert answer(old) == "turn_closed"
+    old = opened(pilot, gap)["turn"]
+    visibility(pilot, doc, "held")
+    assert answer(old) == "material_changed"
+    send(pilot, gap, explanation=NEWER)  # Without the held source.
+    assert answer(old) == "turn_closed" and shown(pilot, gap) == {"status": "needs_check"}
+    assert check(pilot, path).json() == {"status": "ready"}
 
 
 def test_a_note_about_an_outdated_source_waits_until_the_bundle_has_passed(pilot):
@@ -1443,13 +1463,13 @@ def test_only_a_bundle_that_brought_the_correction_in_these_words_stays(pilot, b
     publish(pilot, title="Anaphylaxis", chunks=[{"locator": "Management", "body": BODY}, more])
     source(pilot, title="Anaphylaxis in the clinic", body="In the clinic, anaphylaxis is treated first with epinephrine.")
     assert [s["title"] for s in sent(pilot)] == ["Anaphylaxis", "Anaphylaxis", "Anaphylaxis in the clinic"]
+    peers = flag(pilot, "peer")  # Tells it first, so these are the words that the library takes.
+    send(pilot, peers, "peer")
+    assert check(pilot, f"/api/flags/{peers}", "peer", outdated=[{"handle": "E1", "note": SECOND_DOSE}]).json() == {"status": "ready"}
     gap = flag(pilot)
     send(pilot, gap)
     notes = [{"handle": brought[0], "note": brought[1]}] if brought else []
     assert check(pilot, f"/api/flags/{gap}", outdated=notes).json() == {"status": "ready"}
-    peers = flag(pilot, "peer")
-    send(pilot, peers, "peer")
-    assert check(pilot, f"/api/flags/{peers}", "peer", outdated=[{"handle": "E1", "note": SECOND_DOSE}]).json() == {"status": "ready"}
     assert shown(pilot, gap)["status"] == "ready"
     judge(pilot)
     assert shown(pilot, gap)["status"] == status
@@ -1464,6 +1484,35 @@ def test_a_later_correction_withdraws_the_bundle_that_brought_the_first(pilot):
     assert shown(pilot, gap, "peer")["status"] == "ready"
     dispute(pilot, "Repeat epinephrine every five to fifteen minutes when symptoms persist.", handle="E2")
     assert shown(pilot, gap, "peer") == {"status": "outdated"}
+
+
+def test_the_bundle_that_corrected_a_correction_stays(pilot):
+    """What replaces a correction speaks against the source behind it, too. The bundle told it about one of the two."""
+    source(pilot)
+    dispute(pilot, SECOND_DOSE)
+    later = "Repeat epinephrine every five to fifteen minutes when symptoms persist."
+    told, silent = flag(pilot, "peer"), flag(pilot, "peer", text="What is anaphylaxis?")
+    for gap, notes in ((told, [{"handle": "E2", "note": later}]), (silent, [])):
+        send(pilot, gap, "peer")
+        assert check(pilot, f"/api/flags/{gap}", "peer", outdated=notes).json() == {"status": "ready"}
+    judge(pilot)
+    assert [shown(pilot, gap, "peer")["status"] for gap in (told, silent)] == ["ready", "outdated"]
+
+
+def test_a_correction_that_also_holds_for_a_copy_does_not_withdraw_the_bundle_that_brought_it(pilot):
+    """The bundle read one section of the source and a copy of its other section, and told the note about the source."""
+    copied = {"locator": "Afterwards", "body": "After anaphylaxis is treated first, observe the patient for several hours."}
+    publish(pilot, title="Anaphylaxis", chunks=[{"locator": "Management", "body": BODY}, copied])
+    publish(pilot, title="Emergency care", chunks=[copied])
+    gap = flag(pilot)
+    pending = start(pilot, gap, words=["emergency care", "anaphylaxis"]).json()
+    handles = {s["title"]: s["handle"] for s in pending["sources"]}
+    assert len(pending["sources"]) == len(handles) == 2
+    whole = build(pending["turn"], explanation=NEWER, outdated=[{"handle": handles["Anaphylaxis"], "note": SECOND_DOSE}])
+    assert pilot.post(f"/api/flags/{gap}/bundle", headers=auth("learner"), json=whole).json()["status"] == "needs_check"
+    assert check(pilot, f"/api/flags/{gap}").json() == {"status": "ready"}
+    judge(pilot)
+    assert shown(pilot, gap)["status"] == "ready"
 
 
 def test_a_note_accepted_while_its_bundle_is_completed_does_not_stop_it(pilot):
@@ -1552,6 +1601,28 @@ def test_a_first_topic_keeps_the_bundle_and_no_other_change_does(pilot):
     assert change(ready, topic="Allergy") == 200 and shown(pilot, ready) == {"status": "none"}
     another = ready_bundle(pilot, topic=None)
     assert change(another, topic="Anaphylaxis", text="What comes after epinephrine?") == 200 and shown(pilot, another) == {"status": "none"}
+    reworded = ready_bundle(pilot, topic=None, text="What is anaphylaxis?")
+    for step in ({"text": "What causes anaphylaxis?"}, {"topic": "Anaphylaxis"}):
+        assert change(reworded, **step) == 200 and shown(pilot, reworded) == {"status": "none"}
+
+
+def test_a_first_topic_during_the_writing_or_the_check_costs_no_new_start(pilot):
+    source(pilot)
+    writing, checking = flag(pilot, topic=None), flag(pilot, topic=None, text="How is anaphylaxis treated next?")
+    file = lambda gap, topic: pilot.patch(f"/api/flags/{gap}", headers=auth("learner"), json={"topic": topic})
+    post = lambda gap, turn: pilot.post(f"/api/flags/{gap}/bundle", headers=auth("learner"), json=build(turn)).json()
+    turn = start(pilot, writing).json()["turn"]
+    file(writing, "Anaphylaxis")
+    assert post(writing, turn)["status"] == "needs_check"
+    send(pilot, checking)
+    report = {"turn": opened(pilot, checking)["turn"], "corrections": [], "missing": []}
+    file(checking, "Anaphylaxis")
+    assert pilot.post(f"/api/flags/{checking}/bundle/check", headers=auth("learner"), json=report).json() == {"status": "ready"}
+    assert shown(pilot, checking)["status"] == "ready"
+    # Another topic makes it another question, as always.
+    turn = start(pilot, writing).json()["turn"]
+    file(writing, "Allergy")
+    assert post(writing, turn)["error"]["code"] == "material_changed"
 
 
 def test_a_first_topic_keeps_what_was_read_in_the_archive_and_no_other_change_does(pilot):

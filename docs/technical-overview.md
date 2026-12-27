@@ -229,7 +229,8 @@ The API checks these things:
 
 - Every quote from the library is there word for word. It does not cut through a word, a number or a range, and it does
   not leave out a "not" just before it.
-- The figures in a statement that quotes a text are in that text. Units of mass, volume and time are compared, too.
+- The figures in a statement that quotes a text are in that text. The usual units of doses, volumes, times, lengths and
+  laboratory values are compared, too, and so are how often an amount is given and whether it goes by body weight.
 - The bundle has no link, no web address and no article number, and none of the usual phrases about the sources.
 - The bundle has all its parts within their limits, and the podcast has about the length the resident chose.
 - Each step is answered once, within 30 minutes, and only while the question and the texts are still the same. The same

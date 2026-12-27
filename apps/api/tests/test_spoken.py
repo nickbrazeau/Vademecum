@@ -52,6 +52,8 @@ from vademecum.storage.bundles import BUILD_RULES
     ("the 1990s", "the nineteen nineties"), ("in the 1980s and 90s", "in the nineteen eighties and nineties"),
     ("2010s trials", "twenty tens trials"), ("since the '90s", "since the nineties"),
     ("sodium in the low 120s", "sodium in the low one hundred twenties"), ("glucose in the 200s", "glucose in the two hundreds"),
+    ("between the 40s and the 60s", "between the forties and the sixties"), ("ages 40s to 60s", "ages forties to sixties"),
+    ("a pressure in the 80s over 40s", "a pressure in the eighties over forties"), ("over the 10s after the shock", "over the ten seconds after the shock"),
     ("Hold for 60 s", "Hold for sixty seconds"), ("Within 10s", "Within ten seconds"), ("30 to 60s", "thirty to sixty seconds"),
     ("in the 60 s after the dose", "in the sixty seconds after the dose"), ("30s-60s", "thirty seconds to sixty seconds"),
     ("after the 30s pause", "after the thirty seconds pause"), ("It binds to the 50S subunit", "It binds to the fifty S subunit"),

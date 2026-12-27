@@ -214,7 +214,7 @@ and one that accepts a structured result. The rules:
 4. **Nothing in a submission can raise certainty.** An assistant can only correct a line, mark it as
    its own, or hold the bundle back. The label is written by the server.
 5. **One turn, one submission.** A turn expires after 30 minutes; a second
-   submission for the same turn is refused, unless it repeats the first; a submission for a turn whose
+   submission for the same turn is refused, unless it sends the same bundle again; a submission for a turn whose
    material changed since it was opened is refused.
 6. **Nothing is graded in the hosted service.** Reading carries no grade.
 7. **A resident's own words are never echoed back** in a refusal or a log.

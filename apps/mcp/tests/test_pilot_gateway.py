@@ -390,16 +390,21 @@ async def test_no_result_is_longer_than_what_an_assistant_sees(hosted):
     done = await sent(resident, "submit_gap_bundle_check", flag_id=flag, turn=part["turn"], corrections=[], missing=[])
     assert done == {"status": "ready"}
 
-    # The podcast's script is left out first, and the cards only if that is not enough. The result says where they are.
-    left_out = []
-    for shorter in (None, "explanation", "podcast_script"):
+    # The podcast's script is left out first, then the cards, the quotes and the explanation, each only if the rest is still
+    # too long. Letters of two or three bytes make it that long. The result says where the parts are.
+    on_the_desk, bundles, left_out = "Too long for this result. The resident's desk shows it in full.", [], []
+    for change in (None, "explanation = json_set(replace(explanation, 'Observe', 'ööööööö'), '$[15].basis', 'new')",
+                   "explanation = replace(explanation, 'ö', '–')", "explanation = json_array(json_extract(explanation, '$[0]'))",
+                   "podcast_script = json_array(json_extract(podcast_script, '$[0]'))"):
         with closing(sqlite3.connect(own)) as db, db:
-            if shorter:
-                db.execute(f"UPDATE gap_bundles SET {shorter} = json_array(json_extract({shorter}, '$[0]'))")
-        bundle = await sent(resident, "get_gap_bundle", flag_id=flag)
-        parts = {"script": bundle["podcast"]["script"], "cards": bundle["flashcards"]}
-        left_out.append([name for name, part in parts.items() if "The resident's desk shows it" in part])
-    assert left_out == [["script", "cards"], ["script"], []]
+            if change:
+                db.execute(f"UPDATE gap_bundles SET {change}")
+        bundles.append(bundle := await sent(resident, "get_gap_bundle", flag_id=flag))
+        parts = {"script": bundle["podcast"]["script"], "cards": bundle["flashcards"], "explanation": bundle["explanation"]}
+        left_out.append([name for name, part in parts.items() if part == on_the_desk])
+    assert left_out == [["script", "cards"], ["script", "cards"], ["script", "cards", "explanation"], ["script"], []]
+    quotes = [[line["quote"] for line in bundle["explanation"]] for bundle in bundles[:2]]
+    assert on_the_desk not in quotes[0] and quotes[1] == [on_the_desk] * 15 + [None]  # The assistant's own line quotes nothing.
 
     while (batch := (await sent(faculty, "review_source_proposals"))["data"])["status"] != "empty":
         await sent(faculty, "submit_source_proposal_review", turn=batch["turn"], verdicts=[
