@@ -1,6 +1,7 @@
 """A director takes a text out of the library for good. No word of it stays, and it does not come back unnoticed."""
 
 import json
+import sqlite3
 import time
 from contextlib import closing
 from datetime import UTC, date, datetime
@@ -23,10 +24,10 @@ from hosted import (
 from test_deletion_leaves_nothing import everything, tables
 from vademecum import recovery
 from vademecum.config import Settings
-from vademecum.db import COMMON_DATABASE_FILENAME, apply_migrations, common_migrations_dir, connect
+from vademecum.db import COMMON_DATABASE_FILENAME, apply_migrations, common_migrations_dir, connect, prepare_common_database
 from vademecum.db.migrate import discover
 from vademecum.ingest import study_notes as legacy_notes
-from vademecum.storage import library_imports, proposals, study_notes
+from vademecum.storage import library_imports, proposals, removal, study_notes
 from vademecum.storage.sources import ConflictError
 
 SITE = "north_internal"
@@ -104,6 +105,43 @@ def test_after_a_removal_no_word_of_the_text_is_left_in_any_table_or_in_the_file
     assert common.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and not common.execute("PRAGMA foreign_key_check").fetchall()
     found = common.execute("SELECT count(*) FROM knowledge_fts WHERE knowledge_fts MATCH 'fernhollow AND masking'").fetchone()[0]
     assert found == 40  # The index still finds every other text.
+
+
+def written_by_an_earlier_release(pilot, folder):
+    """The same library in a file as it was before 0011, without secure_delete."""
+    folder.mkdir(exist_ok=True)
+    before = folder.parent / "before"
+    before.mkdir()
+    for migration in discover(common_migrations_dir())[:10]:
+        (before / migration.path.name).write_bytes(migration.path.read_bytes())
+    with closing(connect(folder / COMMON_DATABASE_FILENAME)) as old:
+        old.execute("PRAGMA secure_delete = OFF")
+        apply_migrations(old, before)
+        old.execute("ATTACH ? AS now", (str(pilot.app.state.common_database_path),))
+        for table in ("sites", "knowledge_documents", "knowledge_chunks", "knowledge_fts"):
+            old.execute(f"INSERT INTO {table} SELECT * FROM now.{table}")
+    return folder / COMMON_DATABASE_FILENAME
+
+
+@pytest.mark.parametrize("cut_off", [False, True], ids=["first start", "first start was cut off"])
+def test_a_removal_is_as_complete_in_a_library_from_before_0011(pilot, tmp_path, cut_off):
+    """The first start writes the file anew, so that it holds only what its rows hold."""
+    first = stage(pilot, title="Quillmark", attribution="Brantwick ward", chunks=page("Ploverdene hides the treatment."))
+    for n in range(40):
+        stage(pilot, title=f"Fernhollow chapter {n}", chunks=page(f"Fernhollow {n} on allocation and masking."))
+    library = written_by_an_earlier_release(pilot, tmp_path / "earlier")
+    assert library.read_bytes().count(b"Ploverdene") > 2  # Once each in the passage and in the index. No row leads to the others.
+    if cut_off:
+        with closing(connect(library)) as db:
+            apply_migrations(db, common_migrations_dir())
+    prepare_common_database(library)
+    with closing(connect(library)) as db:
+        assert removal.remove(db, SITE, first["id"], first["revision"]) == []
+    left = everything(library.parent)
+    assert not [word for word in ("quillmark", "brantwick", "ploverdene") if word in left] and "fernhollow" in left
+    with closing(sqlite3.connect(library)) as busy:  # Once is enough. Later a command opens it while the desk writes.
+        busy.execute("BEGIN IMMEDIATE")
+        assert prepare_common_database(library) == []
 
 
 def test_only_a_source_that_is_wholly_out_of_use_can_go(pilot, common):
@@ -462,17 +500,10 @@ def test_a_copy_from_before_the_removal_is_put_back_without_the_text(pilot, comm
 def test_a_copy_from_before_anything_could_be_removed_is_put_back_without_the_text(pilot, common, tmp_path, copy, capsys):
     """Such a copy has no place yet for what stays of a removed text."""
     doc = publish(pilot, title="Quillmark", chunks=page("Ploverdene hides the treatment."))
-    publish(pilot, title="Fernhollow")
-    before = tmp_path / "before"
-    before.mkdir()
-    for migration in discover(common_migrations_dir())[:10]:
-        (before / migration.path.name).write_bytes(migration.path.read_bytes())
-    with closing(connect(copy / COMMON_DATABASE_FILENAME)) as old:
-        apply_migrations(old, before)
-        old.execute("ATTACH ? AS now", (str(pilot.app.state.common_database_path),))
-        for table in ("sites", "knowledge_documents", "knowledge_chunks", "knowledge_fts"):
-            old.execute(f"INSERT INTO {table} SELECT * FROM now.{table}")
-    assert "ploverdene" in everything(copy) and "removed_sources" not in tables(copy / COMMON_DATABASE_FILENAME)
+    for n in range(20):
+        publish(pilot, title=f"Fernhollow {n}")
+    library = written_by_an_earlier_release(pilot, copy)
+    assert "ploverdene" in everything(copy) and "removed_sources" not in tables(library)
     assert remove(pilot, visibility(pilot, doc, "held")).status_code == 200
 
     records = tmp_path / "pilot"

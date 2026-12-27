@@ -39,7 +39,7 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
   // A cleared gap whose bundle is read again, and the page to go back to.
   const [past, setPast] = useState<{ gap: PastGap; from: RouteName } | null>(null)
   const [cleared, setCleared] = useState<keyof typeof CLEARED | null>(null)
-  // A flag that was saved beside an open question, which stays there with its podcast.
+  // A flag that was saved beside an open question, which stays there with its podcast, or after its box was closed.
   const [beside, setBeside] = useState<string | null>(null)
   useEffect(() => {
     if (!beside) return
@@ -111,7 +111,7 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
     go(view)
     setCleared(view)
   }
-  const actions = { capture, review }
+  const actions = { capture, review, saved: beside }
   const settings = () => go('settings')
   const signIn = () => go('sign-in')
   return <>
@@ -141,9 +141,9 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
       {route === 'sign-in' && <SignIn />}
     </main>
     {boxes.map(start => <QuickFlagDialog key={start} open={writing === start} hosted initialText={start} onClose={() => setWriting(null)}
-      onSaved={flag => {
+      onSaved={(flag, closed) => {
         setBoxes(all => all.filter(text => text !== start))
-        if (route === 'tutor' && (past || selected)) setBeside(flag.id)
+        if (closed || route === 'tutor' && (past || selected)) setBeside(flag.id)
         else review(flag)
       }} />)}
   </>

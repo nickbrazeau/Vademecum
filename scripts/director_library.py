@@ -13,16 +13,20 @@ import sys
 import threading
 from collections import Counter
 from contextlib import closing, contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from vademecum.config import check_pilot_directory
 from vademecum.db import (
     COMMON_DATABASE_FILENAME,
     MigrationError,
+    applied_versions,
+    common_migrations_dir,
     connect,
     prepare_common_database,
     transaction,
 )
+from vademecum.db.migrate import discover
 from vademecum.ingest import study_notes as notes
 from vademecum.ingest.collection import Entry, Unavailable, entries, text_only
 from vademecum.ingest.detect import safe_display_name
@@ -34,6 +38,22 @@ BASE = Path.home() / "Library" / "Application Support" / "Vademecum Director"
 SITE = "local-director"
 LABEL = "Residency library · Local"
 RESERVE = 2 * 1024**3
+SKIPPED = "Skipped-files.txt"
+
+
+def keep(root: Path) -> Path | None:
+    """If this version is about to change the library, a copy of it first, in a folder that can take its place."""
+    with closing(connect(root / COMMON_DATABASE_FILENAME)) as db:
+        if not applied_versions(db).items() < {step.version: step.checksum for step in discover(common_migrations_dir())}.items():
+            return None
+        part = root.with_name(".Library.part")               # A copy that was cut off never gets a name to rely on.
+        shutil.rmtree(part, ignore_errors=True)
+        part.mkdir(mode=0o700)
+        for marker in (".local-director", ".hosted-pilot"):
+            (part / marker).touch(mode=0o600)
+        with closing(sqlite3.connect(part / COMMON_DATABASE_FILENAME)) as copy:
+            db.backup(copy)
+    return part.rename(root.with_name(f"Library {datetime.now():%Y-%m-%d %H.%M.%S}"))
 
 
 def prepare(base: Path) -> Path:
@@ -52,14 +72,15 @@ def prepare(base: Path) -> Path:
         marker.touch(mode=0o600, exist_ok=False)
     check_pilot_directory(root, True)
     db_path = root / COMMON_DATABASE_FILENAME
-    before = db_path.exists()
+    kept = keep(root) if db_path.exists() else None
     try:
-        changed = prepare_common_database(db_path)
+        prepare_common_database(db_path)
     except MigrationError:
         raise ValueError("This library was last opened with another version of Vademecum, most likely a newer one. "
                          "Use the folder with that version. No changes made.") from None
-    if before and changed:
-        print("The library now fits this version. An older Vademecum folder cannot open it any more.")
+    if kept:
+        print("The library now fits this version. An older Vademecum folder cannot open it any more.\n"
+              f"A copy from before is in {kept}. To go back to it, see docs/director-library.md, Copy the library.")
     with closing(connect(db_path)) as db:
         sites = db.execute("SELECT id, status FROM sites").fetchall()
         if not sites:
@@ -165,6 +186,22 @@ def check_space(root: Path) -> None:
         raise ValueError("Less than 2 GiB free. Stopped before the next file. Rerun to resume.")
 
 
+def skip(root: Path, stats: Counter, item: Entry, code: str) -> None:
+    """The terminal shows the number of a skipped file. A list in the director folder has its name as well."""
+    print(f"Item {stats['files']} skipped ({code}).", flush=True)
+    with (root.parent / SKIPPED).open("a", encoding="utf-8", errors="replace") as names:
+        names.write(f"Item {stats['files']} ({code}): {item.path.absolute()}\n")
+    stats["skipped"] += 1
+    stats[code] += 1
+
+
+def finish(root: Path, stats: Counter) -> int:
+    show(stats)
+    if stats["skipped"]:
+        print(f"The names of the skipped files are in {root.parent / SKIPPED}")
+    return 1 if stats["skipped"] else 0
+
+
 def stage_notes(db: sqlite3.Connection, root: Path, folder: Path, args: argparse.Namespace) -> int:
     """Map the old export by its declared references. Never search a resident workspace."""
     stats = Counter(files=0, staged=0, passages=0, credits=0, duplicates=0, skipped=0)
@@ -175,17 +212,12 @@ def stage_notes(db: sqlite3.Connection, root: Path, folder: Path, args: argparse
     if not areas:
         raise ValueError("Choose the encyclopedia folder containing specialty folders.")
 
-    def skip(code: str) -> None:
-        print(f"Item {stats['files']} skipped ({code}).", flush=True)
-        stats["skipped"] += 1
-        stats[code] += 1
-
     for area in areas:
         for item in entries(area):
             check_space(root)
             stats["files"] += 1
             if item.extension != ".md":
-                skip("not_markdown")
+                skip(root, stats, item, "not_markdown")
                 continue
             try:
                 digest, raw = item.read()
@@ -198,17 +230,16 @@ def stage_notes(db: sqlite3.Connection, root: Path, folder: Path, args: argparse
                     attribution=args.attribution.strip(), rights_confirmed=args.confirm_rights,
                 )
             except Unavailable as exc:
-                skip(exc.args[0])
+                skip(root, stats, item, exc.args[0])
             except ConflictError as exc:
-                skip(exc.kind)
+                skip(root, stats, item, exc.kind)
             except OSError:
-                skip("read_error")
+                skip(root, stats, item, "read_error")
             else:
                 stats["staged" if created else "duplicates"] += 1
                 stats["passages"] += len(note.chunks)
                 stats["credits"] += len(note.credits)
-    show(stats)
-    return 1 if stats["skipped"] else 0
+    return finish(root, stats)
 
 
 def stage_folder(root: Path, folder: Path, args: argparse.Namespace) -> int:
@@ -216,6 +247,7 @@ def stage_folder(root: Path, folder: Path, args: argparse.Namespace) -> int:
             args.attribution and 0 < len(args.attribution.strip()) <= 500):
         raise ValueError("Provide --rights, --attribution (1 to 500 characters) and --confirm-rights.")
     stats = Counter(files=0, staged=0, documents=0, passages=0, duplicates=0, skipped=0)
+    (root.parent / SKIPPED).unlink(missing_ok=True)
     with closing(connect(root / COMMON_DATABASE_FILENAME)) as db:
         if args.study_notes:
             return stage_notes(db, root, folder, args)
@@ -228,17 +260,14 @@ def stage_folder(root: Path, folder: Path, args: argparse.Namespace) -> int:
                 code = exc.args[0] if isinstance(exc, Unavailable) else (
                     exc.kind if isinstance(exc, ConflictError) else "read_error"
                 )
-                print(f"Item {stats['files']} skipped ({code}).", flush=True)
-                stats["skipped"] += 1
-                stats[code] += 1
+                skip(root, stats, item, code)
             else:
                 stats["staged" if documents else "duplicates"] += 1
                 stats["documents"] += documents
                 stats["passages"] += passages
             if stats["files"] % 25 == 0:
                 show(stats)
-    show(stats)
-    return 1 if stats["skipped"] else 0
+    return finish(root, stats)
 
 
 @contextmanager

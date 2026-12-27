@@ -19,7 +19,7 @@ SUPPORTED = frozenset(ext for ext, kind in EXTENSIONS.items() if kind not in {KI
 
 
 class Unavailable(Exception):
-    """A fixed reason code, and with "excluded_media" the page or section. The operator can locate a file by inventory number."""
+    """A fixed reason code, and with "excluded_media" the page or section. Never the name of the file."""
 
 
 @dataclass(frozen=True)
@@ -29,6 +29,7 @@ class Entry:
     directory: int
     name: str
     metadata: os.stat_result
+    path: Path  # Only for the director's private list of skipped files.
 
     @property
     def extension(self) -> str:
@@ -162,9 +163,9 @@ def entries(folder: Path) -> Iterator[Entry]:
 
     if folder.is_symlink() or not folder.is_dir():
         raise ValueError("Choose an existing folder, not a shortcut.")
-    for _, dirs, files, directory in os.fwalk(folder, onerror=fail, follow_symlinks=False):
+    for place, dirs, files, directory in os.fwalk(folder, onerror=fail, follow_symlinks=False):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "__MACOSX")
         for name in sorted(files):
             if name.startswith((".", "~$")):
                 continue
-            yield Entry(directory, name, os.stat(name, dir_fd=directory, follow_symlinks=False))
+            yield Entry(directory, name, os.stat(name, dir_fd=directory, follow_symlinks=False), Path(place, name))

@@ -4,7 +4,7 @@ import { pilot, type Objective } from '../lib/pilot'
 import { ReferenceChecks } from './ReferenceChecks'
 import { SeveralObjectives } from './SeveralObjectives'
 import { useLoad } from '../lib/useLoad'
-import { MatchLabel, PageHeading, Pending, Results, useAction, useFocus, useNextRow } from './shared'
+import { MatchLabel, PageHeading, Pending, Results, useAction, useFocus, useKept, useNextRow } from './shared'
 
 function Inspect({ terms }: { terms: string }) {
   const { result, reload } = useLoad(() => pilot.check(terms), [terms])
@@ -16,7 +16,7 @@ function ObjectiveRow({ goal, addSource, refresh }: {
 }) {
   const [open, setOpen] = useState(false)
   const [retiring, setRetiring] = useState(false)
-  const action = useAction()
+  const action = useAction(refresh)
   const look = open ? 'Hide passages' : 'Inspect matches'
   const step = retiring ? 'Cancel' : 'Retire'
   return <li tabIndex={-1}>
@@ -46,8 +46,8 @@ function ObjectiveRow({ goal, addSource, refresh }: {
 }
 
 export function Curriculum({ add }: { add: (objective: Objective) => void }) {
-  const { result, reload } = useLoad(pilot.objectives)
-  const { heading, rows, gone } = useNextRow(result)
+  const { value, result, pending, reload } = useKept(pilot.objectives)
+  const { heading, rows, dealt } = useNextRow(value)
   const [title, setTitle] = useState('')
   const [terms, setTerms] = useState('')
   const [query, setQuery] = useState('')
@@ -56,7 +56,7 @@ export function Curriculum({ add }: { add: (objective: Objective) => void }) {
   // the first field, once the longer list has moved it.
   const [added, setAdded] = useState<typeof result>()
   const first = useFocus<HTMLInputElement>(!!added && added !== result)
-  const { run, busy, alert } = useAction()
+  const { run, busy, alert } = useAction(reload)
 
   return <div className="stack">
     <div className="pilot-heading">
@@ -67,18 +67,19 @@ export function Curriculum({ add }: { add: (objective: Objective) => void }) {
     <div className="pilot-columns">
       <section className="card">
         <h3 ref={heading} tabIndex={-1}>Program objectives</h3>
-        {result.state !== 'ready' ? <Pending result={result} reload={reload} /> : result.value.length === 0 ?
+        {pending}
+        {value && (value.length === 0 ?
           <p className="muted">Add an objective to see where teaching material is missing.</p> : <>
           <label className="pilot-consent">
             <input type="checkbox" checked={needsWork} onChange={e => setNeedsWork(e.target.checked)} />
             Show only partial or missing matches
           </label>
-          {needsWork && result.value.every(g => g.status === 'all_terms') &&
+          {needsWork && value.every(g => g.status === 'all_terms') &&
             <p className="muted">Every objective has a passage matching all its terms.</p>}
-          <ul className="list" ref={rows}>{result.value.filter(g => !needsWork || g.status !== 'all_terms').map((goal, row) =>
+          <ul className="list" ref={rows}>{value.filter(g => !needsWork || g.status !== 'all_terms').map((goal, row) =>
             <ObjectiveRow key={goal.id} goal={goal} addSource={() => add(goal)}
-              refresh={() => { gone.current = row; reload() }} />)}</ul>
-        </>}
+              refresh={() => { dealt(row); reload() }} />)}</ul>
+        </>)}
       </section>
       <form className="card" autoComplete="off" onSubmit={e => {
         e.preventDefault()

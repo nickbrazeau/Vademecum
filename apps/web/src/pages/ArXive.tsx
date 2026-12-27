@@ -2,22 +2,19 @@
 
 import { Loading } from '../components/Loading'
 import { Unavailable } from '../components/Unavailable'
-import { api, asApiError } from '../lib/api'
+import { api } from '../lib/api'
 import { momentLabel } from '../lib/format'
-import { useLoad } from '../lib/useLoad'
 import type { ArXiveEntry, Flag } from '../lib/types'
-import { Hosted, useProblem } from '../pilot/shared'
-import { useContext, useState } from 'react'
+import { Hosted, useAction, useKept, useLookAgain } from '../pilot/shared'
+import { useContext } from 'react'
 
 export function ArXive({ reopen, readAgain }: { reopen?: (flag: Flag) => void; readAgain?: (entry: ArXiveEntry) => void }) {
-  const { result, reload } = useLoad(() => api.arxive(), [])
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const problem = useProblem()
+  const { value, result, pending, reload } = useKept(api.arxive)
+  const { busy, run, alert } = useAction()
   const hosted = useContext(Hosted)
+  useLookAgain(reload, hosted ? 60_000 : null)
 
-  if (result.state === 'loading') return <Loading />
-  if (result.state === 'failed') return <Unavailable error={result.error} onRetry={reload} />
+  if (!value) return result.state === 'failed' ? <Unavailable error={result.error} onRetry={reload} /> : <Loading />
 
   return (
     <div className="stack">
@@ -26,12 +23,13 @@ export function ArXive({ reopen, readAgain }: { reopen?: (flag: Flag) => void; r
         <p className="muted small">
           Topics you have reviewed and cleared. Flag a topic again to return it to your open questions.
         </p>
-        {error && <p role="alert" className="failure">{error}</p>}
-        {result.value.entries.length === 0 ? (
+        {pending}
+        {alert}
+        {value.entries.length === 0 ? (
           <p className="muted">Topics appear here once you have read their {hosted ? 'study bundle' : 'page'} and cleared them.</p>
         ) : (
           <ul className="list arxive-list">
-            {result.value.entries.map((entry) => (
+            {value.entries.map((entry) => (
               <li key={entry.id}>
                 <span className="title">{entry.title}</span>
                 {entry.topic && entry.topic !== entry.title ? <span className="muted small"> · {entry.topic}</span> : null}
@@ -42,12 +40,8 @@ export function ArXive({ reopen, readAgain }: { reopen?: (flag: Flag) => void; r
                   Reopen the question to build a new bundle.</p>}
                 {readAgain && !entry.changed && <button className="button small ghost" disabled={busy} aria-label={`Read again: ${entry.title}`}
                   onClick={() => readAgain(entry)}>Read again</button>}
-                {reopen && <button className="button small" disabled={busy} aria-label={`Reopen question: ${entry.title}`} onClick={() => {
-                  setBusy(true)
-                  setError('')
-                  void api.updateFlag(entry.id, { status: 'open' }).then(reopen)
-                    .catch(cause => setError(problem(asApiError(cause)))).finally(() => setBusy(false))
-                }}>Reopen question</button>}
+                {reopen && <button className="button small" disabled={busy} aria-label={`Reopen question: ${entry.title}`} onClick={() =>
+                  void run(() => api.updateFlag(entry.id, { status: 'open' }), reopen)}>Reopen question</button>}
               </li>
             ))}
           </ul>

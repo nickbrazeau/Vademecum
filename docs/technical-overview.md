@@ -200,7 +200,7 @@ person's role. The library and all other work of a director stay in the browser.
 | Notes about outdated library texts, with the text beside them. No name and no question | The maker of the director's assistant | The director asks for the review |
 | Encrypted traffic, and with it which network connects and when | Tailscale | While the public address is on |
 | Requests for updates and for the time | The servers of Debian and Tailscale, and time servers | Every day |
-| Requests for program packages and for the voice files | The Python package index and GitHub | The operator installs a release |
+| Requests for program packages and for the voice files | The Python and npm package indexes and GitHub | The operator installs a release |
 | The public name of the service, as a name lookup | The name server 1.1.1.1 | The operator's command, or the watch every 15 minutes, checks whether the address answers |
 
 What an assistant receives becomes part of the conversation with it, under the terms of that person's own account.
@@ -314,8 +314,9 @@ This protects the residents' privacy and limits what an investigation can find:
 ## 11. Packages and updates
 
 The Python packages are fixed to the versions the tests ran with. The [list](../deploy/vm/requirements.txt) has SHA-256
-digests for each package, and an installation accepts no other file. The voice files are checked in the same way.
-Vademecum's own code comes from the operator's checkout and is not downloaded.
+digests for each package, and an installation accepts no other file. The voice files are checked in the same way, and so
+are the packages the desk is built with, against a [list of their own](../apps/web/package-lock.json). Vademecum's own
+code comes from the operator's checkout and is not downloaded.
 
 Debian and Tailscale's program update themselves every day. If an update needs a restart, the machine restarts at 04:30.
 The Python packages do not update themselves. The operator installs new versions, runs the tests, records the digests and

@@ -710,7 +710,11 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             button(resident, "Listen").click()
             player = resident.get_by_label("Podcast", exact=True)
             expect(player).to_be_visible()
-            resident.wait_for_function("() => document.querySelector('audio').duration > 1")
+            # The second click of a double click. On the player's own controls it would stop the podcast.
+            resident.wait_for_function("() => document.querySelector('audio').currentTime > 0")
+            resident.mouse.down()
+            resident.mouse.up()
+            resident.wait_for_function("() => document.querySelector('audio').ended")
             expect(resident.get_by_role("link", name="Save the audio")).to_be_visible()
             _usable(resident)
             resident.screenshot(path=str(tmp_path / "pilot-bundle.png"), full_page=True)
@@ -1001,6 +1005,35 @@ def test_a_director_adds_reads_and_holds_texts_on_a_phone(browser):
             tab.context.close()
 
 
+def _at_rest(tab, where):
+    """Where it lies once nothing that is still loading above it moves it any more."""
+    last, box = None, where.bounding_box()
+    while box != last:
+        expect(tab.get_by_text("Loading…")).to_have_count(0)
+        tab.wait_for_timeout(300)
+        last, box = box, where.bounding_box()
+    return box
+
+
+def _double_click_where(tab, first, second, back):
+    """Both clicks go to *first*, scrolled to where *second* appears with what the first click opens. *back* leaves that again."""
+    lies_there = "([it, x, y]) => it.contains(document.elementFromPoint(x, y))"
+    first.click()
+    there = _at_rest(tab, second)
+    back()
+    here = _at_rest(tab, first)
+    tab.evaluate("by => window.scrollBy(0, by)", here["y"] + here["height"] / 2 - there["y"] - there["height"] / 2)
+    here = first.bounding_box()
+    place = max(here["x"], there["x"]) + 6, there["y"] + there["height"] / 2
+    assert tab.evaluate(lies_there, [first.element_handle(), *place])
+    tab.clock.run_for(600)  # The way back is not the first half of anything.
+    tab.mouse.click(*place)
+    tab.wait_for_function(lies_there, arg=[second.element_handle(), *place], polling=50)
+    tab.mouse.click(*place)
+    expect(second).to_be_enabled()
+    tab.clock.run_for(600)
+
+
 def test_a_double_click_does_a_thing_once_and_does_not_take_it_back(browser):
     """The answer arrives between the two clicks and puts another button where the first one was."""
     from scripts.pilot_demo import hosted, populate
@@ -1060,9 +1093,77 @@ def test_a_double_click_does_a_thing_once_and_does_not_take_it_back(browser):
             button("Activate source").focus()
             twice(enter, active)
             twice(enter, on_hold)
+            button("Back to library").click()
+            tab.get_by_label("Filter by title").fill("chapter 7")
+            _double_click_where(tab, button("Chapter 78"), button("Activate source"), button("Back to library").click)
+            expect(tab.get_by_role("heading", name="Chapter 78")).to_be_visible()
             button("New material (4)").click()
             twice(click(tab.get_by_role("button", name=re.compile("^Dismiss: ")).first), tab.get_by_role("heading", name="Waiting for review · 3"))
             assert changes == ["active", "held"] * 2 + ["dismiss"]
+        finally:
+            tab.context.close()
+
+
+def test_a_click_presses_nothing_that_came_under_the_pointer_and_every_key_counts(browser):
+    """The first click only opened a page or a box. By keyboard two goals can be dealt with as fast as someone can type."""
+    from scripts.pilot_demo import assistant_builds, hosted, populate
+
+    with hosted() as demo:
+        student, faculty = populate(demo)
+        with demo.desk(student, again=True) as desk:
+            for n in range(8):
+                flag = desk.post("/api/flags", json={"text": f"Invented question {n}"}).raise_for_status().json()
+                if n < 4:
+                    assistant_builds(desk, "/api/flags/" + flag["id"], "North")
+                    desk.post(f"/api/flags/{flag['id']}/clear", json={}).raise_for_status()
+            for n in (1, 2):
+                desk.post("/api/learning-plan/items", json={"title": f"Goal {n}"}).raise_for_status()
+        with demo.desk(faculty, again=True) as desk:  # The bundles go with their source, so a reopened question is a short page.
+            source = next(doc for doc in desk.get("/api/director/sources").json() if doc["title"].startswith("North"))
+            desk.patch("/api/director/sources/" + source["id"], json={
+                "status": "held", "revision": source["revision"], "review_confirmed": False}).raise_for_status()
+        tab = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        tab.set_default_timeout(8000)
+        tab.clock.install()
+        changes = []
+        tab.on("request", lambda request: request.method != "GET" and "/api/" in request.url
+               and changes.append((request.method, request.post_data_json)))
+
+        def button(label):
+            return tab.get_by_role("button", name=label, exact=True)
+
+        def page(name):
+            tab.get_by_role("navigation").get_by_text(name).click()
+
+        try:
+            tab.goto(demo.url + "/login")
+            tab.get_by_label("Handle", exact=True).fill(student.handle)
+            tab.get_by_label("Passphrase", exact=True).fill(student.passphrase)
+            button("Sign in").click()
+            expect(button("Invented question 7")).to_be_visible()
+            tab.clock.pause_at(time.time() + 3600)
+            clear = button("Clear this gap")
+            _double_click_where(tab, button("Invented question 4"), clear, lambda: page("Today"))
+            page("Today")
+            _double_click_where(tab, button("Flag a question about Goal 1"), button("Save flag"), lambda: tab.keyboard.press("Escape"))
+            tab.keyboard.press("Escape")
+            assert changes == []
+
+            button("Complete goal: Goal 1").focus()
+            tab.keyboard.press("Enter")
+            expect(tab.get_by_role("listitem").filter(has_text="Goal 2")).to_be_focused()
+            tab.keyboard.press("Tab")
+            tab.keyboard.press("Tab")
+            expect(button("Complete goal: Goal 2")).to_be_focused()
+            tab.keyboard.press("Enter")
+            tab.get_by_text("Completed goals", exact=True).click()
+            expect(button("Reopen goal: Goal 2")).to_be_visible()
+            assert changes == [("PATCH", {"status": "completed"})] * 2
+
+            page("ArXive")
+            again = tab.get_by_role("button", name=re.compile("^Reopen question: ")).last
+            _double_click_where(tab, again, clear, lambda: page("ArXive"))
+            assert changes[2:] == [("PATCH", {"status": "open"})] * 2  # Once to look where the button is, and once by two clicks.
         finally:
             tab.context.close()
 

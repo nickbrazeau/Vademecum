@@ -1,15 +1,18 @@
 """Synthetic local imports. These tests never resolve the operator's actual files."""
 
+import re
 import shutil
+import sqlite3
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from vademecum.db import COMMON_DATABASE_FILENAME, apply_migrations, common_migrations_dir, connect
+from vademecum.db import COMMON_DATABASE_FILENAME, applied_versions, apply_migrations, common, common_migrations_dir, connect
 from vademecum.db.migrate import discover
 from vademecum.ingest.collection import Entry, Unavailable, entries
 from vademecum.ingest.study_notes import parse
-from vademecum.storage import coverage, curriculum, library_imports, readings
+from vademecum.storage import coverage, curriculum, library_imports, membership, readings
 from vademecum.storage.sources import ConflictError
 
 from scripts import director_library as library
@@ -63,6 +66,24 @@ def test_inventory_authorization_input_guards_and_resume(local, monkeypatch, cap
     assert not (root / sample.name).exists()
 
 
+@pytest.mark.parametrize(("option", "code"), [((), "empty"), (("--study-notes",), "not_markdown")], ids=["documents", "study notes"])
+def test_the_name_of_a_skipped_file_is_in_a_list_and_not_in_the_terminal(local, capsys, option, code):
+    inbox, root, _ = local
+    names = root.parent / "Skipped-files.txt"
+    (inbox / "Design").mkdir()
+    (inbox / "Design" / "Fine.md").write_bytes(example("img_" + "f"*32 + ".jpg") if option else b"A fictional paragraph.")
+    skipped = inbox / "Design" / "The editor's empty chapter.txt"
+    skipped.touch()
+    for _ in range(2):                                       # Each import begins a list of its own.
+        assert stage(inbox, *option) == 1
+        said = capsys.readouterr().out
+        assert f"Item 2 skipped ({code})." in said and skipped.name not in said and said.endswith(f" {names}\n")
+        assert names.read_text() == f"Item 2 ({code}): {skipped}\n"
+    skipped.unlink()
+    assert stage(inbox, *option) == 0 and not names.exists() and names.name not in capsys.readouterr().out
+    assert f"Vademecum Director/{names.name}`" in (host.ROOT / "docs/director-library.md").read_text()
+
+
 def test_file_changed_and_low_space_are_safe_to_retry(local, monkeypatch):
     inbox, _, db = local
     path = inbox / "Example.txt"
@@ -79,20 +100,65 @@ def test_file_changed_and_low_space_are_safe_to_retry(local, monkeypatch):
     assert library.summary(db)["documents"] == 0
 
 
-def test_a_library_that_changes_with_a_new_version_says_that_older_folders_cannot_open_it(tmp_path, monkeypatch, capsys):
-    base, older = tmp_path / "private", tmp_path / "older"
+@pytest.fixture
+def older(tmp_path, monkeypatch):
+    """A library as the version before this one left it, and the migrations of that version."""
+    base, steps = tmp_path / "private", tmp_path / "older"
     monkeypatch.setattr(library, "BASE", base)
-    for folder in (older, base, base / "Library"):
+    for folder in (steps, base, base / "Library"):
         folder.mkdir(mode=0o700)
     for step in discover(common_migrations_dir())[:-1]:
-        shutil.copy(step.path, older)
-    (base / "Library/.local-director").touch()
-    (base / "Library/.hosted-pilot").touch()
+        shutil.copy(step.path, steps)
+    for marker in (".local-director", ".hosted-pilot"):
+        (base / "Library" / marker).touch()
     with closing(connect(base / "Library" / COMMON_DATABASE_FILENAME)) as db:
-        apply_migrations(db, older)
+        apply_migrations(db, steps)
+        membership.create_site(db, library.SITE, library.LABEL)
+    return base, steps
+
+
+def test_before_a_new_version_changes_the_library_a_copy_is_kept_that_can_take_its_place(older, monkeypatch, capsys):
+    base, steps = older
+    with closing(connect(base / "Library" / COMMON_DATABASE_FILENAME)) as db:
+        before = sorted(db.iterdump())
     assert library.run(["--status"]) == 0
-    assert "An older Vademecum folder cannot open it any more." in capsys.readouterr().out
-    assert library.run(["--status"]) == 0 and "older" not in capsys.readouterr().out
+    kept, = base.glob("Library ?*")
+    said = capsys.readouterr().out
+    assert "An older Vademecum folder cannot open it any more." in said and str(kept) in said
+    named = re.search(r"docs/director-library\.md, (.+)\.$", said, re.MULTILINE).group(1)
+    assert f"\n### {named}\n" in (host.ROOT / "docs/director-library.md").read_text()
+    assert library.run(["--status"]) == 0 and "older" not in capsys.readouterr().out and [*base.glob("Library ?*")] == [kept]
+
+    (base / "Library").rename(base / "Newer")                # As the guide says, and then with the older folder.
+    kept.rename(base / "Library")
+    for module in (common, library):
+        monkeypatch.setattr(module, "common_migrations_dir", lambda: steps)
+    assert library.run(["--verify"]) == 0 and "fits this version" not in capsys.readouterr().out
+    with closing(connect(base / "Library" / COMMON_DATABASE_FILENAME)) as db:
+        assert sorted(db.iterdump()) == before                # Written anew, in another order.
+
+
+def test_without_room_for_that_copy_the_library_stays_as_it_is(older, monkeypatch):
+    base, _ = older
+    before = (base / "Library" / COMMON_DATABASE_FILENAME).read_bytes()
+
+    def full(_):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(library, "sqlite3", SimpleNamespace(connect=full))
+    with pytest.raises(sqlite3.OperationalError):
+        library.run(["--status"])
+    assert (base / "Library" / COMMON_DATABASE_FILENAME).read_bytes() == before and not [*base.glob("Library ?*")]
+
+
+def test_an_older_library_is_sent_to_the_hosted_machine_in_the_new_form_and_stays_as_it_is(older, tmp_path):
+    """docs/hosting.md says so. An older folder can go on with it."""
+    original = older[0] / "Library" / COMMON_DATABASE_FILENAME
+    before = original.read_bytes()
+    host.hosted_library(original, tmp_path / COMMON_DATABASE_FILENAME)
+    with closing(connect(tmp_path / COMMON_DATABASE_FILENAME)) as sent:
+        assert len(applied_versions(sent)) == len(discover(common_migrations_dir()))
+    assert original.read_bytes() == before
 
 
 def test_a_library_that_a_newer_version_opened_is_left_alone(local):

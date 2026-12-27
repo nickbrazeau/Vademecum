@@ -65,7 +65,7 @@ Deleting a question removes it from the resident's live database. If its bundle 
 
 ```sh
 ./scripts/dev.sh --rehearse
-(cd apps/web && npm test && npm run build)
+(cd apps/web && npm ci && npm test && npm run build)
 apps/api/.venv/bin/python -m pytest -o addopts='' -q apps/api/tests/test_browser_flows.py
 apps/api/.venv/bin/python -m pytest -o addopts='' -q --ignore=apps/api/tests/test_browser_flows.py apps/api/tests apps/mcp/tests deploy/cloudflare/tests deploy/vm/tests
 ```

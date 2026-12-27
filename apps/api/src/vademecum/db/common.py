@@ -17,6 +17,12 @@ def common_migrations_dir() -> Path:
 def prepare_common_database(database_path: Path) -> list[str]:
     connection = connect(database_path)
     try:
-        return apply_migrations(connection, common_migrations_dir())
+        applied = apply_migrations(connection, common_migrations_dir())
+        if not connection.execute("PRAGMA user_version").fetchone()[0]:
+            # A file from before 0011 is written anew once, so that it holds only what its rows hold and a removal is complete.
+            # The mark comes last, so a start that was cut off does it again.
+            connection.execute("VACUUM")
+            connection.execute("PRAGMA user_version = 1")
+        return applied
     finally:
         connection.close()

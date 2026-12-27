@@ -8,7 +8,7 @@ import { useAction, useFocus } from './shared'
 export function HoldList({ held }: { held: () => void }) {
   const [list, setList] = useState('')
   const [result, setResult] = useState<HeldList & { done: boolean }>()
-  const { busy, run, alert } = useAction()
+  const { busy, run, alert } = useAction(held)
   const told = useFocus<HTMLParagraphElement>(!!result?.done)  // By then the button that confirmed it is gone.
   // A file name from a Mac spells an accent as a second character. That alone must not make a title too long.
   const lines = list.split(/\r?\n/).map(line => line.trim().normalize())

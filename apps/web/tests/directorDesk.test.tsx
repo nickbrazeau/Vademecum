@@ -487,6 +487,7 @@ it('removes the name of a reader where it stands, on a second press, and keeps w
     'GET /director/sources': [source()],
     'GET /director/sources/one': () => ({ ...source(), eligible: [0], chunks: [{ locator: 'Page 1', body: 'Text' }],
       reading: { reader, verdict: 'small_fault', note: 'Page 4 says days', read_at: '2026-12-26T12:00:00Z' } }),
+    'GET /director/readers': () => reader ? [reader] : [],
     'DELETE /director/readers': () => answer()
   })
   const user = userEvent.setup()
@@ -654,6 +655,205 @@ it('says that a text was removed also when the answer was lost, and that it cann
   expect(await screen.findByText(/^The text was removed for good\./)).toHaveTextContent('The text was removed for good. This time ' +
     'the desk cannot name other sources with its sentences. Another source may have the same in other words. Search for its topic to find it.')
   expect(screen.getByRole('heading', { name: 'Program library' })).toBeVisible()
+})
+
+/** The server did what was asked, and its answer never came. */
+const lost = () => new Response(null, { status: 502 })
+
+it('shows on the page of a source what was done although the answer was lost, and keeps a typed reading when nobody answers at all', async () => {
+  let status = 'held'
+  let reading: object | null = null
+  let down = false
+  const sent = desk({
+    'GET /director/sources': () => [source({ status })],
+    'GET /director/sources/one': () => down ? lost()
+      : { ...source({ status }), study_area: 'Methods', eligible: [0], chunks: [{ locator: 'Page 1', body: 'Text' }], reading },
+    'PATCH /director/sources/one': (body: any) => { if (!down) status = body.status; return lost() },
+    'POST /director/sources/one/readings': (body: any) => { reading = { ...body, read_at: '2026-12-26T12:00:00Z' }; return lost() }
+  })
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Trial design' }))
+  await user.type(await screen.findByLabelText('Read by'), 'Dr. Quill')
+  await user.type(screen.getByLabelText('Short note'), 'Fine')
+  const sure = () => screen.getByRole('checkbox', { name: /^I checked this article/ })
+  await user.click(sure())
+  await user.click(screen.getByRole('button', { name: 'Activate source' }))
+  expect(await screen.findByRole('button', { name: 'Put on hold' })).toHaveFocus()
+  expect(screen.queryByRole('alert')).toBeNull()  // Whoever tried again would take it back.
+  await user.click(screen.getByRole('button', { name: 'Put on hold' }))
+  expect(await screen.findByRole('button', { name: 'Activate source' })).toBeDisabled()
+  expect(sure()).not.toBeChecked()
+  expect(screen.queryByRole('alert')).toBeNull()
+  await user.selectOptions(screen.getByLabelText('What you found'), 'sound')
+  await user.click(screen.getByRole('button', { name: 'Save reading' }))
+  expect(await screen.findByText(/^Read by Dr\. Quill on .*: sound\. Fine$/)).toBeVisible()
+  down = true
+  const looks = sent.filter(({ call }) => call === 'GET /director/sources/one').length
+  await user.click(sure())
+  await user.click(screen.getByRole('button', { name: 'Activate source' }))
+  await waitFor(() => expect(sent.filter(({ call }) => call === 'GET /director/sources/one').length).toBeGreaterThan(looks))
+  await comeBack()
+  const card = within(screen.getByRole('button', { name: 'Activate source' }).closest<HTMLElement>('.card')!)
+  expect(card.getByRole('alert')).toHaveTextContent(/^Vademecum is not answering right now\./)
+  expect(screen.getByLabelText('Short note')).toHaveValue('Fine')
+})
+
+it('shows in each list of the director what was done although the answer was lost, and goes on there', async () => {
+  const sample = { drawn_at: '2026-12-26T12:00:00Z', asked: 50, texts: 3, sound: 3, small_fault: 0, serious_fault: 0, unread: [], at_most: null }
+  const objective = (title: string) => ({ id: title, title, terms: title, status: 'all_terms', missing: [] })
+  const there = { samples: [] as object[], readers: ['Dr. Ink', 'Dr. Quill'], goals: ['Allocation', 'Blinding'].map(objective), waiting: [note('first'), note('second')] }
+  desk({
+    'GET /director/sources': [source()],
+    'GET /director/readings': () => there.samples,
+    'POST /director/readings/draw': () => { there.samples = [sample]; return lost() },
+    'GET /director/readers': () => there.readers,
+    'DELETE /director/readers': () => { there.readers = ['Dr. Quill']; return lost() },
+    'GET /director/objectives': () => there.goals,
+    'POST /director/objectives': (body: any) => { there.goals = [...there.goals, objective(body.title)]; return lost() },
+    'DELETE /director/objectives/Allocation': () => { there.goals = there.goals.slice(1); return lost() },
+    'GET /director/proposals': () => ({ waiting: there.waiting, added: [], counts: { waiting: there.waiting.length, added: 0, rejected: 0 } }),
+    'POST /director/proposals/first': () => { there.waiting = [note('second')]; return lost() }
+  })
+  const user = userEvent.setup()
+  const press = async (name: string) => user.click(await screen.findByRole('button', { name }))
+  const row = (text: string) => screen.getByText(text).closest('li')
+  render(<App />)
+  await press('Draw a sample')
+  expect(await screen.findByText(/^3 sources drawn on/)).toBeVisible()
+  await user.click(screen.getByText('Names of readers'))
+  await press('Remove this name: Dr. Ink')
+  await press(off + 'Dr. Ink')
+  await waitFor(() => expect(row('Dr. Quill')).toHaveFocus())
+  expect(screen.queryByText('Dr. Ink')).toBeNull()
+
+  await press('New material')
+  await press('Dismiss: first')
+  await waitFor(() => expect(row('second')).toHaveFocus())
+  expect(screen.getByRole('heading', { name: 'Waiting for review · 1' })).toBeVisible()
+
+  await press('Curriculum coverage')
+  await user.type(await screen.findByLabelText('Learning objective'), 'Cohorts')
+  await user.type(screen.getByLabelText('Search terms'), 'cohort')
+  await press('Add to program')
+  expect(await screen.findByRole('heading', { name: 'Cohorts' })).toBeVisible()
+  expect(screen.getByLabelText('Learning objective')).toHaveValue('Cohorts')
+  await press('Retire: Allocation')
+  await press('Retire objective: Allocation')
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Blinding' }).closest('li')).toHaveFocus())
+  expect(screen.queryByRole('heading', { name: 'Allocation' })).toBeNull()
+})
+
+const refusal = (code: string, message: string) => new Response(JSON.stringify({ error: { code, message } }), { status: 409 })
+
+/** A source on hold. A press on an earlier state of it is refused, as by the real server. While `away`, nothing arrives there. */
+function onHold(study_area: string | null) {
+  const server = { doc: source({ status: 'held', revision: 1 }), away: false }
+  const page = () => ({ ...server.doc, study_area, eligible: [0], chunks: [{ locator: 'Page 1', body: 'Text' }] })
+  const sent = desk({
+    'GET /director/sources': [server.doc],
+    'GET /director/sources/one': page,
+    'POST /director/sources/one/readings': () => server.away ? lost() : page(),
+    'PATCH /director/sources/one': ({ status, revision }: any) => {
+      if (server.away) return lost()
+      if (revision !== server.doc.revision) return refusal('version_changed', 'The source changed. Refresh the library and check it again.')
+      server.doc = source({ status, revision: revision + 1 })
+      return page()
+    }
+  })
+  return { server, sent }
+}
+const usedAndHeldAgain = source({ status: 'held', revision: 3 })  // A colleague used it and found a serious fault.
+
+it.each([
+  ['refuses', 'an imported study note', 'Methods'], ['never gets', 'an imported study note', 'Methods'],
+  ['refuses', 'a note of the program', null], ['never gets', 'a note of the program', null]
+])('undoes no hold that a colleague set meanwhile when the server %s the first press on %s', async (first, _, study_area) => {
+  const { server, sent } = onHold(study_area)
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Trial design' }))
+  const activate = await screen.findByRole('button', { name: 'Activate source' })
+  if (study_area) await user.click(screen.getByRole('checkbox', { name: /^I checked this article/ }))
+  server.doc = usedAndHeldAgain
+  server.away = first === 'never gets'
+  for (let press = 1; press <= 3; press++) {
+    await user.click(activate)
+    expect(await screen.findByRole('alert')).toHaveTextContent(server.away ? /^Vademecum is not answering right now\./ : /^The source changed\./)
+    server.away = false
+    await comeBack()  // By then the page has an answer to whatever it looked up.
+  }
+  expect(server.doc.status).toBe('held')
+  expect(sent.filter(s => s.call.startsWith('PATCH')).map(s => s.body.revision)).toEqual([1, 1, 1])
+})
+
+it('undoes no hold that a colleague set meanwhile after a reading that never arrived', async () => {
+  const { server } = onHold(null)
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Trial design' }))
+  await user.type(await screen.findByLabelText('Read by'), 'Dr. Quill')
+  await user.selectOptions(screen.getByLabelText('What you found'), 'sound')
+  server.doc = { ...usedAndHeldAgain, reading: { reader: 'Dr. Ink', verdict: 'serious_fault', note: '', read_at: '2026-12-26T12:00:00Z' } } as typeof server.doc
+  server.away = true
+  await user.click(screen.getByRole('button', { name: 'Save reading' }))
+  expect(await screen.findByText(/^Vademecum is not answering right now\./)).toBeVisible()
+  await comeBack()
+  server.away = false
+  await user.click(screen.getByRole('button', { name: 'Activate source' }))
+  expect(await screen.findByText(/^The source changed\./)).toBeVisible()
+  expect(server.doc.status).toBe('held')
+})
+
+it('asks again whether the article was checked when a colleague has used it and put it on hold since', async () => {
+  const { server } = onHold('Methods')
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Trial design' }))
+  const checked = await screen.findByRole('checkbox', { name: /^I checked this article/ })
+  await user.click(checked)
+  await user.type(screen.getByLabelText('Read by'), 'Dr. Quill')
+  for (const doc of [server.doc, usedAndHeldAgain]) {  // A reading alone changes nothing about it.
+    expect(checked).toBeChecked()
+    server.doc = doc
+    await user.selectOptions(screen.getByLabelText('What you found'), 'small_fault')
+    await user.click(screen.getByRole('button', { name: 'Save reading' }))
+    expect(await screen.findByText('Saved.')).toBeVisible()
+    await comeBack()
+  }
+  expect(checked).not.toBeChecked()
+  expect(screen.getByRole('button', { name: 'Activate source' })).toBeDisabled()
+})
+
+it.each(['Dismiss', 'Stage on hold'])('keeps a note with the reason after %s if the second assistant was faster, and lets it go if only the answer was lost', async (choice) => {
+  let waiting = [note('first'), note('second')]
+  let added: object[] = []
+  let arrives = false
+  const add = (body: string, status: string, source_status: string) => {
+    waiting = waiting.filter(other => other.body !== body)
+    if (status !== 'dismissed') added = [...added, { ...note(body), status, source_status, decided_on: '2026-12-26', document_id: body, title: 'Added ' + body }]
+  }
+  desk({
+    'GET /director/sources': [source()],
+    'GET /director/proposals': () => ({ waiting, added, counts: { waiting: waiting.length, added: added.length, rejected: 0 } }),
+    'POST /director/proposals/first': () => arrives ? refusal('already_decided', 'This proposal was already handled.') : lost(),
+    'POST /director/proposals/second': ({ action }: any) => { add('second', action === 'stage' ? 'staged' : 'dismissed', 'held'); return lost() }
+  })
+  const user = userEvent.setup()
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'New material' }))
+  const press = await screen.findByRole('button', { name: choice + ': first' })
+  add('first', 'accepted', 'active')
+  for (const says of [/^Vademecum is not answering right now\./, 'This proposal was already handled.']) {
+    await user.click(press)
+    expect(await within(press.closest('li')!).findByRole('alert')).toHaveTextContent(says)
+    await comeBack()
+    expect(press).toHaveFocus()
+    arrives = true
+  }
+  await user.click(screen.getByRole('button', { name: choice + ': second' }))
+  expect(await screen.findByRole('heading', { name: 'Waiting for review · 0' })).toHaveFocus()
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 it('offers no removal for an earlier version', async () => {
@@ -825,6 +1025,9 @@ it('asks before a text that is being written would be lost, wherever the way lea
   expect(window.location.pathname).toBe('/')
   expect(new Set(asked.mock.calls.flat())).toEqual(new Set(['Leave this page? What you entered here is not saved. Choose Cancel to stay.']))
   expect(closes()).toBe(false)  // The browser asks in its own words.
+  await user.click(screen.getByRole('link', { name: 'Skip to content' }))  // It changes the address, too, and opens no page.
+  expect(asked).toHaveBeenCalledTimes(6)
+  expect(window.location.hash).toBe('#main')
   answer = true
   await user.click(screen.getByRole('button', { name: 'New material' }))
   expect(await screen.findByRole('heading', { name: 'New material' })).toBeVisible()

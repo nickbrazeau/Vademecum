@@ -35,7 +35,7 @@ function Connected({ items, reload }: { items: Assistants['items']; reload: () =
           })} />
       </div>
     </li>)}</ul>
-    {action.alert}
+    {!gone && action.alert}
     <div role="status">{gone && <Disconnected name={ended.name} />}</div>
   </>
 }

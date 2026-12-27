@@ -8,7 +8,7 @@ import { useAction } from './shared'
 export function SeveralObjectives({ added }: { added: () => void }) {
   const [paste, setPaste] = useState('')
   const [answers, setAnswers] = useState<ObjectiveAnswer[]>([])
-  const { busy, run, alert } = useAction()
+  const { busy, run, alert } = useAction(added)
   const pasted = pairs(paste, 300)
   const count = (status: ObjectiveAnswer['status']) => answers.filter(answer => answer.status === status).length
   const rest = answers.filter(answer => answer.status !== 'added')

@@ -325,7 +325,7 @@ def _os(**changed):
 def vm(founded, tmp_path, monkeypatch):
     data, accounts = founded
     shutil.copytree(data, tmp_path / "records")
-    return Vm(tmp_path / "records", accounts, tmp_path, monkeypatch)
+    return Vm(tmp_path / "records", dict(accounts), tmp_path, monkeypatch)      # A test may add people of its own.
 
 
 # --- an end without warning -------------------------------------------------------------------

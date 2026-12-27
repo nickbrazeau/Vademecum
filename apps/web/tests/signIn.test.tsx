@@ -98,7 +98,7 @@ it('tells two sign-ins of one assistant on the same day apart', async () => {
   expect(rows[0]).not.toBe(rows[1])
 })
 
-it('drops an assistant from the list when it is already gone', async () => {
+it('drops an assistant from the list when it is already gone, and says only that', async () => {
   window.history.pushState({}, '', '/sign-in')
   const server = await openPage({
     '/api/assistants': { address, items: [claude] },
@@ -109,8 +109,8 @@ it('drops an assistant from the list when it is already gone', async () => {
   server.answers['/api/assistants'] = { address, items: [] }
   await user.click(screen.getByRole('button', { name: /^Disconnect now: Claude/ }))
   expect(await screen.findByText('No assistant is connected.')).toBeVisible()
-  expect(card('Assistants you connected').getByRole('alert')).toHaveTextContent('That assistant is not connected any more.')
   await waitFor(() => expect(screen.getByText('Claude was disconnected.')).toHaveFocus())
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 it('looks at the list again on return, and takes nobody out of a field to say that an assistant is gone', async () => {
@@ -126,6 +126,7 @@ it('looks at the list again on return, and takes nobody out of a field to say th
   server.answers['/api/assistants'] = { address, items: [] }
   await comeBack()
   expect(await screen.findByText('Claude was disconnected.')).toBeVisible()
+  expect(screen.queryByRole('alert')).toBeNull()
   expect(field).toHaveFocus()
 })
 

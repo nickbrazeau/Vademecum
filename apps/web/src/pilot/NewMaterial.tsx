@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { dayLabel } from '../lib/format'
 import { pilot, plainTitle, type Access, type Proposal, type Proposals } from '../lib/pilot'
 import { useLoad } from '../lib/useLoad'
-import { LocalTag, PageHeading, Pending, states, useAction, useNextRow } from './shared'
+import { LocalTag, PageHeading, Pending, refused, states, useAction, useNextRow } from './shared'
 
 type Open = (id: string, index?: number) => void
 const kinds = { addition: 'New statement', correction: 'Possible correction' }
@@ -19,10 +19,17 @@ function Origin({ words, beside, open }: { words: string; beside: Proposal['besi
   </>
 }
 
+/** Whether a note became what the director chose. If the second assistant was faster, its text may be in use instead. */
+const decided = ({ waiting, added }: Proposals, id: string, choice: 'stage' | 'dismiss') => choice === 'stage'
+  ? added.some(note => note.id === id && note.status === 'staged') : ![...waiting, ...added].some(note => note.id === id)
+
 function Waiting({ item, open, reload }: { item: Proposals['waiting'][number]; open: Open; reload: () => void }) {
   const action = useAction()
   const decide = (choice: 'stage' | 'dismiss') => void action.run(async () => {
-    await pilot.decideProposal(item.id, choice)
+    await pilot.decideProposal(item.id, choice).catch(async cause => {
+      // Only the answer may have been lost. Otherwise the note stays here with the reason.
+      if (refused(cause) || !decided(await pilot.proposals(), item.id, choice)) throw cause
+    })
     reload()
   })
   return <li tabIndex={-1}>
@@ -45,7 +52,7 @@ function Waiting({ item, open, reload }: { item: Proposals['waiting'][number]; o
 /** Machine-written text offered to the library. No resident, question or time of day is shown. */
 export function NewMaterial({ access, open, loaded }: { access: Access; open: Open; loaded: () => void }) {
   const { result, reload } = useLoad(pilot.proposals)
-  const { heading, rows, gone } = useNextRow(result)
+  const { heading, rows, dealt } = useNextRow(result)
   useEffect(() => { if (result.state === 'ready') loaded() }, [result, loaded])  // The number in the navigation follows this list.
   useEffect(() => {  // And this list follows the number, because a colleague or an assistant may have dealt with a note.
     if (result.state !== 'ready' || access.waiting === undefined || access.waiting === result.value.counts.waiting) return
@@ -70,7 +77,7 @@ export function NewMaterial({ access, open, loaded }: { access: Access; open: Op
         unsure of, are left for you. A staged text is listed below. It stays on hold until you open and activate it.{latest(waiting, counts.waiting)}</p>
       {waiting.length === 0 && <p className="muted">Nothing is waiting.</p>}
       <ul className="list" ref={rows}>{waiting.map((item, row) => <Waiting key={item.id} item={item} open={open}
-        reload={() => { gone.current = row; reload() }} />)}</ul>
+        reload={() => { dealt(row); reload() }} />)}</ul>
     </div>
     <div className="card">
       <h3>Added to the library · {counts.added}</h3>

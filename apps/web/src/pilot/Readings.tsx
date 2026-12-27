@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react'
 import { PhiWarning } from '../components/PhiWarning'
 import { dateLabel } from '../lib/format'
 import { pilot, plainTitle, type DocumentDetail, type Reading, type Sample, type Verdict } from '../lib/pilot'
-import { useLoad } from '../lib/useLoad'
-import { AskFirst, LocalTag, Pending, useAction, useFocus, useNextRow } from './shared'
+import { AskFirst, LocalTag, useAction, useFocus, useKept, useNextRow } from './shared'
 
 const verdicts: Record<Verdict, string> = { sound: 'sound', small_fault: 'small fault', serious_fault: 'serious fault' }
 const sources = (n: number) => `${n} source${n === 1 ? '' : 's'}`
@@ -11,7 +10,10 @@ const sources = (n: number) => `${n} source${n === 1 ? '' : 's'}`
 /** For a name that was typed wrong, or that someone does not want kept. */
 function RemoveName({ name, removed }: { name: string; removed: () => void }) {
   return <AskFirst first="Remove this name" second="Remove it from every reading" name={name} act={async () => {
-    await pilot.removeReader(name)
+    await pilot.removeReader(name).catch(async cause => {
+      // Only the answer may have been lost, or a colleague was faster.
+      if ((await pilot.readers()).includes(name)) throw cause
+    })
     removed()
   }}>
     This takes the name off every reading that has it. What was found, the notes and the dates stay as they are and count as before.
@@ -39,7 +41,12 @@ export function ReadingForm({ doc, reader, setReader, saved }: {
   const [note, setNote] = useState('')
   const [done, setDone] = useState(false)
   const told = useFocus<HTMLParagraphElement>(done)  // The emptied form keeps its button out of use.
-  const { busy, run, alert } = useAction()
+  // Only the answer may have been lost. Without the reading nothing else is taken over, or a press on Activate would undo
+  // a hold that a colleague set meanwhile.
+  const { busy, run, alert } = useAction(async () => {
+    const { reading } = await pilot.source(doc.id).catch(() => doc)
+    if (reading?.reader === reader.trim() && reading.read_at !== doc.reading?.read_at) saved()
+  })
   const inUse = doc.versions?.find(other => other.status === 'active')
   const edit = (change: () => void) => { change(); setDone(false) }
   return <form className="card" autoComplete="off" onSubmit={event => {
@@ -113,14 +120,14 @@ const samplesAndReaders = () => Promise.all([pilot.samples(), pilot.readers()])
 export function RandomSample({ refreshed, open, setReader }: {
   refreshed: number; open: (id: string) => void; setReader: (name: string) => void
 }) {
-  const { result, reload } = useLoad(samplesAndReaders)
+  const { value, pending, reload } = useKept(samplesAndReaders)
   useEffect(() => { if (refreshed) reload() }, [refreshed, reload])  // Together with the library. It counts the presses.
-  const { heading, rows, gone } = useNextRow(result)
+  const { heading, rows, dealt } = useNextRow(value)
   const [texts, setTexts] = useState(50)
   const [drawn, setDrawn] = useState<Sample>()
-  const { busy, run, alert } = useAction()
-  if (result.state !== 'ready') return <Pending result={result} reload={reload} />
-  const [samples, readers] = result.value
+  const { busy, run, alert } = useAction(reload)
+  if (!value) return pending  // Without a line about a later look. The library above has one.
+  const [samples, readers] = value
   return <div className="card">
     <h3 ref={heading} tabIndex={-1}>Random sample</h3>
     <p className="small muted">Nobody can read the whole library. Read sources drawn by chance to learn how sound it is. Every sample stays on this list.</p>
@@ -144,7 +151,7 @@ export function RandomSample({ refreshed, open, setReader }: {
       <p className="small muted">Every name that is kept with a reading, also with one that was corrected since.</p>
       <ul className="list" ref={rows}>{readers.map((name, row) => <li key={name} tabIndex={-1}>
         {name}
-        <RemoveName name={name} removed={() => { gone.current = row; setReader(''); reload() }} />
+        <RemoveName name={name} removed={() => { dealt(row); setReader(''); reload() }} />
       </li>)}</ul>
     </details>}
   </div>

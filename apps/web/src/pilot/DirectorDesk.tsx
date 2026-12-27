@@ -4,7 +4,6 @@ import { count, dayLabel } from '../lib/format'
 import { pilot, plainTitle, type Access, type DocumentDetail, type Objective, type SameWords } from '../lib/pilot'
 import { SIGN_IN, pathFor, useRoute } from '../lib/router'
 import { unsaved } from '../lib/unsaved'
-import { useLoad } from '../lib/useLoad'
 import { Curriculum } from './Curriculum'
 import { Entries } from './Entries'
 import { HeldSearch } from './HeldSearch'
@@ -15,7 +14,7 @@ import { TopicPreview } from './TopicPreview'
 import { SignIn } from './SignIn'
 import { SourceEditor } from './SourceEditor'
 import { StudyReferences } from './StudyReferences'
-import { Arrived, AskFirst, Masthead, PageHeading, Pending, Visibility, states, useAction, useFocus } from './shared'
+import { Arrived, AskFirst, Masthead, PageHeading, Visibility, states, useAction, useFocus, useKept } from './shared'
 
 const pageSize = 25
 const emptyFilters = { title: '', area: '', state: '', page: 0 }
@@ -36,16 +35,16 @@ function Library({ open, openLeft, add, filters, setFilters, removed, setReader 
   open: (id: string, index?: number, topic?: string) => void; openLeft: (id: string) => void; add: () => void
   filters: Filters; setFilters: (next: Filters) => void; removed?: Gone; setReader: (name: string) => void
 }) {
-  const { result, reload } = useLoad(pilot.sources)
+  const { value, pending, reload } = useKept(pilot.sources)
   const [refreshed, setRefreshed] = useState(0)
   const { title, area, state } = filters
   const change = (next: Partial<Filters>) => setFilters({ ...filters, page: 0, ...next })
-  if (result.state !== 'ready') return <Pending result={result} reload={reload} />
-  const areas = [...new Set(result.value.flatMap(doc => doc.study_area ? [doc.study_area] : []))].sort()
+  if (!value) return pending
+  const areas = [...new Set(value.flatMap(doc => doc.study_area ? [doc.study_area] : []))].sort()
   const search = title.trim().toLowerCase()
-  const held = result.value.filter(d => d.status === 'held').length
-  const replaced = result.value.filter(d => d.status === 'superseded').length
-  const docs = result.value.filter(doc => (!state || state === doc.status
+  const held = value.filter(d => d.status === 'held').length
+  const replaced = value.filter(d => d.status === 'superseded').length
+  const docs = value.filter(doc => (!state || state === doc.status
     || (state === 'eligible' && doc.eligible_count > 0)) && (!area || area === doc.study_area)
     && doc.title.toLowerCase().includes(search))
   const page = Math.max(0, Math.min(filters.page, Math.ceil(docs.length / pageSize) - 1))
@@ -59,19 +58,20 @@ function Library({ open, openLeft, add, filters, setFilters, removed, setReader 
         <button className="button primary" onClick={add}>Add source</button>
       </div>
     </div>
+    {pending}
     {removed && <Removed left={removed.left} open={openLeft} />}
     <p className="pilot-lead">Only directors can open sources. A resident’s assistant searches active sources with its own words and receives up to 20 matching sections to build a study bundle for a flagged gap. You never see who asked.</p>
-    {result.value.length > 0 && <RandomSample refreshed={refreshed} open={open} setReader={setReader} />}
-    {result.value.length === 0 ? <div className="card">
+    {value.length > 0 && <RandomSample refreshed={refreshed} open={open} setReader={setReader} />}
+    {value.length === 0 ? <div className="card">
       <h3>Your library is empty</h3>
       <p>Add a teaching note or import a document you have permission to share.</p>
     </div> : <div className="card">
       <div className="pilot-row small muted">
-        <strong>{count(result.value.length, 'source', 'sources')}</strong>
+        <strong>{count(value.length, 'source', 'sources')}</strong>
         <span>{held.toLocaleString()} on hold</span>
-        <span>{result.value.filter(d => d.status === 'active').length.toLocaleString()} active</span>
+        <span>{value.filter(d => d.status === 'active').length.toLocaleString()} active</span>
         {replaced > 0 && <span>{replaced.toLocaleString()} replaced</span>}
-        <span>{result.value.filter(d => d.eligible_count > 0).length.toLocaleString()} with eligible text</span>
+        <span>{value.filter(d => d.eligible_count > 0).length.toLocaleString()} with eligible text</span>
         {areas.length > 0 && <span>{count(areas.length, 'specialty', 'specialties')}</span>}
       </div>
       <TopicPreview open={open} />
@@ -161,15 +161,15 @@ function SourceReview({ id, index: match, from, reader, setReader, open, replace
   id: string; index?: number; from?: Page; reader: string; setReader: (name: string) => void
   open: (id: string) => void; replace: (doc: DocumentDetail) => void; removed: (what: Gone) => void; back: () => void
 }) {
-  const { result, reload } = useLoad(() => pilot.source(id), [id])
+  const { value: doc, pending, reload } = useKept(() => pilot.source(id), [id])
   const action = useAction()
+  // What the last press was for. Once the source has that state, nobody should try again: the same button takes it back.
+  const [wanted, want] = useState('')
   const [confirmed, confirm] = useState(false)
+  useEffect(() => confirm(false), [doc?.status, doc?.revision])  // A colleague may have used it and put it on hold again.
   const target = useRef<HTMLElement>(null)
-  useEffect(() => {
-    if (result.state === 'ready' && target.current) target.current.focus()
-  }, [result.state, match])
-  if (result.state !== 'ready') return <Pending result={result} reload={reload} />
-  const doc = result.value
+  useEffect(() => { target.current?.focus() }, [!doc, match])
+  if (!doc) return pending
   const latest = doc.version === doc.latest_version
   const visible = doc.status === 'active'
   const inUse = doc.versions?.find(other => other.status === 'active')
@@ -182,6 +182,7 @@ function SourceReview({ id, index: match, from, reader, setReader, open, replace
       <PageHeading>{plainTitle(doc.title)}</PageHeading>
       <div role="status"><Visibility doc={doc} /></div>
     </div>
+    {pending}
     <div className="card">
       <p>Version {doc.version} · {doc.source_kind} · {doc.study_area && 'Declared rights · '}{doc.license.replaceAll('_', ' ')}</p>
       <p className="muted">{doc.attribution}</p>
@@ -214,15 +215,20 @@ function SourceReview({ id, index: match, from, reader, setReader, open, replace
         {(visible || latest && doc.status === 'held') &&
           <button className="button primary" disabled={action.busy || Boolean(doc.study_area && !visible && !confirmed)}
             onClick={() => void action.run(async () => {
-              await pilot.change(doc, visible ? 'held' : 'active', confirmed)
-              confirm(false)
+              const status = visible ? 'held' : 'active'
+              want(status)
+              await pilot.change(doc, status, confirmed).catch(async cause => {
+                // Only the answer may have been lost. A hold that a colleague set meanwhile is not taken over,
+                // or the next press would undo it.
+                if ((await pilot.source(id)).status !== status) throw cause
+              })
               reload()
             })}>{visible ? 'Put on hold' : 'Activate source'}</button>}
         {latest && <button className="button" disabled={action.busy} onClick={() => replace(doc)}>New version</button>}
         <button className="button ghost" onClick={back}>
           Back to {note ? 'new material' : from?.name === 'review' ? 'the source' : 'library'}</button>
       </div>
-      {action.alert}
+      {doc.status !== wanted && action.alert}
       {latest && doc.status === 'held' && <Removal doc={doc} removed={removed} />}
     </div>
     <Corrections doc={doc} open={open} />
@@ -260,8 +266,9 @@ function useLeave(writing: { current: boolean }) {
   const leave = () => !loses() || window.confirm('Leave this page? What you entered here is not saved. Choose Cancel to stay.')
   useEffect(() => {
     const close = (event: Event) => { if (loses()) event.preventDefault() }  // The browser asks in its own words.
-    const back = (event: Event) => {  // To the sign-in page. Nothing is loaded then, so the browser does not ask.
-      if (leave()) return
+    // To the sign-in page. Nothing is loaded then, so the browser does not ask. The skip link comes here, too, and opens no page.
+    const back = (event: Event) => {
+      if (window.location.pathname !== SIGN_IN.path || leave()) return
       event.stopImmediatePropagation()
       window.history.pushState({}, '', pathFor('today'))
     }

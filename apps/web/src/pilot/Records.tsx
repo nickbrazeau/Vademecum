@@ -15,7 +15,7 @@ export function Scores() {
   const [draft, setDraft] = useDraft<{ exam?: string; score?: string; date?: string }>('exam result', {})
   const { exam = '', score = '', date = '' } = draft
   const [begun] = useState(!!(exam || score || date))  // A form that was left half-way is open again.
-  const action = useAction(reload)
+  const action = useAction(error => changed('', error))
   return <section className="card" onClick={press}>
     <h3>Board score history</h3>
     <p className="muted small">Scores are for your records only. They never create gaps or change your map.</p>
@@ -70,7 +70,7 @@ export function ReportAreas({ areas, refresh, capture }: {
   const { report = '', line = '', topic = '', standing = '' } = draft
   const [begun] = useState(!!(report || line || topic || standing))
   const { press, changed, told } = useRows(areas, refresh)
-  const action = useAction(refresh)
+  const action = useAction(error => changed('', error))
   return <section className="card" onClick={press}>
     <h3>Report areas</h3>
     <ul className="list">{areas.map(area => <li key={area.report_id} tabIndex={-1}>

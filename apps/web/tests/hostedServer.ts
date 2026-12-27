@@ -105,6 +105,22 @@ export function insideChat(server: HostedServer) {
   return { tools, opened }
 }
 
+/** From here on the server does what *call* asks for, and its answer waits until the returned function is called. */
+export function holdBack(call: string) {
+  const answer = fetch
+  const waiting: (() => void)[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    const reply = await answer(url, init)
+    if (call === (init.method ? `${init.method} ` : '') + url) await new Promise<void>(resolve => waiting.push(resolve))
+    return reply
+  }))
+  return () => act(async () => {
+    vi.stubGlobal('fetch', answer)
+    waiting.forEach(go => go())
+    await new Promise(resolve => setTimeout(resolve, 20))
+  })
+}
+
 /** Come back to the tab, which makes the desk look again, and give it time for the answers. */
 export async function comeBack() {
   await act(async () => {

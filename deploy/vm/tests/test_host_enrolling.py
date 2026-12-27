@@ -62,6 +62,14 @@ def test_the_guide_has_the_section_that_the_question_names():
     assert f"\n## {named}\n" in guide and guide.index(f"## {named}") < guide.index("## Give it a public address")
 
 
+def test_the_commands_before_the_first_enrollment_begin_with_a_copy_and_do_not_open_the_library_on_the_mac():
+    """docs/hosting.md. Opened there with a new version, the library could no longer be opened from an older folder."""
+    section = (host.ROOT / "docs/hosting.md").read_text().partition("\n## Before the first enrollment\n")[2]
+    steps = section.partition("```sh\n")[2].partition("\n```")[0].splitlines()
+    assert steps[:3] == [f"./scripts/host.sh {step}" for step in ("backup", "deploy", "library --replace")]
+    assert all(step.startswith("./scripts/host.sh ") for step in steps)
+
+
 def test_the_copy_from_before_the_first_enrollment_takes_a_trial_evening_back(new, monkeypatch, tmp_path):
     """docs/hosting.md says so: an empty list of people, a library that can be replaced again, and nothing else from that evening."""
     monkeypatch.setattr(director_library, "BASE", tmp_path / "no-library")     # The one on this computer is never opened.
@@ -156,7 +164,16 @@ def test_the_wrong_role_is_refused_with_a_way_out_that_works(vm, capsys, handle,
     assert tuple(found) == (wanted, "active")
 
 
+@pytest.mark.parametrize(("command", "why"), [("suspend", "This person was shut out."), ("graduate", "This person has graduated.")])
+def test_who_was_shut_out_or_has_graduated_is_refused_with_a_way_back_that_works(vm, capsys, command, why):
+    enroll = ["enroll", "resident", "reader", *THROUGH]
+    assert host.main([command, "reader"]) == 0 and host.main(enroll) == 1
+    said = capsys.readouterr().err
+    assert said.startswith(f"reader: {why}") and said.count("\n") == 1
+    way = re.search(r"\./scripts/host\.sh (\w+ \w+) first, then this again", said).group(1)
+    assert host.main(way.split()) == 0 and host.main(enroll) == 0 and vm.standing()["reader"] == "active"
+
+
 def test_a_refusal_for_another_reason_keeps_its_own_words(vm, capsys):
-    assert host.main(["suspend", "reader"]) == 0
-    assert host.main(["enroll", "resident", "reader", *THROUGH]) == 1
-    assert "Check the active site, account status and original role" in capsys.readouterr().err
+    assert host.main(["enroll", "resident", "reader", "--through", "2020-01-01"]) == 1
+    assert capsys.readouterr().err == "reader: The access period has already ended.\n"

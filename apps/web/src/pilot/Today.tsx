@@ -1,7 +1,7 @@
-import { useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { PaperLink } from '../components/PaperLink'
 import { PhiWarning } from '../components/PhiWarning'
-import { api } from '../lib/api'
+import { api, type ApiError } from '../lib/api'
 import { dayLabel } from '../lib/format'
 import { inChat } from '../lib/host'
 import { pilot, type Access, type BundleStatus, type Goal, type GoalChange } from '../lib/pilot'
@@ -20,6 +20,8 @@ const bundleTags: Record<BundleStatus, [string, string]> = {
 export type FlagActions = {
   capture: (text?: string) => void
   review: (flag: Flag) => void
+  /** A flag that was saved while this page stayed open. */
+  saved?: string | null
 }
 
 /** The way through a long list. Each step goes on at `top`, its heading: the buttons are far below it, and one of them may be gone. */
@@ -33,11 +35,12 @@ export function Pages({ page, more, turn, top }: {
   </div>
 }
 
-export function OpenFlags({ capture, review, title = 'Open questions' }: FlagActions & { title?: string }) {
+export function OpenFlags({ capture, review, saved, title = 'Open questions' }: FlagActions & { title?: string }) {
   const [page, setPage] = useState(0)
   const top = useRef<HTMLHeadingElement>(null)
   const { value, pending, reload } = useKept(() => pilot.gaps(page), [page])
   useLookAgain(reload, 60_000)
+  useEffect(() => { if (saved) reload() }, [saved])
   return <section className="card">
     <div className="pilot-heading">
       <h3 ref={top} tabIndex={-1}>{title}</h3>
@@ -70,8 +73,10 @@ const steps = {
   completed: ['Reopen goal', 'active', 'Goal reopened.']
 } as const
 
-function GoalRow({ goal, changed, capture }: { goal: Goal; changed: (words: string) => void; capture: FlagActions['capture'] }) {
-  const { busy, run, alert } = useAction(() => changed(''))
+function GoalRow({ goal, changed, capture }: {
+  goal: Goal; changed: (words: string, failure?: ApiError) => void; capture: FlagActions['capture']
+}) {
+  const { busy, run, alert } = useAction(error => changed('', error))
   const [edit, setEdit] = useDraft<GoalChange | undefined>(goal.id, undefined)
   const [step, next, done] = steps[goal.status]
   const field = useFocus<HTMLInputElement>(!!edit && !Object.keys(edit).length)  // Just opened, not found open again.
@@ -126,6 +131,7 @@ function GoalRow({ goal, changed, capture }: { goal: Goal; changed: (words: stri
 
 function Plan({ capture }: { capture: FlagActions['capture'] }) {
   const { value, pending, reload } = useKept(pilot.plan)
+  useLookAgain(reload, 60_000)
   const { press, changed, told } = useRows(value, reload)
   const [title, setTitle] = useDraft('goal', '')
   const action = useAction(reload)
@@ -166,7 +172,7 @@ function Plan({ capture }: { capture: FlagActions['capture'] }) {
 function Literature({ settings }: { settings: () => void }) {
   const { value, pending, reload } = useKept(pilot.papers)
   const { press, changed, told } = useRows(value, reload)
-  const action = useAction(reload)
+  const action = useAction(error => changed('', error))
   if (!value) return pending
   return <section className="card" onClick={press}>
     <div className="pilot-heading">

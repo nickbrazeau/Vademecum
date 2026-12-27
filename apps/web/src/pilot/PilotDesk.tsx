@@ -8,7 +8,7 @@ import { unsaved, watchFields } from '../lib/unsaved'
 import { DirectorDesk } from './DirectorDesk'
 import { SignIn } from './SignIn'
 import { ResidentDesk } from './ResidentDesk'
-import { Hosted, InBrowser, Masthead, SignInAgain, SignOut, SignedOut, clickOnce, pressOnce, problem, refused, useAction, useKept, useLookAgain } from './shared'
+import { Hosted, InBrowser, Masthead, SignInAgain, SignOut, SignedOut, Unanswered, clickOnce, pressOnce, problem, refused, useAction, useKept, useLookAgain } from './shared'
 import './pilot.css'
 
 /** Only this closes an open desk. A check without an answer leaves everything on the page. */
@@ -137,7 +137,7 @@ export function PilotDesk({ quickFlagShortcut }: { quickFlagShortcut: (event: Ke
   const line = signedOut ? <SignInAgain />
     : offline ? 'You’re offline. Everything on this page stays here. Reconnect to save your work.'
       : failed && 'Vademecum is not answering right now. Everything on this page stays here.'
-  return <Hosted.Provider value={true}><SignedOut.Provider value={signedOut}><div className="app pilot" onKeyDown={pressOnce} onClickCapture={clickOnce}>
+  return <Hosted.Provider value={true}><SignedOut.Provider value={signedOut}><Unanswered.Provider value={!!line}><div className="app pilot" onKeyDown={pressOnce} onClickCapture={clickOnce}>
     {!chat && <a className="button small pilot-skip" href="#main">Skip to content</a>}
     <NewerBuild busy={unsaved}> Reload when you are done here.</NewerBuild>
     <div aria-live="polite" className="pilot-line">{line && <p className="offline">{line}</p>}</div>
@@ -154,5 +154,5 @@ export function PilotDesk({ quickFlagShortcut }: { quickFlagShortcut: (event: Ke
       <p className="small muted">Vademecum stores learning records separately for each resident. What your assistant reads here becomes part of your conversation with it, under the terms of your own account.</p>
       {!chat && <About access={access} />}
     </footer>
-  </div></SignedOut.Provider></Hosted.Provider>
+  </div></Unanswered.Provider></SignedOut.Provider></Hosted.Provider>
 }

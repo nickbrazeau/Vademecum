@@ -38,7 +38,7 @@ Only an eligible section of an active source reaches a resident's assistant ([AD
 2. Up to five sections can appear. A build with several words can receive up to 20. The assistant receives a title and a fenced excerpt per section. A long section may yield only part of its text, up to 6,000 characters. Select one to inspect its original text, edition, location, citations and rights. If an expected section is missing, check for a missing paragraph credit or an excluded source. **Curriculum coverage** has a broader search for faculty objectives and examples.
 3. **Put on hold** removes the whole source from matching. Bundles already built on it stop being shown and the resident's assistant builds again. They do not come back when you activate the source again. Activating a new version does the same for the older version.
 
-Abbreviations are linked to their full names in both directions, with plurals and British spellings, so "HFrEF" and "heart failure with reduced ejection fraction" find the same sections. An abbreviation with several meanings is tried with each. To add or correct one, edit the [terminology list](../apps/api/src/vademecum/storage/terminology.tsv). The list only widens a search. It never changes any text.
+Abbreviations are linked to their full names in both directions, with plurals and British spellings, so "HFrEF" and "heart failure with reduced ejection fraction" find the same sections. An abbreviation with several meanings is tried with each. To add or correct one, edit the [terminology list](../apps/api/src/vademecum/storage/terminology.tsv). The desk on your Mac uses the change from its next start. Residents get it with the next release, so [commit it](hosting.md#keep-it-healthy) and run `./scripts/host.sh deploy`. The list only widens a search. It never changes any text.
 
 Capitalization and common question introductions are normalized. A section qualifies when it carries every search word of a short topic or most of a longer one. Local practice comes first. Statements accepted from earlier bundles only fill places left over, and an accepted correction always comes with the source it disputes. No generation runs on the server. The resident's assistant is the only model.
 
@@ -89,7 +89,7 @@ Every version goes, with its readings, the notes about it and what was added bes
 - Vademecum never keeps the file a source came from, so that file stays in your folder. Delete it there as well if nobody may keep it. A long file became several sources, named Part 1 of 3 and so on. Remove each of them.
 - The same words under another title are a source of their own. After the removal the desk names every other source that has a sentence of the text, also in an earlier version. Open each one, and remove it as well if the program may not keep it either. The desk does not find a sentence of fewer than five words, one that says the same in other words, or one that more than 20 sources share, such as a copyright notice. If the connection breaks at that moment, it cannot name any. To find the same passage in other words, search for a telling word of it under **Test a gap topic** and **Search held passages**. The library on your Mac and the hosted one do not sync, so remove the text in both.
 - Bundles built on it stay withdrawn. What they quoted stays in the resident's own records, which you cannot open, until a new bundle takes their place or the resident deletes the question.
-- Backup copies keep the text until they expire. If one has to be put back on the same computer, the text is removed from it again. After a move to a new computer, or if the library itself was lost, remove it again. The same holds for a reader's name.
+- Backup copies keep the text until they expire. If one has to be put back on the same computer, the text is removed from it again. After a move to a new computer, or if the library itself was lost, remove it again. The same holds for a reader's name. A [copy of the library on your Mac](#copy-the-library) keeps the text until you delete that copy.
 - A random sample that had the text counts it as removed and says nothing about the library any more.
 
 ## Bring in a folder
@@ -115,7 +115,7 @@ The optional `--kind` is one of `guideline`, `review`, `note` or `other`. It def
 - Reads text layers from PDF and DOCX, plus UTF-8 text and Markdown. The program excludes presentations, standalone images, figure previews and image OCR. It rejects recognized slide exports, including presentation metadata and typical all-slide PDF layouts. Inspect inputs manually for disguised presentations and patient content. Hidden files, temporary Office files and linked folders are skipped. The browser accepts 10 MiB per document. The folder importer accepts 250 MiB per document with extraction limits of 2,000 units, 8 million characters and 32 million bytes for plain text.
 - Keeps the original files untouched. Each successfully read file is staged on hold. Large documents split into numbered parts of at most 256 passages and 500,000 characters. Each part retains page or section locators. The parts commit together.
 - Checks available space before each item and stops below 2 GiB free. Rerun the same command to resume. Exact byte matches are skipped even after a rename. A changed file with an existing title needs an explicit **New version** or a distinct title.
-- A skipped item is reported by inventory number and reason. Unsupported, unreadable, incomplete, oversized and image-only documents need an approved readable alternative. Partial extraction never silently publishes. Exit code 1 means some items were skipped. A stopped batch preserves completed files.
+- A skipped file is reported by its number and the reason. Its name is only in the list `~/Library/Application Support/Vademecum Director/Skipped-files.txt`. The next import replaces that list. Unsupported, unreadable, incomplete, oversized and image-only documents need an approved readable alternative. Partial extraction never silently publishes. Exit code 1 means some items were skipped. A stopped batch preserves completed files.
 - No automatic model submission, source-folder watcher, original-file upload or resident gap creation occurs. Private flags and exam results have no place in the site index.
 
 ## Import a legacy study-note export
@@ -160,7 +160,18 @@ See [ADR 0045](adr/0045-gap-bundles-built-from-sources.md#the-source-repair-of-d
 
 Status counts internal source states and indexed text eligibility. Verification checks database integrity, foreign keys, source and passage hashes, the search index, exclusions and the absence of presentation and image records. These checks do not evaluate the teaching content. Review every text and its permissions before you choose **Activate source**. Run `./scripts/dev.sh --library --audit` to refresh the [curriculum report](curriculum-coverage.md).
 
-The owner-only data directory is `~/Library/Application Support/Vademecum Director/Library`. Preserve authorized originals separately. A new version of Vademecum may change the library when it first opens it. It says so, and an older Vademecum folder cannot open the library after that. So make a backup before you open it with a new version. Before a backup, stop imports and the desk. Make a consistent SQLite backup of `vademecum-common.sqlite3` with both `.local-director` and `.hosted-pilot` markers. For a fresh director login pair an empty local access store with a copy that has no enrollment rows. Never copy credentials or raw media to another deployment. Restore into a separate owner-only folder and test integrity before switching. Nothing repeats there what happened since that backup, so afterwards put the same sources on hold and remove the same texts once more. Use a checked, text-only copy without sign-ins. See the [rollout gates](hosted-pilot.md#proposed-rollout-gates).
+### Copy the library
+
+The library is the owner-only folder `~/Library/Application Support/Vademecum Director/Library`. Keep the authorized originals somewhere else as well. To copy it:
+
+1. Let every import finish and close the desk with Ctrl-C.
+2. In Finder, open `~/Library/Application Support/Vademecum Director` with **Shift-Command-G**. Select the folder `Library` and choose **File → Duplicate**.
+
+**A new version of Vademecum may change the library when it first opens it.** An older Vademecum folder cannot open the library after that. So Vademecum first puts a copy beside it, in a folder named `Library` with the date and time, and says so.
+
+To go back to a copy, close the desk, give the folder `Library` another name and the copy the name `Library`. Then run `./scripts/dev.sh --library --verify`. If the copy is from before a new version, run this in the older Vademecum folder, because the newer one would change it again. Nothing you did after the copy is in it. Put the same sources on hold and remove the same texts once more.
+
+A copy keeps the texts that you remove later. Delete the copies that you no longer need. Never move one to another computer that serves residents. `./scripts/host.sh library` [sends one](#copy-to-the-hosted-machine) that is checked and holds no sign-in.
 
 ## Copy to the hosted machine
 

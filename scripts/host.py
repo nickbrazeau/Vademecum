@@ -13,8 +13,9 @@
   ./scripts/host.sh people                     who waits to be let in, who is in, and until when
   ./scripts/host.sh enroll director HANDLE     let a registered person in
   ./scripts/host.sh enroll resident HANDLE... --through 2027-06-30
-  ./scripts/host.sh suspend HANDLE...          shut people out at once (resume HANDLE... undoes it)
+  ./scripts/host.sh suspend HANDLE...          shut people out at once
   ./scripts/host.sh graduate HANDLE...         end their access and keep their records
+  ./scripts/host.sh resume HANDLE...           undo either of these two
   ./scripts/host.sh remove HANDLE              delete one person and all their records for good
   ./scripts/host.sh status                     what is running, and what needs you
   ./scripts/host.sh watch --on                 have this Mac look every 15 minutes and tell you (--off ends it)
@@ -225,8 +226,10 @@ def facts() -> list[tuple[bool, str]]:
     awake = re.search(r"^\s*sleep\s+0\b", plugged, re.MULTILINE) is not None
     version = re.search(r"\d+\.\d+", output("limactl", "--version") if shutil.which("limactl") else "")
     lima = version is not None and tuple(map(int, version.group().split("."))) >= (2, 3)
+    apple, node = os.uname().machine == "arm64", shutil.which("npm") is not None
     return [
-        (os.uname().machine == "arm64", "This Mac has an Apple chip, which the machine needs."),
+        (apple, "This Mac has an Apple chip, which the machine needs." if apple
+         else "This Mac has an Intel chip. The machine needs a Mac with an Apple chip."),
         (free >= NEEDED or bool(state()), f"{free // 1024**3} GB of disk is free. Making the machine takes {NEEDED // 1024**3} GB, "
                                           "and it may grow to 20 GB."),
         (vault, "FileVault encrypts the disk, so a stolen Mac gives nothing away." if vault
@@ -236,7 +239,7 @@ def facts() -> list[tuple[bool, str]]:
         (awake, "Plugged in, this Mac does not go to sleep by itself. Closing the lid still puts it to sleep." if awake
          else "This Mac sleeps even when plugged in, and the desk sleeps with it. Change that in System Settings > Battery > Options."),
         (lima, "Lima, which runs the machine, is installed." if lima else "Lima 2.3 or newer is missing. Install it with: brew install lima"),
-        (shutil.which("npm") is not None, "Node is installed, which builds the desk."),
+        (node, "Node is installed, which builds the desk." if node else "Node is missing. It builds the desk. Install it with: brew install node"),
     ]
 
 
@@ -350,13 +353,22 @@ def not_older() -> None:
         raise Stop(OLDER)
 
 
+def named(lock: Path) -> dict[str, str | None]:
+    """The packages in a lock file of npm with their versions, without those that only other computers may need."""
+    packages = json.loads(lock.read_text())["packages"] if lock.exists() else {}
+    return {place: one.get("version") for place, one in packages.items() if place and not one.get("optional")}
+
+
 def deploy(revision: str) -> None:
     need_running()
     if unfinished():
         raise Stop("A restore is not finished. Run ./scripts/host.sh start first.")
     not_older()
     say("Building the desk and the server from this checkout.")
-    run("npm", "run", "build", cwd=ROOT / "apps/web", quiet=True)
+    web = ROOT / "apps/web"
+    if named(web / "package-lock.json") != named(web / "node_modules/.package-lock.json"):
+        run("npm", "ci", "--no-audit", "--no-fund", cwd=web, quiet=True)      # A new folder has none, an older one may have others.
+    run("npm", "run", "build", cwd=web, quiet=True)
     with TemporaryDirectory() as temporary:
         release = Path(temporary) / "release"
         shutil.copytree(KIT, release, ignore=shutil.ignore_patterns("tests", "__pycache__", "machine.yaml"))
@@ -400,6 +412,8 @@ def lock() -> None:
         "# digest of each file. Written by ./scripts/host.sh lock. Anything else is refused.\n"
         + "\n".join(sorted(lines)) + "\n")
     say(f"Recorded {len(lines)} packages in deploy/vm/requirements.txt.")
+    say('Next: git commit -m "Update the packages" deploy/vm/requirements.txt')
+    say("Then: ./scripts/host.sh deploy")
 
 
 # --- the library and the people -------------------------------------------------------------
@@ -662,9 +676,13 @@ def enroll(role: str, handles: list[str], through: str | None, yes: bool = False
             app("vademecum.pilot", "--site", SITE, "enroll", "--role", role, "--handle", handle,
                 *(["--through", through] if through else []))
         except Stop:
-            if handle not in known or known[handle].role in ("", role):
+            person = known.get(handle)
+            if person and person.role == role and person.status != "active":
+                raise Stop(f"This person {'was shut out' if person.status == 'suspended' else 'has graduated'}. "
+                           f"Run ./scripts/host.sh resume {handle} first, then this again.") from None
+            if not person or person.role in ("", role):
                 raise
-            raise Stop(f"This is a {known[handle].role} already, and a role stays for good. To change it, run ./scripts/host.sh remove "
+            raise Stop(f"This is a {person.role} already, and a role stays for good. To change it, run ./scripts/host.sh remove "
                        f"{handle} (deletes their records) or ./scripts/host.sh suspend {handle} (they choose a new handle), and send a "
                        "new code with ./scripts/host.sh invite.") from None
         say(f"{handle} is in as a {role}{f', through {through}' if through else ''}. They can use the desk now.")
@@ -684,7 +702,7 @@ def member(handles: list[str], status: str) -> int:
         else:
             person = next(person for person in everyone() if person.handle == handle)
             if person.over():
-                say(f"{handle} is not suspended any more, but their last day was {person.last}, so their access is still over.")
+                say(f"{handle} is not shut out any more, but their last day was {person.last}, so their access is still over.")
                 say(f"Renew it with ./scripts/host.sh enroll {person.role} {handle} --through 2027-06-30")
             else:
                 say(f"{handle} may sign in again.")
@@ -882,7 +900,7 @@ def survey(row: Callable[[str, str], None]) -> dict[str, str]:
         return {"release": "Vademecum is not installed in the machine yet. Run ./scripts/host.sh create"}
     if age(release) > 60:
         look["release"] = ("This release is more than 60 days old, and its packages do not update by themselves. "
-                           "Update them, run ./scripts/host.sh lock and then ./scripts/host.sh deploy")
+                           "What to do before ./scripts/host.sh lock and deploy is in docs/hosting.md under Update the packages.")
     beside = [KIT / name for name in ("backup.py", "library.py")]   # What the commands here talk to. A release puts them there.
     if told("cat", *(f"/opt/vademecum/bin/{file.name}" for file in beside), check=False) != "".join(map(Path.read_text, beside)).strip():
         look["version"] = ("The machine's own programs are of another version than this folder, so commands from here may not fit them. "

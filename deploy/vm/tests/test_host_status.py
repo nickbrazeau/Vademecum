@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 import plistlib
+import re
 import signal
 import subprocess
 from base64 import b64encode
@@ -83,6 +84,14 @@ def test_every_fault_gets_one_line_with_the_command_that_helps(healthy, capsys, 
     assert host.main(["status"]) == 1
     line, = look(capsys)
     assert what in line and (f"./scripts/host.sh {command}" if command else "journalctl -u 'vademecum-library-*'") in line
+
+
+def test_the_guide_has_the_steps_that_an_old_release_asks_for(healthy, capsys):
+    FAULTS["old release"][0](healthy)
+    assert host.main(["status"]) == 1
+    line, = look(capsys)
+    named = re.search(r"docs/hosting\.md under (.+)\.$", line).group(1)
+    assert f"\n### {named}\n" in (host.ROOT / "docs/hosting.md").read_text()
 
 
 def test_notes_on_library_texts_are_counted_while_they_wait_and_are_no_fault(healthy, capsys):

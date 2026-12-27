@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App'
 import { dayLabel, momentLabel } from '../src/lib/format'
 import { resetHost } from '../src/lib/host'
-import { EMPTY_MAP, FLAG, READ, READY, Refusal, comeBack, hostedServer, insideChat, watchMoves } from './hostedServer'
+import { EMPTY_MAP, FLAG, READ, READY, Refusal, comeBack, holdBack, hostedServer, insideChat, watchMoves } from './hostedServer'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -282,6 +282,39 @@ describe('nothing typed or playing is lost', () => {
     expect(screen.queryByLabelText('Question')).toBeNull()
   })
 
+  it('says where a question is that was saved after its box was closed, and leaves the page and another box as they are', async () => {
+    const asthma = { ...FLAG, id: 'kgf_two', text: 'How is asthma graded?' }
+    const server = hostedServer({ 'POST /api/flags': asthma, '/api/learning-plan': { title: 'My plan', items: [
+      { id: 'plan_1', title: 'Learn about sepsis', origin: 'resident', status: 'active', description: '' }] } })
+    const user = userEvent.setup()
+    render(<App />)
+    await writeQuestion(user, 'How is asthma graded?')
+    const answered = holdBack('POST /api/flags')
+    await user.click(screen.getByRole('button', { name: /Save flag/ }))
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.click(await screen.findByRole('button', { name: /^Flag a question/ }))
+    server.answers['/api/pilot/gaps?page=0'] = { items: [{ flag: asthma, bundle: 'none' }], more: false }
+    await answered()
+    expect(screen.getByText('Flag saved. You will find it on Today with your open questions.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Today', hidden: true })).toBeInTheDocument()
+    expect(box()).toHaveValue('Learn about sepsis')
+    expect(await screen.findByRole('button', { name: asthma.text, hidden: true })).toBeInTheDocument()
+  })
+
+  it('says that a look failed, although a box that was closed says the same of its question', async () => {
+    const server = hostedServer({ 'POST /api/flags': 502 })
+    const user = userEvent.setup()
+    render(<App />)
+    await writeQuestion(user, 'How is asthma graded?')
+    await user.click(screen.getByRole('button', { name: /Save flag/ }))
+    const reason = await screen.findByRole('alert')
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    server.answers['/api/pilot/gaps?page=0'] = 502
+    const refresh = screen.getByRole('button', { name: 'Refresh' })
+    await user.click(refresh)
+    expect(await within(refresh.closest('section')!).findByText(reason.textContent!)).toBeVisible()
+  })
+
   it('opens a closed box again with its words and without the failure of last time', async () => {
     hostedServer({ 'POST /api/flags': 502 })
     const user = userEvent.setup()
@@ -320,6 +353,28 @@ describe('nothing typed or playing is lost', () => {
     await waitFor(() => expect(server.calls.filter(call => call === '/api/learning-plan')).toHaveLength(2))
     expect(await screen.findByLabelText('Personal goal')).toBeVisible()
     expect(screen.getByRole('heading', { name: 'My plan' })).toBeVisible()
+  })
+
+  it.each([401, 502])('keeps the list of titles a director typed when the library is refreshed without an answer (%s)', async (down) => {
+    watchMoves()
+    const source = { id: 'doc_1', title: 'Trial design', version: 1, latest_version: 1, source_kind: 'note', license: 'institution_owned',
+      attribution: 'Training program', revision: 1, passage_count: 1, eligible_count: 1, status: 'active' }
+    const server = hostedServer({ '/api/director/sources': [source], '/api/director/readings': [], '/api/director/readers': ['Dr. Quill'] },
+      { role: 'director' })
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByText('Hold a list'))
+    await user.type(screen.getByLabelText('Titles to hold'), 'Trial design')
+    server.down = down
+    await user.click(screen.getByRole('button', { name: 'Refresh library' }))
+    expect(await screen.findByText(down === 401 ? /^Your sign-in ended\./ : /^Vademecum is not answering right now\. Check/)).toBeVisible()
+    expect(screen.getByLabelText('Titles to hold')).toHaveValue('Trial design')
+    expect(screen.getByText('Names of readers')).toBeVisible()
+    server.down = null
+    server.answers['/api/director/sources'] = [source, { ...source, id: 'doc_2', title: 'Masking' }]
+    await comeBack()
+    expect(await screen.findByText('2 sources')).toBeVisible()
+    expect(screen.getByLabelText('Titles to hold')).toHaveValue('Trial design')
   })
 
   it('keeps a half-written source of the director through a failed check and an ended sign-in', async () => {
@@ -515,6 +570,42 @@ describe('an open page notices news', () => {
     await comeBack()
     expect(screen.getByRole('button', { name: FLAG.text })).toBeVisible()
   })
+
+  const goal = (title: string) => ({ title: 'My plan', items: [{ id: 'plan_1', title, origin: 'resident', status: 'active', description: '' }] })
+  const shelf = (title: string) => ({ entries: [{ id: FLAG.id, topic: title, title, specialty_id: null, reviewed_at: FLAG.created_at, review_count: 1 }] })
+  const flags = (text: string) => [{ ...FLAG, topic: null, text }]
+  it.each([
+    ['the map', '/map', '/api/flags', flags], ['the plan on Today', '/', '/api/learning-plan', goal], ['ArXive', '/arxive', '/api/arxive', shelf]
+  ])('shows on %s what was done in a chat, within a minute and on return, and keeps it when nobody answers', async (_, path, call, saying) => {
+    watchMoves(path)
+    const server = hostedServer({ ...EMPTY_MAP, [call]: saying('Shock') })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    render(<App />)
+    expect(await screen.findByText('Shock')).toBeVisible()
+    server.answers[call] = saying('Sepsis')
+    await later(60_000)
+    expect(await screen.findByText('Sepsis')).toBeVisible()
+    server.answers[call] = saying('Asthma')
+    await comeBack()
+    expect(await screen.findByText('Asthma')).toBeVisible()
+    server.down = 502
+    await comeBack()
+    expect(screen.getByText('Asthma')).toBeVisible()
+  })
+
+  it('fills ArXive after a new sign-in when it was opened without one', async () => {
+    const server = hostedServer({ '/api/arxive': shelf('Shock') })
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(await screen.findByLabelText('Personal goal'), 'Read more')
+    server.down = 401
+    await user.click(screen.getByRole('link', { name: 'ArXive' }))
+    expect(await screen.findByText('Your sign-in ended.')).toBeVisible()
+    server.down = null
+    await comeBack()
+    expect(await screen.findByText('Shock')).toBeVisible()
+    expect(screen.queryByText('Your sign-in ended.')).toBeNull()
+  })
 })
 
 describe('how a resident learns, saved here or by their assistant', () => {
@@ -585,6 +676,32 @@ describe('how a resident learns, saved here or by their assistant', () => {
     expect(sent().map(([, , body]) => body)).toEqual([
       { preferences, replaces: before.preferences }, { preferences, replaces: meanwhile.preferences }])
   })
+
+  it.each([['came late', {}], ['got lost', 502]])(
+    'takes no words while it saves, keeps the next ones and knows its own notes again when the reply %s', async (_, reply) => {
+      const { server, user, notes, minutes, save } = await openSettings()
+      const own = { preferences: 'Short sentences. Mine.', podcast_minutes: 5 }
+      await user.type(notes, ' Mine.')
+      Object.assign(server.answers, { [`PUT ${profile}`]: reply, [profile]: own })
+      const answered = holdBack(`PUT ${profile}`)
+      await user.click(save)
+      // Whatever went in now would be gone with the reply. The field says so by taking nothing, and it keeps the focus.
+      await user.type(notes, ' Lost')
+      await user.type(minutes, '1')
+      expect(notes).toHaveValue(own.preferences)
+      expect(minutes).toHaveValue(5)
+      expect(minutes).toHaveFocus()
+      const loaded = holdBack(profile)
+      await answered()
+      await user.type(notes, ' More.')
+      await loaded()
+      expect(notes).toHaveValue('Short sentences. Mine. More.')
+      expect(screen.queryByText(/They now say/)).toBeNull()
+      server.answers[profile] = meanwhile
+      await comeBack()
+      expect(screen.getByText(/^Your notes were changed meanwhile/)).toHaveTextContent(/They now say: Short sentences\. Tables\.$/)
+      expect(notes).toHaveValue('Short sentences. Mine. More.')
+    })
 })
 
 describe('a cleared gap', () => {
@@ -629,6 +746,23 @@ describe('a cleared gap', () => {
     await user.click(screen.getByRole('button', { name: 'Clear this gap' }))
     expect(await screen.findByRole('heading', { name: 'ArXive' })).toBeVisible()
     expect(screen.getByText('Gap cleared. Topics appear here once all their flags are cleared.')).toBeVisible()
+  })
+
+  it.each([
+    ['cleared', '/tutor', 'Clear this gap', clear], ['reopened on the map', '/map', /^Reopen: /, 'PATCH /api/flags/kgf_one'],
+    ['reopened in ArXive', '/arxive', /^Reopen question: /, 'PATCH /api/flags/kgf_one']
+  ])('leaves a resident on the page they went on to while a question was %s', async (_, path, name, call) => {
+    watchMoves(path)
+    hostedServer({ ...map, ...shelf, [clear]: { id: 'evt_1', reviewed_at: FLAG.created_at, cleared: true }, 'PATCH /api/flags/kgf_one': FLAG })
+    const user = userEvent.setup()
+    render(<App />)
+    if (path === '/tutor') await openQuestion(user)
+    const press = await screen.findByRole('button', { name })
+    const answered = holdBack(call)
+    await user.click(press)
+    await user.click(screen.getByRole('link', { name: 'Today' }))
+    await answered()
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeVisible()
   })
 
   it.each([['/map', 'Improvement Map'], ['/arxive', 'ArXive']])('is read again from %s without another decision', async (path, page) => {
@@ -982,6 +1116,52 @@ describe('when the server does not answer', () => {
     expect(screen.getByLabelText(field)).toHaveValue('ITE')
   })
 
+  it.each([
+    ['the card', 'Add goal', 'POST /api/learning-plan/items'], ['a row of it', 'Complete goal: Read', 'PATCH /api/learning-plan/items/plan_1']
+  ])('gives the reason once when an action in %s and the look after it both fail, and in the list when only the look does', async (_, name, call) => {
+    const read = { id: 'plan_1', title: 'Read', origin: 'resident', status: 'active', description: '' }
+    const server = hostedServer({ [call]: 502, '/api/learning-plan': { title: 'My plan', items: [read] } })
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(await screen.findByLabelText('Personal goal'), 'Write')
+    server.answers['/api/learning-plan'] = 502
+    const press = async (look: number) => {
+      await user.click(screen.getByRole('button', { name }))
+      await waitFor(() => expect(server.calls.filter(made => made === '/api/learning-plan')).toHaveLength(look))
+      await act(() => new Promise(resolve => setTimeout(resolve, 20)))
+      return screen.getAllByText(plain).map(line => line.getAttribute('role'))
+    }
+    expect(await press(2)).toEqual(['alert'])
+    server.answers[call] = {}
+    expect(await press(3)).toEqual(['status'])
+  })
+
+  it.each(['/', '/tutor', '/map', '/arxive', '/settings'])(
+    'lets the frame alone say on %s that nobody answers, and looks again in each card as soon as somebody does', async (path) => {
+      watchMoves(path)
+      const server = hostedServer({ ...EMPTY_MAP, '/api/arxive': { entries: [] },
+        '/api/learner-profile': { preferences: '', podcast_minutes: 5 }, '/api/assistants': { address: 'https://desk.example/mcp', items: [] } })
+      render(<App />)
+      await screen.findByRole('navigation')
+      await waitFor(() => expect(screen.queryAllByText('Loading…')).toEqual([]))
+      const lines = () => screen.queryAllByText(/not answering right now/).map(line => !!line.closest('.pilot-line'))
+      server.down = 502
+      server.calls.length = 0
+      await comeBack()
+      const looks = new Set(server.calls)
+      expect(looks.size).toBeGreaterThan(1)
+      expect(lines()).toEqual([true])
+      server.down = null
+      server.calls.length = 0
+      const loaded = [...looks].filter(call => call !== '/api/pilot/access').map(holdBack)
+      // Only the frame listens to this. The page itself was not left.
+      await act(async () => { window.dispatchEvent(new Event('online')); await new Promise(resolve => setTimeout(resolve, 20)) })
+      expect(new Set(server.calls)).toEqual(looks)
+      expect(lines()).toEqual([])
+      for (const answered of loaded.reverse()) await answered()
+      expect(lines()).toEqual([])
+    })
+
   it('looks again until there is an answer, so that the list is right before a second try', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const server = hostedServer()
@@ -1097,6 +1277,23 @@ describe('a long list of flags', () => {
     expect(heading).toHaveFocus()
   })
 
+  it('keeps a resident’s view of the map as long as nothing in it has changed', async () => {
+    watchMoves('/map')
+    const server = hostedServer({ ...EMPTY_MAP, '/api/flags': flags, '/api/improvement-map': map })
+    const user = userEvent.setup()
+    render(<App />)
+    const view = (await screen.findByRole('group', { name: 'Topic graph' })).firstElementChild!
+    const whole = view.getAttribute('transform')
+    await user.click(press('Zoom in'))
+    const closer = view.getAttribute('transform')
+    expect(closer).not.toBe(whole)
+    await comeBack()
+    expect(view).toHaveAttribute('transform', closer)
+    server.answers['/api/improvement-map'] = { ...map, topics: [...topics, { ...topics[0], topic: 'Asthma' }] }
+    await comeBack()
+    expect(screen.getByRole('button', { name: /^Asthma: 1 open/ })).toBeInTheDocument()
+  })
+
   it('names the topics of the map in the words of the desk, and every specialty that has a color', async () => {
     watchMoves('/map')
     const area = { topic: 'Nephrology', specialty_id: 'nephrology', standing: 'above', note: '', quote: 'Nephrology above', report_id: 'rep_1', report: 'Practice exam', reported_at: 'now' }
@@ -1171,6 +1368,24 @@ describe('goals and scores', () => {
     await user.click(button('Save goal'))
     await waitFor(() => expect(screen.queryByText(/^By /)).toBeNull())
     expect(sent()).toEqual([['PATCH', '/api/learning-plan/items/plan_1', { due_on: '' }]])
+  })
+
+  it('sends only what was changed in a flag, so that newer words from a chat stay', async () => {
+    watchMoves('/map')
+    const plain = { ...FLAG, id: 'kgf_two', text: 'How is asthma graded?', topic: null }
+    hostedServer({ ...EMPTY_MAP, '/api/flags': [FLAG, plain], 'PATCH /api/flags/kgf_one': {}, 'PATCH /api/flags/kgf_two': {} })
+    const user = userEvent.setup()
+    render(<App />)
+    const edit = async (text: string, field: string, words: string) => {
+      await user.click(await screen.findByRole('button', { name: `Edit flag: ${text}` }))
+      await user.type(screen.getByLabelText(field), words)
+      await user.click(screen.getByRole('button', { name: 'Save changes' }))
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull())
+    }
+    await edit(FLAG.text, 'Topic', ' and shock')
+    await edit(FLAG.text, 'Question', ' And next?')
+    await edit(plain.text, 'Topic', ' ')  // A topic of nothing is none.
+    expect(sent().map(([, , body]) => body)).toEqual([{ topic: 'Anaphylaxis and shock' }, { text: `${FLAG.text} And next?` }, {}])
   })
 
   it('folds the objectives of the program below the own goals, with nothing to change them', async () => {
@@ -1398,6 +1613,75 @@ describe('names, focus and announcements', () => {
     expect(within(screen.getByText('Removed.').closest('section')!).getByRole('status')).toHaveTextContent('Removed.')
   })
 
+  it('goes on in the card where something was changed, not in one that still says what was done there', async () => {
+    watchMoves('/map')
+    const server = hostedServer({ ...full, 'DELETE /api/pilot/report-areas/rep_1': 204, 'DELETE /api/flags/kgf_two': 204 })
+    const user = userEvent.setup()
+    const press = async (name: string) => user.click(await screen.findByRole('button', { name }))
+    render(<App />)
+    await press('Remove: Methods, Mock exam')
+    server.answers['/api/improvement-map'] = { topics: [], report_areas: full['/api/improvement-map'].report_areas.slice(1) }
+    await press('Delete report line: Methods, Mock exam')
+    await waitFor(() => expect(screen.getByText(/Second exam/).closest('li')).toHaveFocus())
+    await press(`Edit flag: ${second.text}`)
+    await press('Remove flag')
+    server.answers['/api/flags'] = full['/api/flags'].filter(flag => flag.id !== 'kgf_two')
+    await press('Delete flag and its learning history')
+    await waitFor(() => expect(screen.getByText(cleared.text).closest('li')).toHaveFocus())
+    expect(screen.getAllByText('Removed.')).toHaveLength(2)
+  })
+
+  it.each([
+    ['a goal that was completed', '/', 'PATCH /api/learning-plan/items/plan_1', ['Complete goal: Read about sepsis']],
+    ['a goal that was removed', '/', 'DELETE /api/learning-plan/items/plan_1', ['Remove: Read about sepsis', 'Delete goal: Read about sepsis']],
+    ['a flag', '/map', 'DELETE /api/flags/kgf_one', [`Edit flag: ${FLAG.text}`, 'Remove flag', 'Delete flag and its learning history']],
+    ['an exam result', '/map', 'DELETE /api/board-scores/score_1', ['Remove: ', 'Delete result: '].map(step => `${step}ITE, 24, ${dayLabel('2026-05-12')}`)],
+    ['a report line', '/map', 'DELETE /api/pilot/report-areas/rep_1', ['Remove: Methods, Mock exam', 'Delete report line: Methods, Mock exam']]
+  ])('goes on in the card, which gives the reason, when the reply about %s got lost', async (_, path, call, steps) => {
+    watchMoves(path)
+    const { items } = full['/api/learning-plan'], { report_areas } = full['/api/improvement-map']
+    const rows = (from: number, to: number) => ({ '/api/flags': [FLAG, second].slice(from, to), '/api/board-scores': full['/api/board-scores'].slice(from, to),
+      '/api/learning-plan': { title: 'My plan', items: items.slice(from, to) }, '/api/improvement-map': { topics: [], report_areas: report_areas.slice(from, to) } })
+    const user = userEvent.setup()
+    for (const left of [1, 0]) {
+      const server = hostedServer({ ...full, ...rows(0, 1 + left), [call]: 502 })
+      const { unmount } = render(<App />)
+      for (const [n, name] of steps.entries()) {
+        const press = await screen.findByRole('button', { name })
+        if (n === steps.length - 1) Object.assign(server.answers, rows(1, 1 + left))
+        await user.click(press)
+      }
+      await waitFor(() => expect(screen.queryByRole('button', { name: steps[0] })).toBeNull())
+      const reason = await screen.findByRole('alert')
+      expect(reason).toHaveTextContent('Vademecum is not answering right now.')
+      await waitFor(() => expect(left ? reason.closest('section')!.querySelector('li') : reason).toHaveFocus())
+      unmount()
+    }
+  })
+
+  it.each([
+    ['a row', 'Complete goal: Read about sepsis', 'PATCH /api/learning-plan/items/plan_1', '/', '/api/learning-plan'],
+    ['a form', 'Save result', 'POST /api/board-scores', '/map', '/api/board-scores']
+  ])('moves no focus after a failure in %s when the pressed button is still there, however late the next answer comes', async (_, name, call, path, list) => {
+    watchMoves(path)
+    const server = hostedServer({ ...full, [call]: 502 })
+    const user = userEvent.setup()
+    render(<App />)
+    if (path === '/map') for (const field of ['Exam', 'Score or result']) await user.type(await screen.findByLabelText(field), '61')
+    const press = await screen.findByRole('button', { name })
+    server.answers[list] = 502
+    await user.click(press)
+    expect(await screen.findByRole('alert')).toBeVisible()
+    act(() => (document.activeElement as HTMLElement).blur())  // As on a phone, where a tap gives a button no focus.
+    await comeBack()
+    server.answers[list] = full[list as keyof typeof full]
+    const looks = server.calls.filter(made => made === list).length
+    await comeBack()
+    expect(server.calls.filter(made => made === list).length).toBeGreaterThan(looks)
+    expect(press).toBeInTheDocument()
+    expect(document.body).toHaveFocus()
+  })
+
   it('goes on at the row of a flag that was saved, and says so', async () => {
     watchMoves('/map')
     const server = hostedServer({ ...full, 'PATCH /api/flags/kgf_two': {} })
@@ -1484,6 +1768,35 @@ describe('names, focus and announcements', () => {
     expect(box()).toHaveFocus()
     expect(server.calls).toContain('/api/flags/kgf_one/bundle/podcast')
   })
+
+  it.each([['came', 204], ['got lost', 502]])(
+    'goes on at the words that a topic was shared when the reply %s, unless something is being typed by then', async (_, reply) => {
+      const board = '/api/pilot/review-topics', topics = { topics: [], choices: ['Cardiology'], demo: false, shared: false }
+      const user = userEvent.setup()
+      const open = async () => user.click(await screen.findByRole('button', { name: /^See what other learners/ }))
+      const done = () => screen.getByText('You’ve contributed this week.')
+      for (const typing of [false, true]) {
+        const server = hostedServer({ [board]: topics, [`POST ${board}`]: reply }, { review_topics: true })
+        const { unmount } = render(<App />)
+        await open()
+        await user.selectOptions(await screen.findByRole('combobox', { name: /^Share one topic/ }), 'Cardiology')
+        const answered = holdBack(`POST ${board}`)
+        await user.click(screen.getByRole('button', { name: 'Share my topic' }))
+        server.answers[board] = { ...topics, shared: true }
+        const goal = screen.getByLabelText('Personal goal')
+        if (typing) await user.click(goal)
+        await answered()
+        expect(typing ? goal : done()).toHaveFocus()
+        unmount()
+      }
+      render(<App />)
+      const loaded = holdBack(board)
+      await open()
+      act(() => (document.activeElement as HTMLElement).blur())  // As on a phone, where a tap gives a button no focus.
+      await loaded()
+      expect(done()).toBeVisible()
+      expect(document.body).toHaveFocus()
+    })
 
   it('announces what happened to the bundle of an open question', async () => {
     const bundle = '/api/flags/kgf_one/bundle'

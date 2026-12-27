@@ -33,7 +33,8 @@ export function QuickFlagDialog({
 }: {
   open: boolean
   onClose: () => void
-  onSaved: (flag: Flag) => void
+  /** `closed` if the box was put away before the answer came. */
+  onSaved: (flag: Flag, closed: boolean) => void
   hosted?: boolean
   initialText?: string
 }) {
@@ -77,9 +78,10 @@ export function QuickFlagDialog({
       setText('')
       setTopic('')
       // The hosted desk takes a saved box off the page. Closed before that, it gives the focus back to where it came from.
+      const closed = !dialogRef.current!.hasAttribute('open')
       shut(dialogRef.current!)
-      onSaved(flag)
-      onClose()
+      onSaved(flag, closed)
+      if (!closed) onClose()
     } catch (error) {
       // The draft is deliberately kept: a failed save must not cost the words.
       setFailure(

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { inChat } from '../lib/host'
 import { pilot } from '../lib/pilot'
 import { useAction, useKept } from './shared'
@@ -31,6 +31,10 @@ function Board({ capture }: Props) {
   const [choice, choose] = useState('')
   const [example, showExample] = useState(false)
   const action = useAction(reload)
+  // The form goes once its topic is shared, and the focus with it.
+  const asked = useRef(false)
+  const told = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (asked.current && document.activeElement === document.body) told.current?.focus() }, [value?.shared])
   if (!value) return pending
   const { topics, shared, choices, demo } = value
   return <div className="review-topic-board">
@@ -48,9 +52,10 @@ function Board({ capture }: Props) {
       </>}
     </>}
     <p className="small muted">Viewing shares nothing. Only broad topics appear, without names, questions, scores or rankings.</p>
-    {shared ? <p role="status" className="small">You’ve contributed this week.</p> :
+    {shared ? <p ref={told} role="status" tabIndex={-1} className="small">You’ve contributed this week.</p> :
       choices.length ? <form className="review-topic-opt-in" onSubmit={e => {
         e.preventDefault()
+        asked.current = true
         if (choice) void action.run(async () => {
           await pilot.shareTopic(choice)
           choose('')

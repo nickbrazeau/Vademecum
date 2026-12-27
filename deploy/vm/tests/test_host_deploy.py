@@ -1,8 +1,10 @@
 """A release is named after the commit it was built from, and only after that commit."""
 
 import io
+import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -13,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 from vademecum.db import COMMON_DATABASE_FILENAME
 
-from deploy.vm.tests.stand_in import founded, nothing_real, vm  # noqa: F401
+from deploy.vm.tests.stand_in import KIT, founded, nothing_real, vm  # noqa: F401
 from scripts import host
 
 FILES = {"apps/api/src/one.py": "one", "apps/api/pyproject.toml": "", "apps/mcp/src/two.py": "two", "apps/mcp/pyproject.toml": "",
@@ -118,6 +120,79 @@ def test_making_the_machine_and_installing_a_release_start_no_watch(vm, checkout
     for command in ("create", "deploy"):
         assert host.main([command]) == 0
     assert not host.AGENT.exists() and not any("launchctl" in line for line in vm.ran)
+
+
+@pytest.mark.parametrize(("there", "steps"), [
+    (None, ["npm ci --no-audit --no-fund", "npm run build"]),
+    ("7.1.0", ["npm ci --no-audit --no-fund", "npm run build"]),
+    ("7.2.0", ["npm run build"]),
+], ids=["none, as in a new folder", "older ones", "the same"])
+def test_the_desk_is_built_with_the_web_packages_that_this_version_names(vm, checkout, there, steps):
+    web = checkout / "apps/web"
+    named = {"": {}, "node_modules/vite": {"version": "7.2.0"}, "node_modules/for-linux": {"version": "1.0.0", "optional": True}}
+    (web / "package-lock.json").write_text(json.dumps({"packages": named}))
+    if there:
+        (web / "node_modules").mkdir()
+        (web / "node_modules/.package-lock.json").write_text(json.dumps({"packages": {"node_modules/vite": {"version": there}}}))
+    vm.says["npm ci"] = ""
+    assert host.main(["deploy", "--anyway"]) == 0
+    assert [line for line in vm.ran if line.startswith("npm")] == steps
+
+
+def test_new_versions_of_the_packages_reach_the_machine_with_the_commands_that_lock_prints(vm, checkout, monkeypatch, capsys):
+    """The list that it writes belongs to a commit, and `deploy` takes only what is in one."""
+    kit = checkout / "deploy/vm"
+    kit.mkdir(parents=True)
+    for name in ("requirements.txt", "vademecum.env"):
+        shutil.copy(KIT / name, kit)
+    git(checkout, "add", ".")
+    git(checkout, "commit", "--quiet", "--message", "the packages")
+    monkeypatch.setattr(host, "KIT", kit)
+    monkeypatch.setattr(host, "wheels", lambda folder: [(folder / f"vademecum_{name}-1.whl").touch() for name in ("api", "mcp")])
+    report = [{"metadata": {"name": "One", "version": "2.0"}, "download_info": {"url": url, "archive_info": {"hashes": {"sha256": "ab"}}}}
+              for url in ("https://files.pythonhosted.org/one.whl", "file:///api.whl", "file:///mcp.whl")]
+    vm.says |= {"pip freeze": "one==2.0", "--dry-run": json.dumps({"install": report}), "/root/lock": ""}
+
+    assert host.main(["lock"]) == 0 and "one==2.0 --hash=sha256:ab\n" in (kit / "requirements.txt").read_text()
+    commit, deploy = re.findall(r": ((?:git|\./scripts/host\.sh) .+)", capsys.readouterr().out)
+    with pytest.raises(host.Stop, match="Nothing was built"):
+        host.main(deploy.split()[1:])
+    git(checkout, *shlex.split(commit)[1:])
+    assert host.main(deploy.split()[1:]) == 0 and installed(vm).endswith(git(checkout, "rev-parse", "--short", "HEAD"))
+    guide = (KIT.parents[1] / "docs/hosting.md").read_text()
+    assert f"```sh\n./scripts/host.sh lock\n{commit}\n{deploy}\n```" in guide
+
+
+def test_the_guide_updates_the_packages_that_the_tests_on_github_install():
+    install = '-e "apps/api[dev,voices]" -e apps/mcp\n'
+    assert all(install in (KIT.parents[1] / place).read_text() for place in (".github/workflows/ci.yml", "docs/hosting.md"))
+
+
+@pytest.mark.parametrize(("page", "words"), [
+    ("director-library.md", "terminology.tsv"), ("adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md", "medical_words.tsv")])
+def test_who_changes_a_word_list_is_told_that_residents_get_it_with_a_release(page, words):
+    """Both lists are part of the program. Without a release a corrected word goes on being said wrongly, and nobody knows why."""
+    lines = (KIT.parents[1] / "docs" / page).read_text().splitlines()
+    assert any(words in line and "`./scripts/host.sh deploy`" in line for line in lines)
+
+
+def test_each_fact_about_this_mac_has_other_words_when_it_is_not_so(vm, monkeypatch):
+    """Or `check` says of a new Mac, behind the word look, that Node is installed."""
+    def facts(chip: str, free: int, programs: str | None, *said: str) -> list[tuple[bool, str]]:
+        vm.says |= dict(zip(("fdesetup", "socketfilterfw", "pmset", "limactl --version"), said, strict=True))
+        monkeypatch.setattr(host.os, "uname", lambda: SimpleNamespace(machine=chip))
+        monkeypatch.setattr(host.shutil, "disk_usage", lambda _: SimpleNamespace(free=free))
+        monkeypatch.setattr(host.shutil, "which", lambda _: programs)
+        return host.facts()
+
+    good = facts("arm64", host.NEEDED, "/stand-in", "FileVault is On.", "Firewall is enabled.", "AC Power:\n sleep 0", "limactl version 2.3.1")
+    bad = facts("x86_64", host.NEEDED - 1, None, "FileVault is Off.", "Firewall is disabled.", "AC Power:\n sleep 1", "")
+    assert [fine for fine, _ in good + bad] == [True] * 7 + [False] * 7
+    assert not {text for _, text in good} & {text for _, text in bad}
+    with pytest.raises(host.Stop) as reason:
+        host.create("")
+    assert "brew install lima" in str(reason.value) and "brew install node" in str(reason.value)
+    assert "\nbrew install python@3.13 node lima\n" in (host.ROOT / "docs/hosting.md").read_text()
 
 
 def test_the_check_and_the_guide_name_the_free_disk_that_making_the_machine_takes(vm, monkeypatch):

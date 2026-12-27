@@ -67,8 +67,9 @@ function Listen({ flag, audio }: { flag: PastGap; audio: Recording }) {
   if (inChat()) return <InBrowser>The audio is ready. Open Vademecum in your browser to listen.</InBrowser>
   return <>
     {sound ? <>
-      <audio ref={player} tabIndex={0} controls autoPlay src={sound} className="podcast-audio" aria-label="Podcast" />
+      {/* Above the player, whose own controls would take the second click of a double click on Listen and stop it. */}
       <p><a className="button small" href={sound} download={`${(flag.topic || 'Podcast').replace(/[^\w -]+/g, ' ').trim()}.mp3`}>Save the audio</a></p>
+      <audio ref={player} tabIndex={0} controls autoPlay src={sound} className="podcast-audio" aria-label="Podcast" />
     </> : <button className="button small" disabled={action.busy}
       onClick={() => void action.run(async () => setSound(URL.createObjectURL(await pilot.podcast(flag.id))))}>
       {action.busy ? 'Loading…' : 'Listen'}
@@ -174,7 +175,7 @@ function Reading({ gap, back, cleared, settings }: Leaving & { gap: PastGap }) {
     {state === 'open' && <>
       <div className="actions">
         <button className={bundle?.status === 'ready' ? 'button primary' : 'button'} disabled={action.busy}
-          onClick={() => void action.run(async () => cleared((await pilot.clearGap(gap.id)).reviewed_at !== null))}>Clear this gap</button>
+          onClick={() => void action.run(() => pilot.clearGap(gap.id), done => cleared(done.reviewed_at !== null))}>Clear this gap</button>
       </div>
       {action.alert}
       <p className="muted small">Only you decide when to clear this gap. Nothing here is graded. To build a bundle, your
