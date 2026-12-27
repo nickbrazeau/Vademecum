@@ -10,7 +10,7 @@
 
 
 - Status: accepted
-- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) and [ADR 0047](0047-hosted-in-a-virtual-machine-behind-a-tunnel.md). The hosted service also keeps model keys out of the application, limits use to general learning questions and keeps free text out of logs.
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) and [ADR 0047](0047-hosted-in-a-virtual-machine-behind-a-tunnel.md). The hosted service holds no model key. It is for general learning questions only. Logs contain no free text.
 - Date: 2026-08-29
 - Related: [0003](0003-data-directory-layout.md), [0005](0005-sqlite-and-hand-rolled-migrations.md)
 
