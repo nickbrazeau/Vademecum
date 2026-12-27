@@ -936,7 +936,7 @@ describe('the card in a chat', () => {
 
 describe('who is not let in, and who has left', () => {
   const access = '/api/pilot/access'
-  const welcome = { role: 'resident', program: 'Training', access_ends_at: '2030-07-01T00:00:00+00:00', ended: false }
+  const welcome = { role: 'resident', program: 'Training', last_day: '2030-06-30', ended: false }
 
   it('says in the server’s words that a program has not let someone in yet, and opens by itself', async () => {
     const waiting = 'You are signed in, but your program has not let you in yet. Tell them the handle you chose. This page opens by itself.'
@@ -961,7 +961,7 @@ describe('who is not let in, and who has left', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/^Your access has ended\. You can still download or delete your records\.$/)
     expect(screen.getByRole('banner')).toContainElement(screen.getByRole('button', { name: 'Sign out' }))
     expect(screen.queryByRole('navigation')).toBeNull()
-    expect(screen.queryByText(/Access ends/)).toBeNull()
+    expect(screen.queryByText(/access lasts/)).toBeNull()
     expect(screen.getAllByText('Export or delete my records')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Download JSON' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Download JSON' }))
@@ -977,7 +977,7 @@ describe('who is not let in, and who has left', () => {
     const server = hostedServer({ [access]: welcome })
     render(<App />)
     // Midnight of the first of July in London is still June in America.
-    expect(await screen.findByText(/^Access ends (Jun 30|Jul 1), 2030\. Download your records before then\.$/)).toBeVisible()
+    expect(await screen.findByText('Your access lasts through 30 June 2030. Download your records by then.')).toBeVisible()
     server.answers[access] = { ...welcome, ended: true }
     await comeBack()
     expect(await screen.findByText(/^Your access has ended/)).toBeVisible()
@@ -999,7 +999,7 @@ describe('who is not let in, and who has left', () => {
   it('sends a resident from a chat to the browser desk to download their records before the last day', async () => {
     const { opened } = insideChat(hostedServer({ [access]: welcome }))
     render(<App />)
-    const line = await screen.findByText(/^Access ends .+ Open Vademecum in your browser to download your records before then\.$/)
+    const line = await screen.findByText(/^Your access lasts through .+ Open Vademecum in your browser to download your records by then\.$/)
     expect(screen.queryByText('Export or delete my records')).toBeNull()
     opened({ app: 'vademecum', view: 'today', in_browser: 'https://desk.example' })
     expect(await within(line).findByRole('link', { name: 'https://desk.example' })).toBeVisible()

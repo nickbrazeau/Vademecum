@@ -293,11 +293,12 @@ async def test_the_health_address_knows_when_the_records_cannot_be_reached(hoste
         assert (await web.get("/health")).json() == {"status": "ok"}
     assert len(asked) <= 1                                       # However often a stranger asks.
     monkeypatch.setattr(server, "HEALTH_SECONDS", 0)
-    monkeypatch.setattr(server, "HEALTH_PATIENCE", 0.05)
     for down in (True, "silent"):
+        monkeypatch.setattr(server, "HEALTH_PATIENCE", 0.05)
         with anyio.fail_after(10):                               # A service that says nothing must not keep the caller waiting.
             reply = await web.get("/health")
         assert reply.status_code == 503 and reply.json() == {"status": "unavailable"}
         assert (await gateway[0].get("/health")).status_code == 200   # A personal copy speaks for itself only.
         down = False
+        monkeypatch.setattr(server, "HEALTH_PATIENCE", 10)       # A busy computer is no silent service.
         assert (await web.get("/health")).status_code == 200

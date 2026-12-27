@@ -1,6 +1,7 @@
 # ADR 0022 — The Case Series hub
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-03
 - Extends: [0007](0007-source-intake-verification-and-public-literature.md), [0015](0015-two-vademecums-that-sync.md), [0018](0018-builds-on-a-timer.md)
 

@@ -1,6 +1,7 @@
 # ADR 0012 — A local product each learner installs
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-09-30
 - Amends: [0009](0009-hosted-personal-workspaces-chatgpt-is-the-model.md),
   [0010](0010-tenancy-by-workspace-per-learner.md), [0011](0011-the-desk-through-the-gateway.md)

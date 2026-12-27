@@ -10,7 +10,7 @@ Use a fresh demo with fictional material only. Keep credentials, patient informa
 
 ## 1. Open both desks
 
-From the Vademecum checkout on `ParallelProcessV2`, run this in an interactive terminal and keep it open.
+From the checkout this guide is in, run this in an interactive terminal and keep it open.
 
 ```sh
 ./scripts/dev.sh --pilot
@@ -74,7 +74,7 @@ pbcopy < docs/pilot-reference-questions.tsv
 ## 4. Check usability and finish safely
 
 - [ ] **20 · Both** — Narrow each window to about 390 px. Verify navigation, reading and source controls remain usable without horizontal scrolling. Use Tab and Enter to open **Flag a gap** as the resident. Escape closes it without saving.
-- [ ] **21 · Resident** — In the footer, select **Export or delete my records → Download JSON**. Open the file locally. Following this script exactly, expect four flags, one learning event, one exam area, one board score, one learner profile and one gap bundle. The bundle holds source titles and the quotes it used. No other director library text should be included.
+- [ ] **21 · Resident** — In the footer, select **Export or delete my records → Download JSON**. Open the file locally. Following this script exactly, expect four flags, two goals, one learning event, one exam area, one board score, one learner profile and one gap bundle. The bundle holds source titles and the quotes it used. No other director library text should be included.
 - [ ] **22 · Optional, disposable demo only** — After export, open **Delete my workspace**. Confirm the delete button stays disabled until you type `delete everything`. Select **Permanently delete my records**. The resident is signed out and the director still sees **Methods handout**.
 - [ ] **23 · Finish** — Press **Ctrl-C** in the original terminal. Confirm **Demo closed and temporary workspaces removed.** Close both windows. Remove the downloaded demo JSON separately, since it survives shutdown.
 

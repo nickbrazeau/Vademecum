@@ -1,6 +1,7 @@
 # ADR 0028 — The owner's feedback of 5 October
 
 - Status: accepted; amended by ADR 0029 (ChatGPT voice now calls the Socratic tools)
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-06
 - Extends: [0024](0024-flashcards-and-chosen-tabs.md), [0026](0026-feedback-october.md), [0027](0027-podcast-audio-in-the-cloud-copy.md)
 - Amends: [0024](0024-flashcards-and-chosen-tabs.md) on scheduling: the owner asked for spaced repetition, so "nothing is due" no longer holds for flashcards.

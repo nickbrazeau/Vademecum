@@ -1,6 +1,7 @@
 # ADR 0031 — A learner model behind the Improvement Map, and what to study next
 
 - Status: accepted
+- Hosted service: replaced by ADR 0041 on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-08
 - Phase two (pedagogy) of the owner's plan. Builds on ADR 0020 (exam reports), 0023 (board
   bank), 0024 and 0028 (flashcards and spacing), 0025 (Socratic tutor) and 0026 (strong and

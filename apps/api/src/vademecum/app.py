@@ -10,12 +10,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import Request
@@ -1035,14 +1036,17 @@ def create_app(
 
         @app.get("/{path:path}", include_in_schema=False)
         async def spa(path: str) -> Response:
-            """Serve built files; fall back to the shell for client routes."""
+            """Serve built files; fall back to the shell for client routes. A wrong address under /api is no page."""
+            if f"/{path}".startswith(f"{API_PREFIX}/"):
+                raise HTTPException(404)
             # The shell and anything unhashed (the service worker, the manifest) are asked
             # for afresh every time: a browser that reused a stored page kept showing an old
             # app after an update (feedback of 8 October). Hashed build files under /assets
             # are immutable and cached as before.
             fresh = {"Cache-Control": "no-cache"}
-            candidate = (dist / path).resolve()
-            if path and dist in candidate.parents and candidate.is_file():
+            named = dist / path
+            candidate = named.resolve() if os.path.isfile(named) else dist  # Any name may come here, also one no file can have.
+            if dist in candidate.parents:
                 return FileResponse(candidate, headers=fresh)
             return FileResponse(dist / "index.html", headers=fresh)
 

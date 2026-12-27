@@ -110,7 +110,7 @@ For an export containing one Markdown folder per specialty and an optional `_fig
   --confirm-rights
 ```
 
-The importer preserves headings and sections. It appends the specialty to distinguish identical titles. It removes private page identifiers and discards figure references without opening the linked files. **Original citations** contains historical text metadata on the director desk. An article reference to a slide or image never authorizes use of its content.
+The importer preserves headings and sections. It appends the specialty to distinguish identical titles. It leaves out the page ids of the personal workspace and discards figure references without opening the linked files. **Original citations** contains historical text metadata on the director desk. An article reference to a slide or image never authorizes use of its content.
 
 Before **Activate source**, review the article, check for patient details and confirm permission for assistant use. The rights label records what the director declared. A historical citation alone establishes neither permission nor accuracy.
 
@@ -140,9 +140,9 @@ See [ADR 0045](adr/0045-gap-bundles-built-from-sources.md#the-source-repair-of-d
 ./scripts/dev.sh --library --verify
 ```
 
-Status counts internal source states and indexed text eligibility. Verification checks database integrity, foreign keys, source and passage hashes, the search index, exclusions and the absence of presentation and image records. It cannot certify clinical quality or detect all sensitive information. Run `./scripts/dev.sh --library --audit` to refresh the [curriculum report](curriculum-coverage.md).
+Status counts internal source states and indexed text eligibility. Verification checks database integrity, foreign keys, source and passage hashes, the search index, exclusions and the absence of presentation and image records. These checks do not evaluate the teaching content. Review every text and its permissions before you choose **Activate source**. Run `./scripts/dev.sh --library --audit` to refresh the [curriculum report](curriculum-coverage.md).
 
-The owner-only data directory is `~/Library/Application Support/Vademecum Director/Library`. Preserve authorized originals separately. Before a backup, stop imports and the desk. Make a consistent SQLite backup of `vademecum-common.sqlite3` with both `.local-director` and `.hosted-pilot` markers. For a fresh director login pair an empty local access store with a copy that has no enrollment rows. Never copy credentials or raw media to another deployment. Restore into a separate owner-only folder, reapply exclusions and test integrity before switching. Use a sanitized snapshot only. See the [rollout gates](hosted-pilot.md#proposed-rollout-gates).
+The owner-only data directory is `~/Library/Application Support/Vademecum Director/Library`. Preserve authorized originals separately. Before a backup, stop imports and the desk. Make a consistent SQLite backup of `vademecum-common.sqlite3` with both `.local-director` and `.hosted-pilot` markers. For a fresh director login pair an empty local access store with a copy that has no enrollment rows. Never copy credentials or raw media to another deployment. Restore into a separate owner-only folder, reapply exclusions and test integrity before switching. Use a checked, text-only copy without sign-ins. See the [rollout gates](hosted-pilot.md#proposed-rollout-gates).
 
 ## Copy to the hosted machine
 

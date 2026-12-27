@@ -197,8 +197,10 @@ describe("inside ChatGPT's bridge", () => {
 
   it('reports a host that stops answering as unreachable', async () => {
     markInChat()
-    vi.stubGlobal('openai', { callTool: vi.fn(async () => ({})) })
-    await expect(api.health()).rejects.toMatchObject({ message: NO_ANSWER })
+    for (const answer of [{}, { structuredContent: { ok: false, status: 0 } }]) {
+      vi.stubGlobal('openai', { callTool: vi.fn(async () => answer) })
+      await expect(api.health()).rejects.toMatchObject({ message: NO_ANSWER })
+    }
     vi.stubGlobal('openai', { callTool: vi.fn(async () => { throw new Error('gone') }) })
     await expect(api.health()).rejects.toBeInstanceOf(ApiError)
     await expect(api.health()).rejects.toMatchObject({ kind: 'unreachable', message: NO_ANSWER })

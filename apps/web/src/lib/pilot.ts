@@ -6,7 +6,8 @@ import { update } from './normalize'
 export interface Access {
   role: 'resident' | 'director'
   program: string
-  access_ends_at: string | null
+  /** The last full day of access, as YYYY-MM-DD. */
+  last_day: string | null
   /** A resident whose access has ended may still download and delete their records, and nothing else. */
   ended: boolean
   /** Whether this server looks for papers, and whether the program uses the weekly topics. */

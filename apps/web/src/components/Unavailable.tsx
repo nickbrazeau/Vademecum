@@ -15,8 +15,8 @@ export function Unavailable({ error, onRetry }: { error: ApiError; onRetry?: () 
       <p>{hosted ? problem(error) : error.message}</p>
       {error.kind === 'unreachable' && !hosted && !inChat() ? (
         <p className="muted">
-          This page is showing from the offline shell. Your saved work is on Source and is
-          untouched.
+          Your browser is showing its own copy of this page. What you saved before is still there
+          when Vademecum answers again.
         </p>
       ) : null}
       {onRetry ? (

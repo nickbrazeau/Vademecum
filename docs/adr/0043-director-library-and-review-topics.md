@@ -10,7 +10,7 @@ The local launcher uses an owner-only directory and a dedicated site, separate f
 
 The operator explicitly selects a folder and confirms rights and attribution. No HTTP endpoint accepts a local filesystem path. The importer reads one document at a time and stages the parts in one transaction. A per-site file digest handles retries. Title conflicts require editorial review. The [operator guide](../director-library.md) describes size limits and recovery.
 
-An exported study note becomes an attributed source with an editorial specialty label. Private page identifiers and embedded image links never enter the search index. Director-only citations and figure references are linked by section and paragraph. Images are stored by content digest outside the checkout. A preview checks the site and digest and removes embedded file metadata. Historical sources are not evidence judgments. Each imported note and revision requires explicit article and rights review at publication. No publication copies material to a deployed program.
+An exported study note becomes an attributed source with an editorial specialty label. The page ids of the personal workspace and embedded image links never enter the search index. Director-only citations and figure references are linked by section and paragraph. Images are stored by content digest outside the checkout. A preview checks the site and digest and removes embedded file metadata. Historical sources are not evidence judgments. Each imported note and revision requires explicit article and rights review at publication. No publication copies material to a deployed program.
 
 ## Optional topics on Today
 

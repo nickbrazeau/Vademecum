@@ -1148,9 +1148,10 @@ def test_of_two_builds_at_once_one_passes_and_an_abandoned_one_changes_nothing(p
     gap = ready_bundle(pilot)
     path, h, old = f"/api/flags/{gap}", auth("learner"), shown(pilot, gap)
     first, second = (start(pilot, gap).json()["turn"] for _ in range(2))
-    assert pilot.post(path + "/bundle", headers=h, json=build(first)).json()["error"]["code"] == "turn_closed"
-    assert pilot.post(path + "/bundle", headers=h, json=build(second)).json()["status"] == "needs_check"
-    abandoned = opened(pilot, gap)["turn"]
+    assert pilot.post(path + "/bundle", headers=h, json=build(first)).json()["status"] == "needs_check"  # Asking again closed nothing.
+    other = build(second, explanation=NEWER)
+    assert pilot.post(path + "/bundle", headers=h, json=other).json()["error"]["code"] == "turn_closed"  # Only one answer counts.
+    abandoned, _ = (opened(pilot, gap)["turn"] for _ in range(2))
     assert send(pilot, gap, explanation=NEWER).json()["status"] == "needs_check"  # Another conversation starts anew.
     late = pilot.post(path + "/bundle/check", headers=h, json={"turn": abandoned, "corrections": [], "missing": []})
     assert late.status_code == 409 and shown(pilot, gap) == old and states(pilot, gap) == ("ready", ["ready", "unchecked"])

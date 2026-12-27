@@ -1,6 +1,7 @@
 # ADR 0017 — Foris: Vademecum's always-awake copy in a Cloudflare container
 
 - Status: accepted (built; deployed by the owner with their own account)
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026, and by [ADR 0047](0047-hosted-in-a-virtual-machine-behind-a-tunnel.md) as the place it runs. This record holds for the personal copy only.
 - Date: 2026-10-02
 - Vocabulary: first called "Foris"; renamed **Foris** on 2026-10-03, with the Mac as **Domi**. The Worker's address, secret names and the deploy folder keep the old word.
 - Implements the open choice in: [0015](0015-two-vademecums-that-sync.md)

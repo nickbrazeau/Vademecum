@@ -333,8 +333,11 @@ async def test_a_resident_reads_what_an_assistant_can_see_and_change_before_appr
     web = hosted[0]
     request_id = await start_authorization(web, (await register(web))["client_id"], pkce()[1])
     page = " ".join((await web.get("/consent", params={"request": request_id})).text.split())
-    assert "can read your flags, learning plan, exam scores and learning notes, and library texts for your gaps." in page
-    assert "It can add, change and clear flags, change your plan and your learning notes, and add exam scores." in page
+    assert ("can read your flags, study bundles, learning plan, learning history, exam scores and learning notes, "
+            "and library texts for your gaps.") in page
+    assert ("It can add, change and clear flags, build study bundles, change your plan and your learning notes, "
+            "and add exam scores.") in page
+    assert "For a director it can read and decide notes on outdated library texts." in page
 
 
 async def test_a_refused_form_keeps_what_was_typed_and_never_a_passphrase(gateway):  # noqa: F811
@@ -400,7 +403,7 @@ async def test_the_page_that_connects_an_assistant_outlasts_a_lock(hosted, monke
     for _ in range(access.LOCKOUT_ATTEMPTS):
         assert (await web.post("/consent", data=form | {"passphrase": "wrong"})).status_code == 200
     locked = await web.post("/consent", data=form)
-    assert locked.status_code == 429 and "Too many wrong attempts" in locked.text
+    assert locked.status_code == 429 and "Try again in 15 minute(s)" in locked.text       # Not earlier than it works.
     assert 'value="reader"' in field(locked, "handle") and "Connect ChatGPT" in locked.text and "Decline" in locked.text
     assert "<title>Connect an assistant" in locked.text and "Register and approve" in locked.text
     monkeypatch.setattr(access, "time", SimpleNamespace(time=lambda: time.time() + access.LOCKOUT_WINDOW_SECONDS))

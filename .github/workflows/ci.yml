@@ -6,7 +6,6 @@ name: CI
 
 on:
   push:
-    branches: [main, option2-webapp-in-chat, ParallelProcessV2]
   pull_request:
 
 permissions:

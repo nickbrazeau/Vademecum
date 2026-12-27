@@ -1,6 +1,7 @@
 # ADR 0020 — Exam reports on the Improvement Map
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. A resident types the areas of a report in. No report is uploaded.
 - Date: 2026-10-03
 - Extends: [0007](0007-source-intake-verification-and-public-literature.md), [0018](0018-builds-on-a-timer.md)
 

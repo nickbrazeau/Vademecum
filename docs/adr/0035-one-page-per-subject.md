@@ -1,6 +1,7 @@
 # ADR 0035 — One encyclopedia page per subject
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-11
 - Amends ADR 0023 (pages compiled per topic).
 - Prompted by the owner's feedback of 11 October.

@@ -14,7 +14,7 @@ function hosted(role?: 'resident' | 'director', extra: Record<string, unknown> =
   const paths: string[] = []
   const data: Record<string, unknown> = {
     '/api/health': { pilot_enabled: true, tenancy: 'multi', model_mode: 'host' },
-    '/api/pilot/access': { role, program: 'Training', access_ends_at: null },
+    '/api/pilot/access': { role, program: 'Training', last_day: null },
     '/api/director/sources': [],
     '/api/learning-plan': { title: 'My plan', items: [] },
     '/api/literature/updates?limit=5': [],
@@ -103,7 +103,7 @@ it('accepts the rehearsal spreadsheet and requires an explicit no-match expectat
 it('only fetches the group list on request and draws an unsaved private question', async () => {
   window.history.pushState({}, '', '/')
   const paths = hosted('resident', {
-    '/api/pilot/access': { role: 'resident', program: 'Training', access_ends_at: null, review_topics: true },
+    '/api/pilot/access': { role: 'resident', program: 'Training', last_day: null, review_topics: true },
     '/api/pilot/review-topics': { topics: ['Cardiology', 'Geriatrics'], choices: [], demo: false, shared: false }
   })
   const user = userEvent.setup()

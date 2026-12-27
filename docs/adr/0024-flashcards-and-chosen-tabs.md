@@ -1,6 +1,7 @@
 # ADR 0024 — Flashcards from the encyclopedia, and the tabs the owner chooses
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-04
 - Extends: [0001](0001-rewrite-preserving-product-patterns.md), [0020](0020-exam-reports-on-the-map.md), [0023](0023-encyclopedia-and-board-bank.md)
 

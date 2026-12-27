@@ -1,6 +1,7 @@
 # ADR 0011 — The desk through the gateway
 
 - Status: accepted; superseded by ADR 0012 (a local install each learner owns), kept for hosted mode
+- Hosted service: the desk is still served this way. [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) and [ADR 0042](0042-hosted-pilot-workflow.md) added the shared library, enrollment and roles.
 - Date: 2026-09-28
 - Amends: [0009](0009-hosted-personal-workspaces-chatgpt-is-the-model.md) (phase 3),
   [0008](0008-mcp-server-for-chat-hosts.md), [0010](0010-tenancy-by-workspace-per-learner.md)

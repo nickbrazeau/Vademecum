@@ -250,7 +250,7 @@ def desk(root: Path):
         access = McpSettings(data_dir=root, tenancy="multi", pilot_enabled=True).access_db_path
         with closing(AccessStore(access)) as store, closing(connect(root / COMMON_DATABASE_FILENAME)) as db:
             if verify(db, root):
-                raise ValueError("Check library integrity and use a sanitized, text-only recovery copy.")
+                raise ValueError("The library did not pass its checks. Use a text-only recovery copy that does.")
             accounts = store.list_learners()
             if not accounts:
                 actor = store.redeem_invite(

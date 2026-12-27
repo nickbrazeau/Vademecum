@@ -1,6 +1,7 @@
 # ADR 0010 — Tenancy: a workspace per learner, isolated by construction
 
 - Status: accepted; superseded by ADR 0012 (a local install each learner owns), kept for hosted mode
+- Hosted service: one folder and one database per resident still hold. [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) added the shared library on 21 December 2026, [ADR 0042](0042-hosted-pilot-workflow.md) the operator's enrollment, and [ADR 0050](0050-leaving-and-removal.md) on 26 December 2026 the removal of a person by the operator.
 - Date: 2026-09-28
 - Amends: [0009](0009-hosted-personal-workspaces-chatgpt-is-the-model.md) (phase 2),
   [0003](0003-data-directory-layout.md), [0008](0008-mcp-server-for-chat-hosts.md)

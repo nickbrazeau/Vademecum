@@ -33,6 +33,7 @@ from vademecum.appserver.errors import BridgeTimeout
 from vademecum.config import Settings, find_repo_root
 
 REPO_ROOT = find_repo_root()
+AXE = REPO_ROOT / "apps/web/node_modules/axe-core/axe.min.js"
 TOPIC = "retrieval practice"
 QUOTE = (
     "Retrieval practice strengthens recall when learners attempt an answer "
@@ -110,7 +111,10 @@ def browser():
         "The built frontend is stale; run npm run build before browser tests"
     )
     with sync_playwright() as driver:
-        instance = driver.chromium.launch(channel="chrome", headless=True)
+        # Playwright's routes do not see where a redirect leads. With no name to look up, no test leaves this computer.
+        instance = driver.chromium.launch(
+            channel="chrome", headless=True, args=["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"],
+        )
         yield instance
         instance.close()
 
@@ -199,6 +203,14 @@ def _no_overflow(page) -> None:
         "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
     )
     assert overflow <= 1, f"The layout scrolls sideways by {overflow}px"
+
+
+def _usable(page) -> None:
+    """Fits the window, and axe-core finds nothing that shuts out a screen reader, a keyboard or weak eyes."""
+    _no_overflow(page)
+    page.evaluate(AXE.read_text(encoding="utf-8"))
+    faults = page.evaluate("axe.run(document, {resultTypes: ['violations']})")["violations"]
+    assert not faults, [(fault["id"], [node["html"][:120] for node in fault["nodes"]]) for fault in faults]
 
 
 def _api_read(page, path: str):
@@ -508,7 +520,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             # Nothing that this server does not do. A phone has no use for a hint about its keys.
             expect(resident.get_by_role("heading", name="Literature")).to_have_count(0)
             expect(resident.locator(".flag-button kbd")).to_be_visible(visible=width > 600)
-            _no_overflow(resident)
+            _usable(resident)
             resident.screenshot(path=str(tmp_path / "pilot-today.png"), full_page=True)
             resident.keyboard.press("Tab")
             expect(resident.get_by_role("link", name="Skip to content")).to_be_focused()
@@ -532,7 +544,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             resident.get_by_label("Personal goal").fill("Outline a seminar")
             button(resident, "Add goal").click()
             button(resident, "Remove: Outline a seminar").click()
-            _no_overflow(resident)
+            _usable(resident)
             button(resident, "Delete goal: Outline a seminar").click()
             expect(resident.get_by_text("Outline a seminar", exact=True)).to_have_count(0)
 
@@ -572,7 +584,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             button(resident, "Clear this gap").click()
             expect(resident.get_by_text("Gap cleared. It had no study bundle. You can reopen it here.", exact=True)).to_be_focused()
             expect(resident.get_by_role("heading", name="Improvement Map")).to_be_visible()
-            _no_overflow(resident)
+            _usable(resident)
             button(resident, "Reopen: Prediction journal").click()
             expect(resident.get_by_role("heading", name="Study habits")).to_be_focused()
             nav.get_by_text("Today").click()
@@ -583,7 +595,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(button(resident, "Share my topic")).to_have_count(0)
             button(resident, "Try a fictional example").click()
             button(resident, "Surprise me").click()
-            _no_overflow(resident)
+            _usable(resident)
             button(resident, "Draft my question").click()
             expect(box.get_by_label("What were you unsure about?")).not_to_have_value("")
             resident.keyboard.press("Escape")
@@ -596,7 +608,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             button(director, "Curriculum coverage").click()
             expect(director.get_by_text("No matching passage", exact=True)).to_be_visible()
             expect(director.get_by_text("Partial match", exact=True)).to_be_visible()
-            _no_overflow(director)
+            _usable(director)
             director.screenshot(path=str(tmp_path / "pilot-coverage.png"), full_page=True)
 
             def check_examples(expected):
@@ -606,7 +618,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
                 )
                 button(director, "Run reference check").click()
                 expect(director.get_by_text(f"{expected} of 2 searches returned the expected result.")).to_be_visible()
-                _no_overflow(director)
+                _usable(director)
 
             check_examples(1)
             expect(director.get_by_text("Missing from the first five")).to_be_visible()
@@ -619,7 +631,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             director.get_by_label("Passage text").fill(passage)
             expect(button(director, "Save for review")).to_be_disabled()
             director.get_by_role("checkbox", name=re.compile("I confirm")).check()
-            _no_overflow(director)
+            _usable(director)
             button(director, "Save for review").click()
             expect(director.get_by_text("On hold", exact=True)).to_be_visible()
             button(director, "Activate source").click()
@@ -675,7 +687,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(player).to_be_visible()
             resident.wait_for_function("() => document.querySelector('audio').duration > 1")
             expect(resident.get_by_role("link", name="Save the audio")).to_be_visible()
-            _no_overflow(resident)
+            _usable(resident)
             resident.screenshot(path=str(tmp_path / "pilot-bundle.png"), full_page=True)
 
             # What the assistant wrote itself stays with the resident. Its note about a source reaches the
@@ -698,7 +710,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(director.get_by_text("Waiting for review · 1", exact=True)).to_be_visible()
             expect(director.get_by_text("Left for you", exact=True)).to_be_visible()
             expect(director.get_by_text("Active", exact=True)).to_have_count(1)
-            _no_overflow(director)
+            _usable(director)
             director.screenshot(path=str(tmp_path / "pilot-new-material.png"), full_page=True)
 
             button(resident, "Clear this gap").click()
@@ -733,7 +745,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             resident.get_by_label("Reported standing").select_option("below")
             button(resident, "Add report area").click()
             expect(resident.get_by_text("Mock exam", exact=False)).to_be_visible()
-            _no_overflow(resident)
+            _usable(resident)
             resident.get_by_text("Record an exam result").click()
             resident.get_by_label("Exam", exact=True).fill("Sample exam")
             resident.get_by_label("Score or result").fill("88")
@@ -744,7 +756,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(resident.get_by_role("heading", name="How you learn")).to_be_visible()
             for label in ("Literature settings", "Case series", "Subspecialties to watch", "Add a source"):
                 expect(resident.get_by_text(label, exact=True)).to_have_count(0)
-            _no_overflow(resident)
+            _usable(resident)
             resident.get_by_text("Export or delete my records").click()
             with resident.expect_download() as downloaded:
                 resident.get_by_text("Download JSON").click()
@@ -775,7 +787,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(leaver.get_by_text("Your access has ended. You can still download or delete your records.", exact=True)).to_be_visible()
             for gone in (leaver.get_by_role("navigation"), leaver.get_by_text("Last question"), button(leaver, "Flag a gap")):
                 expect(gone).to_have_count(0)
-            _no_overflow(leaver)
+            _usable(leaver)
             leaver.screenshot(path=str(tmp_path / "pilot-ended.png"), full_page=True)
             leaver.reload()
             with leaver.expect_download() as downloaded:
@@ -810,7 +822,7 @@ def test_a_director_adds_reads_and_holds_texts_on_a_phone(browser):
 
         def shows(text):
             expect(tab.get_by_text(text, exact=False).first).to_be_visible()
-            _no_overflow(tab)
+            _usable(tab)
 
         try:
             press("Sign in")
@@ -887,7 +899,7 @@ def test_a_saved_page_of_records_opens_offline_on_a_phone_and_prints_dark_on_whi
         tab.goto(saved.as_uri())
         colors = "() => { const seen = getComputedStyle(document.body); return [seen.color, seen.backgroundColor] }"
         assert tab.evaluate(colors) == ["rgb(236, 236, 236)", "rgb(23, 24, 27)"]
-        _no_overflow(tab)
+        _usable(tab)
         tab.get_by_role("link", name="Exam scores").click()
         expect(tab.get_by_text("Sample exam")).to_be_in_viewport()
         tab.emulate_media(media="print")

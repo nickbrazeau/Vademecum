@@ -91,7 +91,7 @@ def _shortened(bundle: dict[str, Any]) -> dict[str, Any]:
 
 
 def register(mcp: MCPServer, api: ApiClient) -> None:
-    @mcp.tool(title="Directors: read notes on outdated sources", annotations=READ, structured_output=False)
+    @mcp.tool(title="Directors: read notes on outdated sources", annotations=WRITE, structured_output=False)
     async def review_source_proposals() -> str:
         """Program directors only. Returns up to eight machine-written notes that a program
         source is out of date, each beside the source it is about. You are the second

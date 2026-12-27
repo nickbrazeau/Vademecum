@@ -132,7 +132,6 @@ async def test_request_urls_are_not_logged_by_the_http_client(
 # --- the documents ------------------------------------------------------------
 
 ADR = REPO_ROOT / "docs" / "adr" / "0008-mcp-server-for-chat-hosts.md"
-README = REPO_ROOT / "docs" / "technical-overview.md"
 AGENTS = REPO_ROOT / "AGENTS.md"
 
 
@@ -142,18 +141,6 @@ def test_the_adr_exists_and_states_the_new_transmission_surface() -> None:
     assert "host" in text and "provider" in text
     assert "passphrase" in text
     assert "no api key" in text
-
-
-def test_the_readme_describes_the_mcp_server_honestly() -> None:
-    text = README.read_text(encoding="utf-8").lower()
-    assert "mcp" in text
-    assert "tunnel" in text
-    assert "passphrase" in text
-    # What a chat host sees is processed by that host's provider; the README
-    # has to say so rather than let "local-first" imply otherwise.
-    assert "conversation" in text
-    for overclaim in ("end-to-end encrypted", "nothing leaves your mac"):
-        assert overclaim not in text
 
 
 def test_agents_md_records_the_mcp_boundary() -> None:

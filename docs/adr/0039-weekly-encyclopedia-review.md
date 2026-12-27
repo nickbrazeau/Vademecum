@@ -1,6 +1,7 @@
 # ADR 0039 — The weekly review of the encyclopedia
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-14
 - Amends ADR 0023 (the encyclopedia), 0033 (building in the background) and 0035 (one page per subject).
 

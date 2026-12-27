@@ -1,6 +1,7 @@
 # ADR 0037 — Socratic grading on a rubric, and sessions about a flagged gap
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-12
 - Amends ADR 0025 (the Socratic tutor), which had "no score, no grade".
 - Prompted by the owner's feedback of 12 October, after a session graded "6/10" with nothing

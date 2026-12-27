@@ -139,6 +139,17 @@ def test_warm_sessions_lose_access_on_graduation_suspension_and_expiration(pilot
             membership.enroll(db, account="private_learner", site_id="south_internal", role="director", through=None)
 
 
+def test_the_last_day_counts_in_full(pilot):
+    last = datetime.now(UTC).date() + timedelta(days=9)
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        membership.enroll(db, account="private_learner", site_id="north_internal", role="resident", through=last)
+        membership.enroll(db, account="private_faculty", site_id="north_internal", role="director", through=None)
+        end = db.execute("SELECT access_ends_at FROM site_residents WHERE resident_id = 'private_learner'").fetchone()[0]
+    assert end == f"{last + timedelta(days=1)}T12:00:00+00:00"  # Past midnight in Hawaii, where the day ends last.
+    assert pilot.get("/api/pilot/access", headers=auth("learner")).json()["last_day"] == last.isoformat()
+    assert pilot.get("/api/pilot/access", headers=auth("faculty")).json()["last_day"] is None
+
+
 def stand(pilot, actor, *, site="active", **change):
     """Give an enrollment or the whole site another state than the operator did."""
     with closing(connect(pilot.app.state.common_database_path)) as db:

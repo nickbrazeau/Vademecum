@@ -49,7 +49,7 @@ MISMATCH = "The two passphrases did not match."
 
 
 def locked(remaining: int) -> str:
-    return f"Too many wrong attempts. Try again in {max(1, remaining // 60)} minute(s)."
+    return f"Too many wrong attempts. Try again in {(remaining + 59) // 60} minute(s)."
 
 
 def register_learner(store: AccessStore, form: dict[str, str]) -> str | InviteError:
@@ -224,8 +224,9 @@ def _form(
             )
             headers = pages.CONSENT_PASSKEY_HEADERS
     reach = (
-        "A connected assistant can read your flags, learning plan, exam scores and learning notes, and library texts "
-        "for your gaps. It can add, change and clear flags, change your plan and your learning notes, and add exam scores."
+        "A connected assistant can read your flags, study bundles, learning plan, learning history, exam scores and learning "
+        "notes, and library texts for your gaps. It can add, change and clear flags, build study bundles, change your plan "
+        "and your learning notes, and add exam scores. For a director it can read and decide notes on outdated library texts."
         if pilot else
         "A connected assistant can read your study material and learning points, record knowledge-gap "
         "flags, and start builds and grading on your behalf."

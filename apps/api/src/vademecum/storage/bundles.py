@@ -286,7 +286,8 @@ def _open_turn(db: sqlite3.Connection, flag: flags.Flag, kind: str, sources: lis
     turn = new_id("turn")
     expires = (now + timedelta(minutes=TURN_MINUTES)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     with transaction(db, immediate=True) as tx:
-        tx.execute("DELETE FROM gap_bundle_turns WHERE flag_id = ? AND kind = ?", (flag.id, kind))
+        # Asking again closes nothing: what was handed out before can still be answered. So asking is only reading.
+        tx.execute("DELETE FROM gap_bundle_turns WHERE expires_at < ?", (utc_now(),))
         tx.execute(
             "INSERT INTO gap_bundle_turns (id, flag_id, kind, material_hash, handles, expires_at, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -302,7 +303,8 @@ def _take_turn(tx: sqlite3.Connection, flag: flags.Flag, kind: str, turn: str) -
     ).fetchone()
     if row is None or row["status"] != "pending" or row["expires_at"] < utc_now():
         raise ConflictError("turn_closed", "That request has expired or was already answered. Start it again.")
-    tx.execute("UPDATE gap_bundle_turns SET status = 'used' WHERE id = ?", (turn,))
+    # The answer that comes first counts. Whatever else was handed out for the same step is closed with it.
+    tx.execute("UPDATE gap_bundle_turns SET status = 'used' WHERE flag_id = ? AND kind = ?", (flag.id, kind))
 
 
 def turn_references(db: sqlite3.Connection, flag: flags.Flag, kind: str, turn: str) -> tuple[list[dict], str]:

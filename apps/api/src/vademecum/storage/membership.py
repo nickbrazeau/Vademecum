@@ -18,6 +18,11 @@ class Membership:
     access_ends_at: str | None
     standing: str  # active, paused or ended
 
+    @property
+    def last_day(self) -> str | None:
+        """The day given at enrollment. The time kept here is noon on the day after it."""
+        return (datetime.fromisoformat(self.access_ends_at) - timedelta(days=1)).date().isoformat() if self.access_ends_at else None
+
 
 def find(connection: sqlite3.Connection, account: str) -> Membership | None:
     """The account's enrollment, or None before there is one. A pause of the person or the site counts first."""
@@ -64,7 +69,8 @@ def enroll(
     now = utc_now()
     end = None
     if through is not None:
-        end = datetime.combine(through + timedelta(days=1), time.min, tzinfo=timezone.utc).isoformat()
+        # Midnight in UTC is early evening in America. At noon the last day is over everywhere there.
+        end = datetime.combine(through + timedelta(days=1), time(12), tzinfo=timezone.utc).isoformat()
         if end <= now:
             raise ValueError("The access period has already ended.")
     with transaction(connection) as tx:

@@ -67,7 +67,7 @@ Each release installs the versions the tests ran with, and only files that match
 
 A copy of every database is made at 03:30, checked, and kept for 14 days inside the machine. `host.sh backup` brings one to the Mac, encrypted, with its key in the Keychain. `host.sh backup --test` unpacks the newest copy, checks every file and starts the API on it. A restore does the same before it replaces anything, moves the old records aside and ends every session. Time Machine skips the machine's disk, because a backup disk may not be encrypted.
 
-A first library copy and any pre-enrollment refresh send only a sanitized snapshot whose migration checksums match the release. The machine checks the bytes and enrollment again after both services stop. A local worker holds a lock against enrollment and backup across the swap and health check. It tries to return to the previous file on a failed start. A surviving recovery file blocks another change. Once any enrollment exists, including an ended one, only the hosted desk may change the serving library. The Mac preparation copy never syncs into it.
+A first library copy and any pre-enrollment refresh send only a checked snapshot without the local sign-ins, and its migration checksums have to match the release. The machine checks the bytes and enrollment again after both services stop. A local worker holds a lock against enrollment and backup across the swap and health check. It tries to return to the previous file on a failed start. A surviving recovery file blocks another change. Once any enrollment exists, including an ended one, only the hosted desk may change the serving library. The Mac preparation copy never syncs into it.
 
 ### 8. People
 

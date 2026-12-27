@@ -1,6 +1,7 @@
 # ADR 0038 — The owner's feedback of 13 October: lectures, topics ready, gaps first
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-13
 - Amends ADR 0025 (the Socratic tutor and podcasts), 0027 (pronunciation) and 0037 (the rubric).
 

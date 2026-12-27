@@ -1,6 +1,7 @@
 # ADR 0006 — The Codex App Server bridge
 
 Status: accepted; superseded in part by ADR 0009 and ADR 0019 (other model connections)
+Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 Date: 2026-08-30
 Supersedes nothing. Extends [ADR 0002](0002-local-first-boundary.md).
 

@@ -62,6 +62,8 @@ class Narrator:
         if not (self._ready or speech.ready(self._voices)):
             return "unavailable"
         with self._changed:
+            if recording(workspace, bundle).is_file():
+                return "ready"  # Finished since the look above. It must not be read a second time.
             if self._closed or time.monotonic() < self._failed.get(bundle, 0):
                 return "unavailable"
             self._waiting.setdefault(bundle, workspace)

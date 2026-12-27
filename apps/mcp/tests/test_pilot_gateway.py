@@ -215,7 +215,7 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     assert {tool["name"] for tool in tools if not tool["annotations"]["readOnlyHint"]} == {
         "flag_knowledge_gap", "update_flag", "add_learning_plan_item", "update_learning_plan_item", "record_board_score",
         "app_request", "set_learning_profile", "submit_gap_bundle", "submit_gap_bundle_check", "clear_gap",
-        "submit_source_proposal_review",
+        "review_source_proposals", "submit_source_proposal_review",
     }
     assert not any(tool["annotations"]["destructiveHint"] or tool["annotations"]["openWorldHint"] for tool in tools)
     assert (await assistant.call("open_vademecum", {"view": "arxive"}))["view"] == "arxive"

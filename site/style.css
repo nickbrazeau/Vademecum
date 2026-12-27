@@ -80,6 +80,16 @@ main { max-width: 980px; margin: 0 auto; padding: 0 16px 4rem; }
 }
 .menu li { margin: 0.35rem 0; }
 
+/* Stands on every page, because page.html frames them all. */
+.notice {
+  width: min(948px, calc(100% - 32px));
+  margin: 0.5rem auto 0;
+  padding: 0.7rem 1rem;
+  background: var(--accent-tint);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
 .hero { padding: 3.5rem 0 2.5rem; }
 .eyebrow { color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.8rem; margin: 0; }
 h1, h2, h3 { font-family: var(--serif); line-height: 1.2; }

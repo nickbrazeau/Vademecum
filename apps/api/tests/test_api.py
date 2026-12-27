@@ -7,9 +7,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from conftest import LOCAL_ORIGIN, refusing_factory
 from fastapi.testclient import TestClient
 
 from vademecum.api import deps
+from vademecum.app import create_app
+from vademecum.config import Settings
 
 
 def make_pile(client: TestClient, **overrides: object) -> dict:
@@ -35,6 +38,22 @@ def test_api_responses_are_never_cacheable(client: TestClient) -> None:
     for path in ("/api/health", "/api/today", "/api/piles", "/api/flags"):
         response = client.get(path)
         assert response.headers["cache-control"] == "no-store", path
+
+
+def test_the_built_desk_answers_for_its_pages_and_for_nothing_under_the_api(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("the desk")
+    (dist / "manifest.json").write_text("a file")
+    monkeypatch.setattr("vademecum.app.static_root", lambda: dist)
+    with TestClient(create_app(settings, transport_factory=refusing_factory()), base_url=LOCAL_ORIGIN) as browser:
+        assert browser.get("/manifest.json").text == "a file"
+        for page in ("/", "/tutor", "/%00", "/" + "a" * 300, "/%2e%2e/%2e%2e/data/vademecum.sqlite3"):
+            assert browser.get(page).text == "the desk", page
+        for wrong in ("/api/nowhere", "/api/%00", "/api/"):
+            assert browser.get(wrong).status_code == 404, wrong
 
 
 def test_every_response_carries_a_correlation_id(client: TestClient) -> None:

@@ -53,6 +53,11 @@ def backup_program():
     return module
 
 
+def processes(run) -> SimpleNamespace:
+    """The subprocess module as scripts/host.py uses it, with another ``run``."""
+    return SimpleNamespace(run=run, PIPE=subprocess.PIPE, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired)
+
+
 @pytest.fixture(autouse=True)
 def nothing_real(tmp_path, monkeypatch):
     def refuse(command, **_):
@@ -63,7 +68,7 @@ def nothing_real(tmp_path, monkeypatch):
     monkeypatch.setattr(host, "BACKUPS", mac / "Hosted")
     monkeypatch.setattr(host, "AGENT", mac / "LaunchAgents" / host.AGENT.name)
     monkeypatch.setattr(host, "LIMA", mac / "lima" / host.MACHINE)
-    monkeypatch.setattr(host, "subprocess", SimpleNamespace(run=refuse, PIPE=subprocess.PIPE, DEVNULL=subprocess.DEVNULL))
+    monkeypatch.setattr(host, "subprocess", processes(refuse))
     monkeypatch.setattr(keychain, "get", lambda service, account: kept.get((service, account)))
     monkeypatch.setattr(keychain, "put", lambda service, account, secret: kept.update({(service, account): secret}))
     return kept
@@ -128,6 +133,7 @@ class Vm:
         self.copies.mkdir()
         self.settings.write_text(kit("vademecum.env"))
         self.state, self.active = "Running", {"vademecum-api", "vademecum-gateway"}
+        self.stuck = False                          # On, and whoever asks it anything waits forever.
         self.ran: list[str] = []
         self.sent: list[bytes] = []                 # What ``says`` answered for and what went in with it.
         self.typing: list[str] = []                 # What the operator answers, in order.
@@ -148,7 +154,7 @@ class Vm:
             ("test", lambda copy: print(f"{copy.name}: passed its checks and opened")), ("os", _os(sync=lambda: None)),
         ):
             monkeypatch.setattr(self.backup, name, value)
-        monkeypatch.setattr(host, "subprocess", SimpleNamespace(run=self.run, PIPE=subprocess.PIPE, DEVNULL=subprocess.DEVNULL))
+        monkeypatch.setattr(host, "subprocess", processes(self.run))
         monkeypatch.setattr(host, "time", SimpleNamespace(time=time.time, sleep=lambda seconds: self.ran.append(f"sleep {seconds}")))
         monkeypatch.setattr(host, "socket", SimpleNamespace(socket=lambda: SimpleNamespace(connect_ex=lambda _: 61, close=lambda: None)))
         monkeypatch.setattr(host.shutil, "which", lambda name: f"/stand-in/{name}")
@@ -160,9 +166,13 @@ class Vm:
             raise EOFError
         return self.typing.pop(0)
 
-    def run(self, command, *, check=False, input=None, cwd=None, **_):
+    def run(self, command, *, check=False, input=None, cwd=None, timeout=None, **_):
         line = " ".join(command)
         self.ran.append(line)
+        if self.stuck and line.startswith("limactl shell"):
+            if not timeout:
+                pytest.fail(f"this would wait forever: {line}")
+            raise subprocess.TimeoutExpired(command, timeout)
         if any(part in line for part in self.fails):
             code, out, error = 1, "", "it did not work"
         elif (said := next((text for part, text in self.says.items() if part in line), None)) is not None:

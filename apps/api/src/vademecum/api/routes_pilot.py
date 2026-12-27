@@ -64,7 +64,7 @@ def access_profile(
 ) -> dict:
     """Who this person is here, which optional parts of the desk work on this server, and whom to ask."""
     return {
-        "role": member.role, "program": member.site_name, "access_ends_at": member.access_ends_at,
+        "role": member.role, "program": member.site_name, "last_day": member.last_day,
         "ended": member.standing == "ended",
         "literature": settings.literature_enabled, "review_topics": settings.review_topics_enabled,
         "contact": settings.support_contact.strip() or None, "terms": web_address(settings.terms_url),
@@ -191,7 +191,7 @@ def archive(connection: Workspace) -> dict:
 
 
 async def tidy_recordings(request: Request, own: Annotated[Folder, Depends(get_workspace)]) -> AsyncIterator[None]:
-    """After any change to a gap, drop audio whose bundle was cleared, reworded, rebuilt or deleted."""
+    """After any change to a gap, drop audio whose bundle was cleared, reworded, deleted or replaced by a newer one."""
     yield
     if request.method != "GET" and request.url.path.startswith("/api/flags/"):
         await asyncio.to_thread(request.app.state.narrator.tidy, own.data_dir)

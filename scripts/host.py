@@ -179,6 +179,14 @@ def state() -> str:
     return dict(line.split(" ", 1) for line in found.splitlines() if " " in line).get(MACHINE, "")
 
 
+def answering() -> bool:
+    """Whether the machine does what it is told. One that is stuck still counts as running."""
+    try:
+        return state() == "Running" and inside("true", quiet=True, check=False, timeout=60).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def need_running() -> None:
     now = state()
     if not now:
@@ -544,8 +552,8 @@ class Person(NamedTuple):
     last: str | None = None
 
     def over(self) -> bool:
-        """Whether the last day has passed. Days of access end at midnight UTC."""
-        return self.last is not None and self.last < f"{datetime.now(UTC):%Y-%m-%d}"
+        """Whether the last day has passed. Access goes on until noon UTC on the day after it."""
+        return self.last is not None and self.last < f"{datetime.now(UTC) - timedelta(hours=12):%Y-%m-%d}"
 
 
 def everyone() -> list[Person]:
@@ -779,6 +787,8 @@ def survey(row: Callable[[str, str], None]) -> dict[str, str]:
     row("Machine", now or "not made yet")
     if now != "Running":
         return {"machine": "The hosted machine is not running, so nobody can use the desk. Run ./scripts/host.sh start"} if now else {}
+    if not answering():
+        return {"stuck": "The hosted machine is on but does not answer. Run ./scripts/host.sh stop, then ./scripts/host.sh start"}
     release = told("cat", f"{CURRENT}/RELEASE", check=False)
     row("Release", release or "none")
     if not release:
@@ -916,16 +926,16 @@ def last_round() -> dict:
 def watch_now() -> None:
     """One round. Nobody reads what this prints, so a warning is a notice, and only when something changed."""
     signal.signal(signal.SIGALRM, out_of_time)
-    signal.alarm(20 * 60)
+    signal.setitimer(signal.ITIMER_REAL, 20 * 60, 60)  # Then every minute, because what follows a copy that hangs can hang too.
     with alone(wait=False) as free:
         try:
-            if not free or (state() == "Running" and changing()):
+            if not free or (answering() and changing()):
                 return
             look = round_of_checks()
         except Exception as fault:  # Whatever it is, nobody else would hear of it.
             look = {"watch": f"The watch could not finish its round. {fault}"}
         finally:
-            signal.alarm(0)
+            signal.setitimer(signal.ITIMER_REAL, 0)
         before = last_round()["look"]
         if set(look) != set(before):
             notify(news(look, before))
@@ -944,7 +954,7 @@ def news(look: dict[str, str], before: list[str]) -> str:
 
 def round_of_checks() -> dict[str, str]:
     newest, failed = newest_sealed(), {}
-    if newest and age(newest.name) > 7 and state() == "Running":
+    if newest and age(newest.name) > 7 and answering():
         try:
             backup()
         except (Stop, OSError) as reason:

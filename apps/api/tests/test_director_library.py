@@ -212,7 +212,7 @@ def test_director_verification_rejects_metadata_drift_and_legacy_media(local):
     assert library.verify(db, root) == 0
     (root / "study-figures").mkdir()
     assert library.verify(db, root) == 1
-    with pytest.raises(ValueError, match="sanitized"), library.desk(root):
+    with pytest.raises(ValueError, match="recovery copy that does"), library.desk(root):
         pytest.fail("Started a director desk with legacy media")
 
 

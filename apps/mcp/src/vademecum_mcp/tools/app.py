@@ -220,7 +220,7 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False, address: st
         body: Annotated[dict[str, Any] | None, Field(description="The JSON body, for a write.")] = None,
     ) -> dict[str, Any]:
         """For the Vademecum dashboard drawn in this conversation, not for you:
-        the app's own requests to Vademecum on Source, limited to the routes
+        the app's own requests to Vademecum, limited to the routes
         the dashboard uses. Use the named tools instead."""
         if not allowed(method, path, pilot=pilot):
             message = "That action is unavailable in the resident conversation." if pilot else NOT_ALLOWED

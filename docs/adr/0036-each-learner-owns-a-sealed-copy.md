@@ -1,6 +1,7 @@
 # ADR 0036 — Each learner owns their copy: Face ID and sealed backups
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. It has no passkeys, and [ADR 0047](0047-hosted-in-a-virtual-machine-behind-a-tunnel.md) describes its copies.
 - Date: 2026-10-11
 - Builds on ADR 0012 (a local install each learner owns) and ADR 0017 (the cloud copy).
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NewerBuild } from '../components/NewerBuild'
 import { SIGNED_OUT, type ApiError } from '../lib/api'
-import { dateLabel } from '../lib/format'
+import { dayLabel } from '../lib/format'
 import { inChat } from '../lib/host'
 import { pilot, type Access } from '../lib/pilot'
 import { unsaved, watchFields } from '../lib/unsaved'
@@ -98,7 +98,7 @@ export function PilotDesk({ quickFlagShortcut }: { quickFlagShortcut: (event: Ke
     {failed && <SignOut />}
   </main>
   const resident = access.role === 'resident' && !access.ended
-  const lasts = access.access_ends_at && !access.ended && `Access ends ${dateLabel(access.access_ends_at)}.`
+  const lasts = access.last_day && !access.ended && `Your access lasts through ${dayLabel(access.last_day)}.`
   const line = signedOut ? <SignInAgain />
     : offline ? 'You’re offline. Everything on this page stays here. Reconnect to save your work.'
       : failed && 'Vademecum is not answering right now. Everything on this page stays here.'
@@ -113,8 +113,8 @@ export function PilotDesk({ quickFlagShortcut }: { quickFlagShortcut: (event: Ke
     <footer className="footer">
       {resident && !chat && <RecordControls />}
       {lasts && <div className="small muted">{resident && chat
-        ? <InBrowser>{lasts} Open Vademecum in your browser to download your records before then.</InBrowser>
-        : <p>{lasts}{resident && ' Download your records before then.'}</p>}</div>}
+        ? <InBrowser>{lasts} Open Vademecum in your browser to download your records by then.</InBrowser>
+        : <p>{lasts}{resident && ' Download your records by then.'}</p>}</div>}
       <p className="small muted">For education only. Use clinical judgment, current institutional guidance and appropriate specialist consultation.</p>
       <p className="small muted">Vademecum stores learning records separately for each resident. What your assistant reads here becomes part of your conversation with it, under the terms of your own account.</p>
     </footer>

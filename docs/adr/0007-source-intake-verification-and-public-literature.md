@@ -2,6 +2,7 @@
 
 Status: accepted. Supersedes nothing; extends ADR 0002 (local-first boundary) and
 ADR 0006 (App Server bridge).
+Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. Only the literature check is still part of it, and it is switched off.
 
 ## Context
 

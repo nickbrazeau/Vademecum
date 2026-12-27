@@ -1,6 +1,7 @@
 # ADR 0019 — Claude as a model connection, through the Claude Code CLI
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-03
 - Extends: [0006](0006-codex-app-server-bridge.md), [0018](0018-builds-on-a-timer.md)
 - Keeps: [0002](0002-local-first-boundary.md) (no key, ever)

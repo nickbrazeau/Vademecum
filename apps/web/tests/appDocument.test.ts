@@ -43,7 +43,7 @@ const FLAG = {
 /** The hosted server's answers to a resident. */
 const RESIDENT: Record<string, unknown> = {
   '/api/health': { status: 'ok', pilot_enabled: true, tenancy: 'multi', model_mode: 'host' },
-  '/api/pilot/access': { role: 'resident', program: 'Training', access_ends_at: null },
+  '/api/pilot/access': { role: 'resident', program: 'Training', last_day: null },
   '/api/pilot/gaps': { items: [{ flag: FLAG, bundle: 'none' }], more: false },
   '/api/learning-plan': { title: 'My learning plan', items: [] },
   '/api/flags': [FLAG],

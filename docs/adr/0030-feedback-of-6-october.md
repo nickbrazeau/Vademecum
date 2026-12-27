@@ -1,6 +1,7 @@
 # ADR 0030 — The owner's feedback of 6 October
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-08
 - Extends: [0027](0027-podcast-audio-in-the-cloud-copy.md), [0028](0028-feedback-of-5-october.md), [0029](0029-socratic-relay.md)
 

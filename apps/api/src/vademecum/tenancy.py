@@ -120,9 +120,9 @@ class StaticResolver:
 class SharedStoreResolver:
     """Reads the MCP server's access store: ``<data dir>/mcp/access.sqlite3``.
 
-    Only the ``tokens`` table, only by SHA-256 digest, only live access
-    tokens with a learner attached. The schema is the MCP server's; the MCP
-    suite has a test that issues a real token and resolves it through here.
+    A token is found only by its SHA-256 digest, and only a live access
+    token with a learner attached counts. The schema is the MCP server's; the
+    MCP suite has a test that issues a real token and resolves it through here.
     The operator's commands also look up a handle, and delete a removed person.
     """
 

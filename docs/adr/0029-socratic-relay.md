@@ -1,6 +1,7 @@
 # ADR 0029 — The Socratic tutor on the phone, answered by the Mac
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-06
 - Extends: [0015](0015-two-vademecums-that-sync.md), [0017](0017-the-seat-on-cloudflare.md), [0025](0025-socratic-tutor-and-podcasts.md), [0028](0028-feedback-of-5-october.md)
 

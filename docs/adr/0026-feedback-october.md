@@ -1,6 +1,7 @@
 # ADR 0026 — The owner's feedback of 4 October
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-04
 - Extends: [0001](0001-rewrite-preserving-product-patterns.md), [0013](0013-pictures-on-device-reading-and-schematics.md), [0022](0022-case-series-hub.md), [0023](0023-encyclopedia-and-board-bank.md), [0025](0025-socratic-tutor-and-podcasts.md)
 - Supersedes: [0016](0016-the-phone-pack.md)

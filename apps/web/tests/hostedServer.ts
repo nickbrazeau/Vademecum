@@ -38,7 +38,7 @@ export function hostedServer(answers: Record<string, unknown> = {}, access: Reco
   const server: HostedServer = {
     answers: {
       '/api/health': { pilot_enabled: true, tenancy: 'multi', model_mode: 'host' },
-      '/api/pilot/access': { role: 'resident', program: 'Training', access_ends_at: null, literature: false, review_topics: false, ...access },
+      '/api/pilot/access': { role: 'resident', program: 'Training', last_day: null, literature: false, review_topics: false, ...access },
       '/api/learning-plan': { title: 'My plan', items: [] },
       '/api/literature/updates?limit=5': [],
       '/api/pilot/gaps?page=0': { items: [{ flag: FLAG, bundle: 'ready' }], more: false },

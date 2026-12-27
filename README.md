@@ -1,76 +1,89 @@
 # Vademecum
 
-*Vade mecum* means “go with me”. Residents bring their own learning questions.
-For each one their assistant reads the program's library, looks up current guidance and builds a study bundle.
+*Vade mecum* means “go with me”. Residents bring their own learning questions. For each one
+their assistant reads the program's library, looks up current guidance and builds a study bundle.
 
-## Hosted pilot
+Vademecum is a study service for the residents of a training program, planned for about 150
+residents at several sites. It is a learning tool and not clinical decision support. Details of
+patients do not belong in it.
 
-The approved next architecture is a server-hosted, multi-site learning service
-for approximately 150 residents. Each resident owns a learning plan and
-explicitly flags gaps. Each program has a director-only text library.
-For each open flag the resident's assistant reads up to 20 passages from the library, looks up
-what is missing or may have changed, and builds a study bundle: an explanation, flashcards and a
-podcast that the server reads aloud. The server checks library quotes word for word and marks every
-other line as the assistant's own. A second pass corrects the bundle before it is shown. Residents
-have no direct library access. See [ADR 0045](docs/adr/0045-gap-bundles-built-from-sources.md) and
-[ADR 0048](docs/adr/0048-library-first-then-look-up.md), which is on this branch and not yet adopted.
+## How it works
 
-**Try the hosted workflow** with `./scripts/dev.sh --pilot`. The terminal gives
-you a temporary URL and separate resident and director logins. Use two browser
-profiles. Read the sample study bundle as resident. As director, add and activate the missing
-source, open **New material** and hold a source to withdraw the bundle built on it. Ctrl-C removes
-the temporary data. `./scripts/dev.sh --rehearse` exercises 150 synthetic
-residents and a separate-site control. Follow the [local evaluation checklist](docs/local-evaluation.md)
-to test both roles. The [rollout guide](docs/hosted-pilot.md) covers enrollment,
-open release decisions and recovery.
+1. A resident writes down a question. The desk calls it a gap.
+2. The resident's own assistant, Claude or ChatGPT, reads up to 20 passages from the program's
+   library and then looks up current guidance on the web.
+3. The assistant builds a study bundle: an explanation, flashcards and a podcast. The server reads
+   the podcast aloud.
+4. The server checks every library quote word for word and marks every other line as the
+   assistant's own. Before the resident can open the bundle, the assistant has to read it again
+   and correct it.
+5. The resident clears the question when it is answered. Nothing is graded.
 
-**Open the saved director library** with `./scripts/dev.sh --library`. Use
-the printed local director login. Ctrl-C keeps the library. The [director
-guide](docs/director-library.md) covers importing approved folders in place,
-reviewing original citations and testing a gap topic. Imports start on hold.
-Slides, decks, images, article figures and patient material are excluded.
-Imported machine text and restored citations need a second assistant's check and
-a clear attribution. An original legacy card's sole title-line list may cover its
-text. Edited sections cannot inherit an old card's references.
-Use `./scripts/dev.sh --library --verify`, then `./scripts/dev.sh --library --audit`
-to refresh the [ABIM topic inventory](docs/curriculum-coverage.md) outside the checkout.
-If a matching local draft review is available, each worklist row links to that
-dated director snapshot. Held drafts stay out of active counts.
+A director looks after the library of one program. When an assistant finds a library text out of
+date, the director gets a note without the resident's name or question. No page shows a director
+what residents ask or score. Whoever runs the server could still open its files. Residents cannot
+browse the library. They can download or delete their own records themselves.
 
-**Host it from your Mac** with `./scripts/host.sh`. Vademecum runs in a virtual machine
-that sees nothing of the Mac, and a tunnel ends inside it. The [hosting guide](docs/hosting.md)
-has the steps, and [ADR 0047](docs/adr/0047-hosted-in-a-virtual-machine-behind-a-tunnel.md)
-the protections and their limits. Before publication, `./scripts/host.sh open`
-gives this Mac private access without a tunnel provider. The local and hosted
-libraries are separate. `./scripts/host.sh library --replace` can refresh the
-hosted copy only before the first enrollment. Make later changes and holds on
-the hosted director desk.
+Vademecum has no language model and holds no key to one. What an assistant reads here becomes part
+of the resident's conversation with it.
 
-**Resident desk** — Today, Tutor, Improvement Map, ArXive and Settings.
-Read the study bundle for a gap or keep the question open. Cleared
-topics appear in ArXive. Settings covers connecting an assistant, how you learn and
-the podcast length, and literature topics where the server looks for papers.
-Personal exam scores and reading outcomes stay separate from the flags and report
-areas that guide the map. Once the program has approved it, Today offers an
-optional weekly view of broad topics chosen by other residents.
-The [group privacy rules](docs/adr/0043-director-library-and-review-topics.md)
-exclude private questions and individual activity. Participation is optional.
+## What is not done
 
-**Director desk** — Stage, activate, replace or hold sources. Review machine-written new material. Check curriculum
-objectives for partial or missing matches. Test a set of faculty questions
-against specific source editions and locations using the
-[sample spreadsheet](docs/pilot-reference-questions.tsv). No director route
-opens a resident workspace.
+Everything above is built and tested with invented residents. No real resident uses it yet.
 
-**Current limits** — The hosted profile uses verified invitation enrollment.
-Institutional sign-in and live rollout need approval. Flashcards and podcasts come
-only as part of a checked bundle. ABIM-style questions remain gated on validated
-assistant exchanges. Socratic tutoring remains experimental. The server holds no model
-key and makes no model-provider calls. See [ADR 0041](docs/adr/0041-cloud-pilot-gap-centered-architecture.md)
-and [ADR 0042](docs/adr/0042-hosted-pilot-workflow.md).
+- No institution has approved the hosting, the privacy terms or the way people sign in. There is
+  no Duke sign-in. People get in with an invitation code and a passphrase.
+- Nobody has tried the sign-in with the real Claude and ChatGPT apps.
+- No faculty member has read a bundle. In a
+  [trial of two assistants](docs/adr/0048-library-first-then-look-up.md#trial-of-26-december-2026)
+  some finished bundles still had a serious error.
+- Nobody knows yet whether residents learn more with it.
+- Practice questions and the weekly list of shared topics are built and switched off. The program
+  has to decide about each.
 
-The original `./scripts/dev.sh` runs the personal compatibility workspace.
-Historical records remain intact until migration and export are tested.
+The [rollout guide](docs/hosted-pilot.md) says what has to be settled first, and how to go from 5
+residents to 25 and then 150.
+
+## Try it on invented data
+
+You need Python 3.12 or newer, Node and npm. In the folder of this checkout, run
+
+```sh
+./scripts/dev.sh --pilot
+```
+
+The terminal shows an address and two sign-ins, one for a resident and one for a director. Use a
+separate browser profile for each. A sample bundle is ready to read. Ctrl-C ends the session and
+removes its data. The [checklist](docs/local-evaluation.md) goes through both roles step by step.
+
+`./scripts/dev.sh --rehearse` sends 150 invented residents through the same service without a
+browser.
+
+## Use it for a program
+
+| To | Start with | Guide |
+| --- | --- | --- |
+| Prepare the library on your Mac | `./scripts/dev.sh --library` | [Director library](docs/director-library.md) |
+| Host the service in a virtual machine on your Mac | `./scripts/host.sh` | [Hosting](docs/hosting.md) |
+| Let people in, a few at a time | the open decisions | [Rollout](docs/hosted-pilot.md) |
+| Answer an IT or privacy reviewer | who can reach what, and what is kept | [Technical overview](docs/technical-overview.md) |
+
+## Where things are
+
+| Path | What it holds |
+| --- | --- |
+| `apps/api` | The server that keeps the records and the library and checks what assistants send |
+| `apps/mcp` | The gateway: sign-in, the pages of the desk and the tools for assistants |
+| `apps/web` | The desks of residents and directors |
+| `deploy/vm`, `scripts/host.sh` | The virtual machine and the commands of its operator |
+| `docs/terms-draft.md` | A draft of the terms for residents, for the program to decide on |
+| `docs/adr` | Every design decision with its reasons |
+| `AGENTS.md` | The product's rules, for anyone (or any coding assistant) who changes it |
+| `deploy/cloudflare`, `docs/tutorials`, `docs/design`, `schemas`, `site` | Parts of the personal edition |
+
+[GitHub](.github/workflows/ci.yml) runs the server and web tests and the rehearsal for every push.
+The browser tests need Chrome and run
+[on your own computer](docs/hosted-pilot.md#reproducible-preflight).
 
 ## Why this exists
 
@@ -86,89 +99,22 @@ blocks. It was the drive home, a gap between admissions, ten minutes before sign
 minutes were real, but nothing I had was built for them. A textbook needs a desk. A question
 bank needs a session. A tab I opened on Tuesday has no idea what I got wrong on Monday.
 
-The hosted pilot fits those moments in four ways.
+The hosted service is made for those minutes. A question on rounds is written down once and not
+lost in a tab. Its bundle can be read, or heard as a podcast, when there is time. The resident
+decides when the question is answered and can look back at it later.
 
-- **Catch the question when it comes up.** A thought on rounds becomes a *knowledge gap flag*
-  in two taps (`⌘K` on the Mac), instead of another tab.
-- **Learn from the library and from current guidance.** The resident's assistant reads the library
-  first, then looks things up, and writes an explanation, flashcards and a podcast for each flag,
-  shaped by how that resident learns. Library quotes are checked word for word, every other line is
-  marked, and the bundle gets a second check.
-- **Revisit open questions.** The resident decides when a gap has been answered and clears it.
-- **Keep the library current.** When an assistant finds a library text out of date, the director
-  gets a note. Nothing else from a resident's bundle goes into the library.
-- **Remember the learning.** Residents can see their own history, export their records
-  and delete their workspace. No score feed goes to the program.
-- **Stay current.** Vademecum watches PubMed for the topics and subspecialties you choose, and
-  shows new literature on Today with why it matters to you.
+## The personal edition of October 2026
 
-It is a learning tool. It is not clinical decision support.
+Before the hosted service, Vademecum was a workspace for one person on their own Mac. That edition
+is still in this repository and still runs, but it [is being retired](docs/retirement.md). The
+[project website](https://nicholasbrazeau.com/Vademecum/) and the
+[tutorials](docs/tutorials/01-install.md) describe it and not the hosted service.
 
-## Personal Mac compatibility
+`./scripts/install.sh` installs it. It needs macOS 14 or later and Python 3.12 or later. Its model
+is the owner's own Codex or Claude app, and it holds no API key. Its records stay in
+`~/Library/Application Support/Vademecum`, apart from those of the hosted service. The
+[technical overview](docs/technical-overview.md#the-personal-mac-workspace) has the other commands.
 
-Vademecum is installed on your own Mac. Your records stay there, in
-`~/Library/Application Support/Vademecum`, with export and backup built in.
-
-- **No API key, ever.** The model is the assistant you already have: Codex (the ChatGPT app)
-  or Claude, on your own plan. On the Mac, Vademecum asks your signed-in assistant to do the
-  model work. In ChatGPT or Claude, the assistant in the conversation does it, through
-  Vademecum's MCP tools. Vademecum never holds a key and never calls a model provider itself.
-- **Checked, not trusted.** Everything a model writes is checked on your Mac before you see it:
-  quotes against the source, identifiers, schemas, and how well each claim is supported.
-  Anything that fails is held back.
-- **On the phone, too.** An optional always-awake copy on Cloudflare syncs with the Mac. You can
-  open the web app on your phone, use it from ChatGPT or Claude (voice included), and listen to
-  podcast episodes while the Mac is asleep.
-
-### Install the personal workspace
-
-```sh
-git clone https://github.com/nickbrazeau/Vademecum.git
-cd Vademecum
-./scripts/install.sh
-```
-
-The installer sets up Python and the web app, asks where your source folder should be, and
-registers Vademecum with Codex and Claude Desktop, whichever you have. It needs macOS 14 or
-later and Python 3.12 or later; Node 20 or later is optional.
-
-Then follow the tutorials, also on the [project website](https://nicholasbrazeau.com/Vademecum/):
-
-1. [Install and connect your assistant](docs/tutorials/01-install.md)
-2. [Add your first sources](docs/tutorials/02-first-sources.md)
-3. [A day with Vademecum: ten minutes at a time](docs/tutorials/03-a-day-with-vademecum.md)
-4. [On your phone, and in ChatGPT or Claude](docs/tutorials/04-phone-and-assistants.md)
-5. [The Improvement Map and spaced repetition](docs/tutorials/05-improvement-map.md)
-6. [Your data: where it lives and who can read it](docs/tutorials/06-your-data.md)
-
-## Where things are
-
-| | |
-|---|---|
-| `apps/api` | FastAPI, resident workspaces, site membership, curriculum, retrieval and verification |
-| `apps/web` | The React resident and director desks |
-| `apps/mcp` | The invitation gateway, browser sign-in and assistant tools |
-| `docs/hosted-pilot.md` | Local demo, staging, evaluation, release gates and recovery |
-| `docs/director-library.md` | Persistent local library, folder import, editorial review and integrity checks |
-| `docs/local-evaluation.md` | Resident and director walkthrough with expected results |
-| `deploy/cloudflare` | The optional always-awake copy ([how to deploy it](deploy/cloudflare/README.md)) |
-| `docs/adr` | Every design decision, with its reasons |
-| `docs/technical-overview.md` | The full technical description: privacy boundary, configuration, tests |
-| `AGENTS.md` | The product's rules, for anyone (or any coding agent) changing it |
-
-## Roadmap
-
-1. Rehearse one site's curriculum and resident workflows with synthetic data. Real assistants
-   have [built bundles for invented residents](docs/adr/0045-gap-bundles-built-from-sources.md#the-assistant-trial-of-december-2026)
-   over the full library. No faculty member has read them yet.
-2. Verify institutional sign-in, permissions, privacy, support, recovery and
-   retrieval quality with program leadership and IT.
-3. Invite 5 residents, then 25, then 150 as the [release checks](docs/hosted-pilot.md)
-   pass. Introduce generated practice only after its separate evidence checks pass.
-
-[CI](.github/workflows/ci.yml) runs the server and web suites plus the two-site
-rehearsal. Run the Chrome workflows locally before release.
-
-## Licence
+## License
 
 [MIT](LICENSE).

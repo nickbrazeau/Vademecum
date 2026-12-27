@@ -12,7 +12,7 @@ function desk(replies: Record<string, unknown>) {
   const sent: Sent[] = []
   const all: Record<string, unknown> = {
     'GET /health': { pilot_enabled: true, tenancy: 'multi', model_mode: 'host' },
-    'GET /pilot/access': { role: 'director', program: 'Training', access_ends_at: null },
+    'GET /pilot/access': { role: 'director', program: 'Training', last_day: null },
     'GET /director/readings': [],
     ...replies
   }
@@ -266,7 +266,7 @@ it('saves pasted rows as entries, shows them in full and activates each one that
       entry('c', 'Bias', 'Any slant.'), entry('d', 'Chance', 'Luck.')],
     'PATCH /director/sources/a': entry('a', 'Rapid response · Local practice', 'Call 5500.\nSay "code".', 'active'),
     'PATCH /director/sources/b': () => ready ? entry('b', 'Masking', 'Hide it.', 'active') : new Response(
-      JSON.stringify({ error: { kind: 'version_changed', message: 'The source changed.' } }), { status: 409 }),
+      JSON.stringify({ error: { code: 'version_changed', message: 'The source changed.' } }), { status: 409 }),
     'PATCH /director/sources/c': entry('c', 'Bias', 'Any slant.', 'active')
   })
   const user = userEvent.setup()
@@ -304,13 +304,13 @@ it('saves pasted rows as entries, shows them in full and activates each one that
   await user.click(screen.getByRole('button', { name: 'I read these entries. Activate them' }))
   const alert = await screen.findByRole('alert')
   expect(alert).toHaveTextContent('1 entry was not activated.Masking: The source changed.')
-  expect(screen.getByRole('status')).toHaveTextContent('2 of 4 active.')
+  expect(screen.getByText(/^2 of 4 active\./)).toBeVisible()
   const tried = () => sent.filter(s => s.call.startsWith('PATCH')).map(s => [s.call.at(-1), s.body.status, s.body.revision])
   expect(tried()).toEqual([['a', 'active', 1], ['b', 'active', 1], ['c', 'active', 1]])
 
   ready = true  // Only what is still on hold is tried again.
   await user.click(screen.getByRole('button', { name: 'I read these entries. Activate them' }))
-  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('3 of 4 active.'))
+  expect(await screen.findByText(/^3 of 4 active\./)).toBeVisible()
   expect(tried().slice(3)).toEqual([['b', 'active', 1]])
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.getByRole('button', { name: 'I read these entries. Activate them' })).toBeDisabled()
@@ -320,7 +320,7 @@ it('keeps the pasted rows when the server refuses some of them by number', async
   const message = 'Nothing was saved. Row 2: this topic is in the library already.'
   desk({
     'GET /director/sources': [source()],
-    'POST /director/sources/batch': () => new Response(JSON.stringify({ error: { kind: 'rows_refused', message } }), { status: 409 })
+    'POST /director/sources/batch': () => new Response(JSON.stringify({ error: { code: 'rows_refused', message } }), { status: 409 })
   })
   const user = userEvent.setup()
   render(<App />)

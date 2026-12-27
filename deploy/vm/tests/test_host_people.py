@@ -12,7 +12,7 @@ from deploy.vm.tests.stand_in import LAST_DAY, PASSPHRASE, founded, nothing_real
 from scripts import host
 
 PUBLIC = "https://study.example.ts.net"
-TODAY = datetime.now(UTC).date()               # Access ends at midnight UTC, whatever the time on this computer.
+TODAY = datetime.now(UTC).date()               # Access ends at noon UTC on the day after the last, whatever the time here.
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def ends(vm, handle: str, last: date) -> None:
     """The last day of someone's access, also one that has passed, which no command would accept."""
     with closing(connect(vm.data / COMMON_DATABASE_FILENAME)) as db:
         db.execute("UPDATE site_residents SET access_ends_at = ? WHERE resident_id = ?",
-                   (f"{last + timedelta(days=1)}T00:00:00+00:00", vm.accounts[handle]))
+                   (f"{last + timedelta(days=1)}T12:00:00+00:00", vm.accounts[handle]))
 
 
 # --- letting them in --------------------------------------------------------------------------

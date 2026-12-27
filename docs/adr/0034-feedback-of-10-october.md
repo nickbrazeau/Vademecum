@@ -1,6 +1,7 @@
 # ADR 0034 — The owner's feedback of 10 October
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-10
 - Notes and building in the background have their own ADRs: 0032 and 0033.
 

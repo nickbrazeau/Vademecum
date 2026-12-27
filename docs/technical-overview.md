@@ -1,715 +1,411 @@
-# Vademecum — technical overview
+# Technical overview of the hosted service
 
-Vademecum pairs resident-owned learning records with site-owned teaching material.
+This page is for an IT or privacy reviewer who has never seen Vademecum. It describes the hosted service as the code in
+this repository builds it: its parts, who can reach what, what is stored, what leaves it and what is not protected.
 
-## Current hosted pilot
+It is a description and not an approval. The [rollout gates](hosted-pilot.md#proposed-rollout-gates) list what has to be
+settled before residents use the service. The [hosting guide](hosting.md) has the operator's commands, the
+[director library](director-library.md) the rules for library texts, and the [decision records](adr/) the reasons.
 
-The approved architecture is now a multi-site hosted service for approximately 150 residents.
-Each resident has a sealed workspace with an owned learning plan, explicit gap flags, learning
-outcomes and board-score history. Each site has a separate common repository of licensed or
-institution-owned text, indexed once and accessible to directors only. Under
-[ADR 0045](adr/0045-gap-bundles-built-from-sources.md) and [ADR 0048](adr/0048-library-first-then-look-up.md),
-the resident's assistant names search words for each open flag, reads up to 20 sections of active
-sources, looks up current guidance on the web and builds a bundle: an explanation, flashcards and a podcast,
-which the server [reads aloud](adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md). The
-server checks each library quote word for word. In a quoted statement it also compares the figures and their
-units of mass, volume and time with the source. It marks every other line as the assistant's own. A bundle is
-shown only after a separate second check that corrects faulty lines. A hold or a
-newer version of a source withdraws every bundle built on it. Reading and gap resolution remain
-resident-controlled. ABIM-style questions are planned as temporary reinforcement for open flags.
-Residents are hosted in a [virtual machine behind a tunnel](hosting.md).
-Socratic tutoring is experimental. The server
-does not call a model provider or hold a provider key; model turns remain assistant-side
-pending/submit exchanges. The accepted details are in [ADR 0041](adr/0041-cloud-pilot-gap-centered-architecture.md).
+## 1. What it is for
 
-[ADR 0042](adr/0042-hosted-pilot-workflow.md) adds the opt-in hosted profile.
-The gateway checks the invitation session. The API resolves active membership before
-opening any resident workspace. The director browser uses the shared store exclusively.
-The resident desk and assistant share an explicit set of routes for the pilot. See the
-[rollout guide](hosted-pilot.md) for a reproducible rehearsal and decision gates.
+Vademecum helps medical residents study. A resident writes down a question, which the desk calls a gap or a flag. The
+resident's own AI assistant, Claude or ChatGPT, reads texts from the program's library, looks up current guidance on the
+web and writes a short lesson on that question. The lesson is called a study bundle. It has an explanation, flashcards and
+a podcast. Vademecum keeps the library, the questions and the bundles, and it checks what the assistant sends back.
 
-## Personal workspace compatibility
+There are three roles:
 
-The remainder of this document describes the compatibility implementation while the hosted
-surface is being migrated. Legacy encyclopedia, flashcard-bank, automatic-gap-discovery and
-production-Socratic routes are not the target release and will be deleted after migration and
-export coverage is in place.
+- A resident keeps their own questions, goals and bundles.
+- A director looks after the library of one residency program. The code calls a program a site.
+- The operator runs the server and lets people in. This can be a director.
 
-It is educational. It is not a clinical-decision-support tool, and nothing it shows is a substitute
-for clinical judgment, current institutional guidance, or an appropriate specialist.
+The service is for general learning questions and not for the care of a patient. Nobody may enter details of a patient.
+The sign-in pages and the fields on the desk say so, but nothing detects such details if someone enters them anyway. No
+Business Associate Agreement is offered. Vademecum is an educational product and not a medical device. It does not replace
+clinical judgment, the institution's current guidance or a specialist.
 
-See [`AGENTS.md`](../AGENTS.md) for the product boundaries and [`docs/adr/`](adr/) for the
-decisions behind this implementation. `Vademecum_arxive/` is the read-only predecessor: it is
-reference material, never modified, and nothing here reads it at runtime.
+## 2. Its parts
 
-## Running it
+Everything runs in one virtual machine on the operator's Mac.
 
-```sh
-./scripts/dev.sh
+```text
+  a person's browser          Claude or ChatGPT, after this person connected it
+          +------------- https --------------+
+                           v
+        Tailscale's relay: passes the encrypted traffic on
+                           |
+====== the operator's Mac: no open port, no shared folder ===================
+ +------------ virtual machine: Debian 13, run by Lima ---------------------+
+ |                         v                                                |
+ |  Tailscale's program          https ends here                            |
+ |                         v     http, inside the machine only              |
+ |  gateway, 127.0.0.1:8766      sign-in, the pages of the desk, assistants |
+ |                         v     http, inside the machine only              |
+ |  API, 127.0.0.1:8765          records, library, checks                   |
+ |                         v                                                |
+ |  podcast reader               one recording at a time                    |
+ |                                                                          |
+ |  /var/lib/vademecum           databases, recordings, sign-ins            |
+ |  /var/backups/vademecum       nightly copies                             |
+ +--------------------------------------------------------------------------+
+                           v     by command, or weekly while the watch is on
+        encrypted copies on the Mac, and on a second disk if one was named
 ```
 
-That is the whole thing. The first run creates the Python virtualenv and installs node modules; every
-run applies outstanding migrations, starts the API, **waits until `/health` actually answers**, and
-only then starts the web app. If a step fails it stops and says which.
-
-- `./scripts/dev.sh --check` — set everything up, prove `/health` answers, exit.
-- `./scripts/dev.sh --api-only` — the backend alone.
-
-Then open <http://127.0.0.1:5173>. To use the existing Vademecum browser address:
-
-```sh
-VADEMECUM_WEB_PORT=5174 ./scripts/dev.sh
-```
-
-Keep that terminal running, then open <http://127.0.0.1:5174>. Closing the terminal or stopping
-the process stops the site and its literature checks; this is not a hosted service.
-
-Requirements: macOS 14 or later, Python 3.12+, Node 20+. Supported browsers are desktop Safari 17+,
-recent Chrome, and iPhone Safari 17+ are the target browsers
-([ADR 0004](adr/0004-supported-platforms.md)). Automated browser checks use installed Chrome
-at desktop and narrow-phone widths. They are not a substitute for testing on an actual iPhone or
-in Safari; those device checks remain a human acceptance step.
-
-## What it does
-
-- **Today.** Opens on a review dashboard (reviewed today and this week, days in a row) and a page to review, then new literature, new cases from the series you follow, and points worth a look, each section opening and closing ([ADR 0026](adr/0026-feedback-october.md)). Previously, the cover sheet: new literature with why it is relevant, the learning points worth a
-  look with their sources beneath them, and what is held for review. Nothing counts down, nothing
-  is owed.
-- **Encyclopedia.** Your sources, compiled: one page per topic, written from the learning points
-  a Build made, with every paragraph naming the points and sources it rests on. Today opens on one
-  page to review each day ([ADR 0023](adr/0023-encyclopedia-and-board-bank.md)).
-- **Tutor.** Board-style questions in the ABIM format — a vignette, five options, one best
-  answer — written from the encyclopedia's pages and checked on this Mac against the key, with an
-  explanation that cites the page's points. A durable shuffled cycle, no repeats until it is
-  exhausted. No quotas, no streaks, no due counts. The older open-answer questions, graded by the
-  model with a reference answer, are still asked while the board bank is empty.
-- **Sources** (the Source library; `/piles` still works). Piles rated Low/Medium/High **source
-  confidence** — your judgment of accuracy and usefulness, not how well you know it. Upload PDFs, PowerPoint
-  decks, Word documents, text and Markdown. **Build learning material** shows you exactly which
-  excerpts would be sent, then turns them into learning points and questions.
-- **Socratic tutor.** Open questions through a differential, the treatment options and the
-  knowledge underneath, from one encyclopedia page. In ChatGPT or Claude, in voice or text, the
-  assistant is the tutor; on the Mac the dashboard runs the dialogue on your own sign-in, with the
-  browser's dictation and speech where it offers them. The assessment names gaps, and each becomes
-  a flag ([ADR 0025](adr/0025-socratic-tutor-and-podcasts.md)).
-- **Podcast.** A two-host script grounded in encyclopedia pages, rendered to audio on the Mac
-  with no service and no key: natural Kokoro voices once `./scripts/voices.sh` has run, the Mac's
-  own voices otherwise. Ask for an episode in your own words and it is written and voiced at once, with a
-  progress bar. Up to ten unheard episodes are kept, and they play on the phone through the cloud copy;
-  an episode listened to is archived and its audio deleted
-  ([ADR 0027](adr/0027-podcast-audio-in-the-cloud-copy.md)).
-- **Flashcards.** A front and a back written from an encyclopedia page, citing its points, on a
-  spacing schedule: a card you get right comes back in a day, then three, then longer each time;
-  one you ask to see again returns in ten minutes. Cards ready again come first, then twenty new
-  ones a day, with topics you flagged, areas an exam report put below the mark and pages whose
-  board question you missed weighted up; then a rest, or extra practice if you ask
-  ([ADR 0024](adr/0024-flashcards-and-chosen-tabs.md), [ADR 0028](adr/0028-feedback-of-5-october.md)).
-- **Settings.** Choose which tabs the app shows; Today and Settings always stay. The choice
-  follows you to the phone.
-- **Knowledge Gap Flags.** `⌘K` from anywhere. One textarea, one required field.
-- **Learner model and Where to go next** ([ADR 0031](adr/0031-learner-model-and-what-to-study-next.md)).
-  Each page's understanding (a recency-weighted estimate over board answers, flashcards,
-  Socratic sessions, flags and exam areas) and how well it is holding (a forgetting curve whose
-  half-life grows with spaced recall). Up to five suggested steps, interleaved across
-  specialties, steer the map, the flashcard draw, the Tutor's "Where you need it most" and the
-  `study_next` tool.
-- **Improvement Map.** Where the gaps are, drawn as a graph: a node per topic, sized by open
-  flags, coloured by specialty (your assignment, or a match on the topic's own name), and linked
-  where one learning point was filed under both topics. Drag, tap, pinch. Where things sit is
-  remembered between opens. The full flag list stays underneath; the graph is a view, not the
-  record.
-- **Case Series.** A hub of other people's teaching cases: the NEJM's Case Records of the
-  Massachusetts General Hospital and Clinical Problem-Solving, the Clinical Problem Solvers'
-  episodes and The Curbsiders' episodes, gathered on a timer you switch on, each with a link to
-  the original, credit to its authors and hosts, and teaching points written on the Mac from the
-  publisher's public text, every one resting on a quote ([ADR 0022](adr/0022-case-series-hub.md)).
-- **Model connection.** Whether Codex is signed in to ChatGPT, the plan, and usage.
-- **Export and backup.** Readable JSON, and a restorable bundle containing the database *and* every
-  uploaded original, with a manifest and a `verify` route that checks it.
-
-### First learning session
-
-1. Open **Sources**, create a pile, choose its tier confidence, and add files.
-2. Review extraction warnings. Preview **Build learning material**, inspect the selected text and
-   transmission disclosure, and confirm the batch. Continue with further batches for long documents.
-3. Read the generated points and their citations. Only evidence-supported questions that pass the
-   separate reference-answer assessment enter **Tutor**; drafts and unresolved conflicts remain held.
-4. Open **Tutor** to answer, reveal the reference, grade or self-assess, and choose **Next question**.
-5. Review suggested public topics in Sources, edit as needed, and add the ones you want to watch.
-   **Check now** is manual; weekly checking is a separate opt-in and works only while the app runs.
-
-### What is sent, and when
-
-Model content is sent only after an explicit Build or Grade action. Public literature checks run
-when requested, during a Build, or on the weekly schedule after you enable it. Account/usage checks
-also contact OpenAI through Codex; they do not send your study material.
-
-| You press | What is sent | Where it goes |
-| --- | --- | --- |
-| **Build learning material** | Selected excerpts, filenames, confidence labels and locators. Follow-up checks send generated claims and their context with retrieved abstracts, then questions, reference answers and rubrics with selected passages and abstracts. | OpenAI, through the Codex process on this Mac, on your ChatGPT sign-in |
-| **Grade** | The question on screen, its reference answer and rubric, and the answer you typed. Nothing else. | Same |
-| **Check literature**, a Build's evidence lookup, or an enabled weekly check | Short public topic phrases (derived during Build; reviewable/editable for watched topics) and public PubMed identifiers for retrieval/status checks. Never source excerpts, filenames or learner answers. | PubMed (NCBI E-utilities) |
-| **Add a score report** on the Improvement Map ([ADR 0020](adr/0020-exam-reports-on-the-map.md)) | The whole report's text, once, to read out content areas and your standing in each; the disclosure is above the button. | The Mac's own model connection, Codex or Claude, on your sign-in |
-| **File them now** on the Improvement Map, and each scheduled run ([ADR 0021](adr/0021-filing-flags.md)) | The text of your unfiled flags, once, so each gets a topic and a subspecialty. Nothing else. | The Mac's own model connection, Codex or Claude, on your sign-in |
-| **Compile now** on the Encyclopedia, and after each scheduled build run ([ADR 0023](adr/0023-encyclopedia-and-board-bank.md)) | Per topic, the learning points already built from your sources: claims, details, support labels and source names, once, to write the page. Then, per page, the page and its points, with the Case Series teaching points in its specialty and your open flags on the topic as context, to write board questions. No source file. | The Mac's own model connection, Codex or Claude, on your sign-in |
-| **Socratic tutor**, each answer you give on the Mac ([ADR 0025](adr/0025-socratic-tutor-and-podcasts.md)) | The page the session is about, the dialogue so far and your answer, once per exchange, to write the next question. In a chat host nothing goes through Vademecum: the assistant you are talking to is the tutor. | The Mac's own model connection, Codex or Claude, on your sign-in |
-| **Write an episode** on the Podcast tab ([ADR 0025](adr/0025-socratic-tutor-and-podcasts.md)) | The chosen pages' text and the points they rest on, once, to write the script. Rendering the audio sends nothing: the Mac's own voices speak it on-device. | The Mac's own model connection, Codex or Claude, on your sign-in |
-| **Dissect this pile** on the Encyclopedia, until you stop it ([ADR 0023](adr/0023-encyclopedia-and-board-bank.md)) | A standing consent: batch after batch of the pile's excerpts as Build sends them, then per topic the points built to write the page, one public PubMed search of the topic's words for its literature review, then the page and its points to write board questions. | The Mac's own model connection, Codex or Claude, on your sign-in; the topic words to PubMed (NCBI E-utilities) |
-| **Case Series**, while the hub is on, and **Refresh now** ([ADR 0022](adr/0022-case-series-hub.md)) | Fixed public requests with nothing of yours in them: one PubMed query naming the journal and article type, and one request each to the two podcast sites for their latest episodes. Then each case's public title and show notes, once, for its teaching points. | PubMed (NCBI E-utilities), `clinicalproblemsolving.com`, `thecurbsiders.com`; the teaching points go to the Mac's own model connection, Codex or Claude, on your sign-in |
-| **Builds on a timer** ([ADR 0018](adr/0018-builds-on-a-timer.md)), only while you have the schedule on, and **Build now** | For every pile with unbuilt passages, the same as Build above, without a per-batch preview: a standing consent you gave once, shown on Today with the moment you gave it, and withdrawn by turning the schedule off. | OpenAI, through the Codex process on this Mac, on your ChatGPT sign-in; needs the Mac in `codex` mode (`mcp.sh setup login --model codex`) |
-| **Sync**, only if you configured a second Vademecum ([ADR 0015](adr/0015-two-vademecums-that-sync.md)) | Your own workspace: the rows of every record and the stored files, both ways; and the audio of the ten newest unheard podcast episodes, deleted there once listened to ([ADR 0027](adr/0027-podcast-audio-in-the-cloud-copy.md)). | Your own second Vademecum, at the address you set, over HTTPS, with the token you set. Nowhere else, and nothing at all unless configured. |
-| **The Socratic tutor on the phone** ([ADR 0029](adr/0029-socratic-relay.md)) | The session's dialogue and its page's id, turn by turn, while you have the tutor open there. | From your own cloud copy to your own Mac, over the sync token; the Mac's usual model connection writes the next question. |
-
-No API key is used, ever. Consent is to *specific characters*: if a source is excluded, renamed,
-re-rated or re-read between the preview and the send, the send is refused and you get a fresh
-preview.
-
-### What "verified" means here — and does not
-
-A pile's Low/Medium/High is **tier confidence**. It never makes a claim true.
-
-- **Draft (source-supported)** — your material says it, at the cited location. Kept and shown.
-  Tutor never asks it.
-- **Evidence-supported, machine reviewed** — published literature was retrieved and a quote from
-  its *abstract* was matched to the claim, and the question and its reference answer separately
-  passed an assessment against that text. This is the strongest thing Vademecum will ever say. It
-  is **not** verified, **not** human-approved, and **not** clinically validated.
-- **Uncertain / conflicting** — held, with the reason shown.
-
-A retraction, correction or expression of concern holds affected questions when a lookup discovers
-it; excluding a source holds its questions immediately. Recovery requires an explicit successful
-recheck against clean evidence. Prior evidence and attempts remain in the audit history. A failed
-lookup or model check does not replace accepted material or advance processed-text coverage.
-A newly discovered correction or retraction is still retained as a safety signal and can hold
-affected questions even if a later stage of that build fails; the accepted reference text is kept.
-
-### Intake and evidence limits
-
-This version reads **extractable text**, plus, on a Mac, text it can **recognise on the device**
-([ADR 0013](adr/0013-pictures-on-device-reading-and-schematics.md)): a PDF page with no text
-layer is drawn with Quartz and read with the Vision framework, a picture slide is read from its
-pictures, and a `.png` or `.jpg` dropped into a pile is read directly. Recognised text is cited
-with an `(OCR)` locator so you always know which quotes came off an image. Pictures inside PDFs,
-decks and Word files are kept beside the text with the page or slide they were on, and the
-assistant can look at them; Vademecum itself does not interpret a figure. PPTX slide text and
-speaker notes are read with their locations. Legacy `.ppt`/`.doc` files must first be exported as
-`.pptx`/`.docx` or PDF. Coverage measures extracted and recognised text.
-
-PubMed verification uses available **abstracts**, not paywalled full text or an exhaustive guideline
-review. Missing or insufficient evidence leaves material out of Tutor. New-publication alerts are
-relevance candidates, not a declaration that practice has changed. No generated material is
-clinically validated by these automated checks. Historical content from the old Vademecum is not
-automatically imported into this rewrite.
-
-## Where your data lives
-
-One directory, outside this checkout, chosen by `VADEMECUM_DATA_DIR`
-([ADR 0003](adr/0003-data-directory-layout.md)). By default:
-
-| Platform | Default |
+| Part | What it does |
 | --- | --- |
-| macOS | `~/Library/Application Support/Vademecum` |
-| Other | `$XDG_DATA_HOME/vademecum`, else `~/.local/share/vademecum` |
+| Virtual machine | Runs everything below. It is made with [Lima](https://lima-vm.io) and Apple's own virtualization, with 4 processors, 4 GB of memory and a disk of up to 20 GB |
+| [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) | Gives the service its public web address. A relay at Tailscale passes the encrypted traffic to a program inside the machine, and HTTPS ends there |
+| Gateway | Signs people in, delivers the pages of the desk and answers assistants. It passes each request on to the API with that person's session |
+| API | Opens the databases, decides who may do what, searches the library and checks what assistants send |
+| Podcast reader | Reads the script of a finished podcast aloud with two computer voices. The API starts it for one recording at a time |
+| Desk | The web pages for residents and directors. An assistant can also show the resident's desk inside a conversation |
 
-```text
-<data dir>/
-  vademecum.sqlite3      canonical database (WAL mode)
-  attachments/sources/   stored originals, named by content digest
-  exports/               human-readable JSON snapshots
-  backups/               database + originals + manifest ZIP bundles
-  logs/                  reserved; redacted diagnostics only
-```
+There is no language model in the machine, and Vademecum calls none. The only model is the assistant of the resident or
+the director. It runs at its maker and asks Vademecum for what it needs. The computer voices are a speech model that runs
+in the machine. The same code can run on [another server](hosted-pilot.md#run-an-isolated-staging-instance). The rest of
+this page describes the virtual machine.
 
-Use the in-app backup action for a consistent database plus originals, and verify the resulting
-bundle before relying on it. A plain copy of a live SQLite file can miss WAL transactions. The
-data directory contains the durable study records; keep it and its backups separate from code.
-Startup refuses a data directory inside the source tree, before it opens the database.
+## 3. Who can reach what
 
-## The privacy boundary
-
-Stated in [ADR 0002](adr/0002-local-first-boundary.md) and enforced by tests, not by prose:
-
-- **Loopback, with no opt-out.** `VADEMECUM_HOST` is `127.0.0.1` and nothing else is accepted, not
-  even another loopback address. Anything else is a refusal to start, not a warning in a log. There
-  is no setting that changes this: AGENTS.md lists it among the non-negotiable boundaries, and a
-  boundary with an off switch is not a boundary.
-- **One narrow, deliberate egress.** `apps/api/src/vademecum/literature/http.py` is the whole of
-  Vademecum's own network code: `http.client` over TLS to **three allowlisted hosts**
-  (`eutils.ncbi.nlm.nih.gov`, and for the Case Series hub `clinicalproblemsolving.com` and
-  `thecurbsiders.com`), plus any feed host the owner names and confirms in Settings for a case
-  series of their own (the host is shown before anything is contacted, and each feed's fetcher may
-  reach that host alone), GET only, redirects never followed, bounded response body, throttled
-  and narrowly retried, failures reported as categories rather than provider text. What is sent is
-  a short public topic phrase, derived during Build or read/editable as a watched topic, or the
-  hub's fixed request with nothing of yours in it. The rest of the backend imports no HTTP client,
-  and the frontend calls only same-origin `/api`.
-- **Two explicit transmissions, each with the payload shown first.** Build and Grade send what the
-  table above says, through the local Codex child.
-- **Loopback is not the same as same-origin.** `Host` is checked on **every** request, because DNS
-  rebinding reaches reads too, and `Origin` on every write, with an explicit `null` origin refused
-  rather than waved through. Malformed headers are a 403, never a 500. There is no CORS middleware
-  anywhere.
-- **Tools are disabled explicitly, not assumed off.** A read-only sandbox does not disable tools.
-  The Codex child is started with the shell, exec, browser, computer-use, apps, plugins, hooks,
-  multi-agent, code-mode, image, memory and skill features off, `web_search="disabled"`, telemetry
-  exporters off, and every configured MCP server disabled *by name* — `mcp_servers={}` does not
-  clear a deep-merged config. Turns run in a dedicated empty working directory, not the data
-  directory and not this checkout. Any unexpected item on the thread fails the turn closed.
-- **Every content turn re-checks the credential.** `account/read` is re-read per turn and anything
-  that is not a ChatGPT account is refused before a thread is started.
-- **No API key, ever, and no silent fallback to one.** Codex holds a ChatGPT-managed credential and
-  makes the upstream request. Vademecum never sees a token. The App Server's schema also offers
-  API-key login; the bridge cannot construct it, an account signed in that way reads as *signed
-  out, with a reason*, and a test restricts the string `apiKey` to the two files that exist to
-  refuse it.
-- **No production model call in the test suite, and no real Codex either.** Every bridge test runs
-  against a scripted fake transport, and an autouse fixture makes `create_subprocess_exec` raise so
-  no test can spawn `codex app-server` by accident.
-- **The device code is shown once and stored nowhere.** The verification URL, the one-time code and
-  the login id come back in one `no-store` response, live in the page for as long as you are
-  looking at them, and go into no log, no database and no browser storage. Cancelling needs no
-  body: the pending sign-in is held by the backend.
-- **The service worker caches the static shell and nothing else.** The policy is a pure function
-  (`apps/web/src/sw/cachePolicy.ts`) so it can be asked directly. It is an *allowlist*: `/`,
-  `/index.html`, the manifest, the named icons, and hashed `/assets/` build output. Every other
-  path — `/api`, `/attachments/…`, `/exports/…`, a client route — is refused, along with non-`GET`,
-  cross-origin, opaque, non-200, query strings, and anything marked `no-store`. The server marks
-  every `/api` response `no-store` as well.
-- **No PHI.** Free-text inputs carry a short warning. Nothing tries to detect identifiers: a
-  detector that is wrong in either direction is worse than a clear rule.
-- **Free text is never logged.** Request logs carry a method, path, status, duration and a
-  correlation id. Responses carry no filesystem paths.
-- **Browser storage holds only unsaved drafts.** Safari evicts origin storage; the database on the
-  Mac is the canonical copy, always.
-
-The phone reaches Vademecum through the cloud copy, Foris ([ADR 0017](adr/0017-the-seat-on-cloudflare.md)),
-which syncs with this Mac and has no model of its own, or through ChatGPT or Claude, whose assistant
-does the model work.
-
-## Using it from Codex or Claude on this Mac
-
-This is the product ([ADR 0012](adr/0012-a-local-product-each-learner-installs.md)): one
-install, one folder, and the assistant you already have doing the model work on its own plan.
-
-```sh
-./scripts/install.sh
-```
-
-That finds or installs Python, installs Vademecum, asks where your **source folder** should be
-(default `~/Documents/Vademecum`) and lays it out, and registers the launcher with Codex (the
-ChatGPT app) and Claude Desktop, whichever are installed. Restart the assistant and ask it for
-your Vademecum cover sheet. The assistant starts the MCP server over stdio, the MCP server starts
-the API beside it if nothing is listening, and both stop when the assistant does. Nothing listens
-anywhere but `127.0.0.1`, no address is public, and the API runs in host mode: the assistant is
-the model, and this Mac holds no key.
-
-**The source folder is how material comes in.** No browser is needed:
-
-```text
-~/Documents/Vademecum/
-  README.txt
-  piles/
-    highconfidence/    Sepsis guideline/  guideline.pdf
-    mediumconfidence/  ICU lectures/      week-1.pptx  week-2.pptx
-    lowconfidence/     Old notes/         scribbles.md
-```
-
-Each tier folder is a tier-confidence rating; each folder inside it is a pile. Vademecum reads
-the folder at start, every twenty seconds while it runs, and whenever you ask the assistant to
-sync. Move a pile's folder to another tier to re-rate it. Removing a file from the folder does
-not remove it from Vademecum; ask the assistant to remove the source, and it will ask you to
-confirm. Ask the assistant where the folder is and it tells you. Export and backup are tools too;
-they write into the records directory and return a file name.
-
-**Pictures and schematics.** Pictures found inside your files are kept, and a picture file in a
-pile is a source of its own. Ask the assistant to list a source's images and to look at one: it
-sees the figure and discusses it with you in your learning terms. Pages with no text layer are
-read on this Mac, never elsewhere. When a learning point would be clearer as a drawing, ask the
-assistant to draw it: the schematic is checked, filed against that point, and copied into your
-source folder under `schematics/<pile>/` as an SVG you can open anywhere. A schematic carries its
-point's support label and is never itself "verified".
-
-To change or repeat any step by hand:
-
-```sh
-./scripts/mcp.sh setup folder ~/Documents/Vademecum   # choose and lay out the source folder
-./scripts/mcp.sh setup codex     # writes [mcp_servers.vademecum] in ~/.codex/config.toml
-./scripts/mcp.sh setup claude    # writes mcpServers.vademecum in Claude Desktop's configuration
-```
-
-The folder choice is recorded in `~/Library/Application Support/Vademecum/settings.env`, which
-both processes read; a variable in the environment still wins. The registrations keep everything
-else in the assistant's file and leave a backup beside it.
-
-**The dashboard.** The web app is the dashboard. Today is three things and nothing else: new in
-the literature, worth a look, held for review, with literature settings in a drop-down. Then the
-source library with building at the top, the Tutor, the Improvement Map as a graph, and the model
-status. It is available two ways from the assistant
-([ADR 0014](adr/0014-the-web-app-inside-the-conversation.md)):
-
-- **Inside the conversation, by default.** Where the assistant can draw MCP Apps (Codex does;
-  Claude Desktop does; ChatGPT does), opening Vademecum means seeing it: the cover sheet and the
-  `open_vademecum` tool are both drawn as the web app, right there in the chat, and the
-  assistant is instructed to open it first. Ask for the Tutor, your sources or the map and it
-  opens on that page. Open your source folder as a Codex project and its `AGENTS.md` says the
-  same. It is the same app built into one document; everything it shows it asks the host for,
-  and the host asks Vademecum on this Mac. Files still come in through the source folder, and
-  removing, exporting, backing up and signing in stay in the browser dashboard or with the
-  assistant's own tools, each of which confirms with you.
-- **In your browser.** The API serves the web app at <http://127.0.0.1:8765/> whenever Vademecum
-  is running and the app has been built (`install.sh` builds it when Node is present;
-  `cd apps/web && npm run build` does it by hand, and also rebuilds the in-chat document). Ask
-  the assistant to "open the dashboard" and the `open_dashboard` tool opens that page. Nothing is
-  served anywhere but this Mac.
-
-In development, `./scripts/dev.sh` runs the web app on <http://127.0.0.1:5173> instead, and a
-running API is simply reused by the assistant.
-
-**The model connection** can be Codex (the ChatGPT app's own CLI) or Claude (the Claude Code
-CLI), each on your own sign-in and never a key ([ADR 0019](adr/0019-claude-as-the-model-connection.md)):
-`./scripts/mcp.sh setup login --model codex` or `--model claude`. The Model page shows which, and
-whether it is signed in; for Claude, sign in by running `claude` once in a terminal.
-
-**Exam reports on the map.** The Improvement Map starts with everything shown, since everything
-in your piles is an area to review, and it can rest on a test: add an in-training exam report,
-a Step score report or a board letter on the map page and its content areas appear as nodes with
-your standing in each, a dashed ring where you were below the mark ([ADR 0020](adr/0020-exam-reports-on-the-map.md)).
-Adding one sends its text to the Mac's model connection once; the disclosure is above the button.
-
-**Builds on a timer.** The Sources page has a "Builds on a timer" card at the top: times of day, a switch, and Build
-now. While it is on, the Mac works through every pile by itself at those times, a few batches
-per pile per run, and Foris gets the results at the next sync. It needs the Mac's own Codex
-connection: `./scripts/mcp.sh setup login --model codex`, then sign in once on the Model page if
-asked. The switch is a standing consent to what each run sends; the card says so and shows when
-you gave it. The tools `build_schedule` and `build_now` do the same from an assistant.
-
-**Always ready: the Dock, and a pinned place in each assistant.**
-
-- `./scripts/mcp.sh setup login` (the installer offers it) keeps Vademecum running from login,
-  as a launchd user agent on this Mac, so the dashboard answers before any assistant has
-  started. In Safari, open <http://127.0.0.1:8765> and choose File → Add to Dock: Vademecum is
-  then an app icon that opens straight onto the dashboard. If an assistant had already started
-  Vademecum, the login copy waits for it to finish and takes over; assistants reuse whichever is
-  running. After updating Vademecum, run `setup login` again to restart it on the new code;
-  `setup login --remove` stops it starting at login.
-- **Codex.** Open your source folder as the project: its `AGENTS.md` makes every new thread
-  there start with the dashboard. That project is your pinned Vademecum in the Codex sidebar.
-- **Claude Desktop.** Create a project called Vademecum, pin it, and paste this into its
-  instructions: *"Start every chat by calling open_vademecum, then answer in a sentence or two.
-  Everything here is educational; never put patient identifiers in a tool."* Every new chat in
-  that project opens on the dashboard.
-- **ChatGPT itself**, beside Health and Finances, needs the hosted mode below, because ChatGPT's
-  servers must be able to reach Vademecum. A pinned Project with the same one-line instruction
-  is the unit there too.
-
-## Optional: a second Vademecum that syncs
-
-For the phone while the Mac sleeps ([ADR 0015](adr/0015-two-vademecums-that-sync.md)):
-two whole Vademecums, the Mac as the **Domi** (files, reading, builds) and an always-awake copy as
-the **Foris** (the dashboard, the Tutor and grading through your assistant, flags, text-only intake
-from the phone). Domi pulls Foris's changes and pushes its own, every five minutes while it runs
-and on `python -m vademecum sync`. Ownership, not cleverness, keeps them agreeing: what is made
-from files belongs to Domi; what you do on the phone merges back; a removal on one side is
-carried to the other; a rating or exclusion changed on the phone is not carried. The engine
-and its routes are built and tested with two in-process nodes; where the away node runs is
-still your choice, and it is not Cloudflare's compute.
-
-**Foris on Cloudflare** ([ADR 0017](adr/0017-the-seat-on-cloudflare.md),
-`deploy/cloudflare/`) is Foris ready to run: the same Vademecum in one container
-behind a Worker, its records snapshotted to an R2 bucket every five minutes and restored at
-boot, the dashboard behind your passphrase, the assistants' tools at `/mcp`, and the Mac
-syncing to it with `./scripts/mcp.sh setup sync https://<your Foris>`. Deploying needs your own
-Cloudflare account; the README there is the whole procedure. Foris can lose up to five
-minutes of phone-side work if its container is replaced, and Domi is never behind by
-more than its last sync.
-
-By hand: set on Foris `VADEMECUM_SYNC_ROLE=Foris` and `VADEMECUM_SYNC_ACCEPT_TOKEN`; set on the
-Domi `VADEMECUM_SYNC_PEER_URL` (its HTTPS origin) and `VADEMECUM_SYNC_TOKEN`.
-
-## Optional: the hosted mode, for ChatGPT chat, phones, or several learners
-
-Everything below is kept and tested but is not the path the product takes to a learner. It is
-how ChatGPT chat (with the inline cards), a phone, or a group sharing one Vademecum can reach it:
-the same MCP server over HTTPS behind a tunnel you run
-([ADR 0008](adr/0008-mcp-server-for-chat-hosts.md)).
-
-**Read this first.** Everything a tool returns -- a learning point, a passage from your notes, a
-flag, a Tutor question and the answer you typed -- becomes part of that assistant's conversation
-and is processed by its provider (OpenAI for ChatGPT, Anthropic for Claude). Vademecum still sends
-your material onward only through Build and Grade, exactly as the table above says; but the chat
-host has already read whatever you asked it to fetch. Nothing on this path is "local".
-
-### Setup
-
-```sh
-./scripts/dev.sh                 # the API, as always, in one terminal
-./scripts/mcp.sh passphrase      # once: the passphrase that approves a connection
-./scripts/mcp.sh --tunnel        # the MCP server behind a Tailscale Funnel, in another terminal
-```
-
-`--tunnel` works out the public HTTPS name from your Tailscale identity, prints the endpoint
-(`https://<your-mac>.<tailnet>.ts.net/mcp`), and removes the funnel when you stop it. Funnel has
-to be enabled for your tailnet; Tailscale's admin console says how. Any other tunnel works too:
-set `VADEMECUM_MCP_PUBLIC_URL` to the HTTPS origin it presents and run `./scripts/mcp.sh` alone.
-
-Then connect an assistant:
-
-- **ChatGPT.** Settings → Apps & Connectors → Advanced → enable developer mode → Create. Enter the
-  endpoint, choose OAuth, and approve on the page that opens with your passphrase.
-- **Claude** (claude.ai, the desktop app, the iPhone app). Customize → Connectors → Add custom
-  connector. Enter the endpoint, leave the OAuth client on "Register automatically", connect, and
-  approve with your passphrase.
-- **Claude Code** in this checkout picks the server up from `.mcp.json` over stdio, with no tunnel
-  and no passphrase: the process is started by you, on this Mac.
-- **Claude Desktop, locally.** Add to its MCP configuration:
-
-  ```json
-  {"mcpServers": {"vademecum": {"command": "/absolute/path/to/Vademecum/scripts/mcp.sh",
-                                "args": ["--stdio"]}}}
-  ```
-
-`./scripts/mcp.sh status` shows the endpoint, whether a passphrase is set, and which assistants
-are registered. `./scripts/mcp.sh revoke-all` signs every one of them out; the passphrase stays.
-
-### The cards
-
-In ChatGPT, Today and every Tutor result are drawn as inline cards as well as described in
-words: the cover sheet with what is worth a look and where things stand, and the question with
-its cycle position, then the reference and the feedback once graded. The cards are complete as
-served, with no external asset and no network of their own; they can ask for the reference and
-move to the next question, and nothing else. Grading stays in the conversation.
-
-### What a connected assistant can do
-
-Show the dashboard inside the conversation, or open it in the browser; 
-read Today and the Improvement Map; list piles, sources and learning points; read a source's
-extracted text; list and look at the pictures kept from a source; add a pasted note as a source;
-keep a schematic it drew for a learning point and read it back; file and update Knowledge Gap
-Flags; preview and start a build, check it, cancel it; ask the next Tutor question, reveal the
-reference, grade an answer, or record a self-assessment; watch and check literature topics; read
-the model status.
-
-It cannot sign in to ChatGPT (the device code stays on this Mac), delete anything, retire
-material, or add a file itself: files come in through the source folder on the Mac, or through
-the web app in the hosted mode.
-
-Before a build, the assistant is instructed to show you the same disclosure and excerpt list the
-web app shows and to wait for your yes; the API refuses a send whose preview no longer matches the
-material, exactly as it does for the web app. Both hosts also ask you before running a tool that
-is not read-only.
-
-### Host mode: ChatGPT does the model work
-
-Set `VADEMECUM_MODEL_PROVIDER=host` and this process never calls a model
-([ADR 0009](adr/0009-hosted-personal-workspaces-chatgpt-is-the-model.md)). Every turn a
-build or a grade needs -- synthesis, evidence, assessment, grading -- becomes a *pending turn*:
-exactly what the model may look at (the same instructions, rules, fenced material and output
-schema Codex is given in the default mode) and a deadline. The assistant reads it from a tool
-reply, does the work in the conversation, and submits one JSON object. Vademecum validates it
-against the schema, checks every quote against the material and every evidence quote against the
-abstract it retrieved, and only then continues. Nothing the assistant submits can mark a claim
-supported; support is computed afterwards from records it cannot write.
-
-In this mode Build and Grade in the web app say where the work happens, and a build started
-there waits until an assistant continues it. Pending turns live in `pending_turns`, expire after
-thirty minutes (`VADEMECUM_HOST_TURN_TTL`), and are abandoned by a restart, which fails the run
-honestly. The default mode, `codex`, is unchanged: the owner's Mac deployment keeps grading and
-building through the local Codex child.
-
-### Multi tenancy: other learners, each in a workspace of their own
-
-`VADEMECUM_TENANCY=multi` (which requires host mode) turns this into the hosted product of
-[ADR 0010](adr/0010-tenancy-by-workspace-per-learner.md). Each learner gets a directory
-under `learners/` with their own database, originals, exports and backups; a request can only
-ever open the workspace its token belongs to, and there is no query anywhere that takes a
-learner as a parameter. Accounts are by invitation:
-
-```sh
-VADEMECUM_TENANCY=multi VADEMECUM_MODEL_PROVIDER=host ./scripts/dev.sh --api-only
-VADEMECUM_TENANCY=multi ./scripts/mcp.sh --tunnel
-./scripts/mcp.sh invite          # a one-time code, valid seven days, shown once
-./scripts/mcp.sh learners        # handles only, never material
-./scripts/mcp.sh disable HANDLE  # stops sign-in, revokes tokens, keeps the workspace
-```
-
-The first time a learner connects an assistant, the sign-in page asks for the invite code, a
-handle and a passphrase of their choosing; afterwards, handle and passphrase. Five wrong
-attempts lock that handle for fifteen minutes. A learner deletes their whole workspace with one
-confirmed request, which also signs their assistant out; nothing is removed from their ChatGPT
-conversation history, and the reply says so. The owner's Codex connection is unreachable in this
-mode, and a health check opens nobody's database.
-
-**The desk.** In multi tenancy the same public host serves the web app
-([ADR 0011](adr/0011-the-desk-through-the-gateway.md)): a learner signs in at `/login`
-with the same handle and passphrase (or invite code, the first time) and gets an `HttpOnly`,
-`SameSite=Strict` session cookie; the web app's API calls are proxied to the API on loopback with
-that session's token, file transfers streamed through. Build `apps/web` first (`npm run build`), or
-point `VADEMECUM_MCP_DESK_DIST` at a build. Sign-out and workspace deletion both end the
-session. The owner's Model page is hidden there, because there is no model connection to show.
-
-### The boundary, on this path
-
-- The MCP server binds `127.0.0.1` only, like the API, and accepts requests only for the public
-  name you configured and loopback; any other `Host` is refused.
-- Connections are OAuth 2.1 as the MCP specification requires: PKCE, dynamic registration, one
-  scope, tokens bound to this one endpoint. Approval is your passphrase, hashed with scrypt; five
-  wrong tries lock the page for fifteen minutes. Tokens are random, stored as digests in
-  `<data dir>/mcp/access.sqlite3` (mode `0600`), never in the study database and never in a
-  backup. Access tokens last an hour; refresh tokens rotate, and a replayed one signs the whole
-  connection out.
-- No API key, still. These tokens are issued by Vademecum to an assistant; they are not provider
-  credentials. A test reads the package for a provider endpoint or a key and fails if it finds one.
-- Free text is never logged by this process either, and no tool result carries a filesystem path.
-
-Listing Vademecum in the ChatGPT App Directory or the Claude Connectors Directory is a separate
-step: a verified developer account, a domain you control, a privacy policy and a review. This
-checkout supports the personal path and does not attempt a listing.
-
-## Configuration
-
-| Variable | Default | Meaning |
+| From | To | Allowed |
 | --- | --- | --- |
-| `VADEMECUM_HOST` | `127.0.0.1` | Bind address. `127.0.0.1` is the only accepted value. |
-| `VADEMECUM_PORT` | `8765` | API port. |
-| `VADEMECUM_DATA_DIR` | platform default | Where everything durable lives. |
-| `VADEMECUM_WEB_PORT` | `5173` | Development web-app port (`scripts/dev.sh` only). |
-| `VADEMECUM_CODEX_PATH` | first Codex found | The Codex CLI the bridge manages. Tried in order: the ChatGPT app's copy, `/usr/local/bin`, Homebrew, `~/.local/bin`. |
-| `VADEMECUM_APPSERVER_REQUEST_TIMEOUT` | `30` | Seconds to wait for an App Server reply. |
-| `VADEMECUM_APPSERVER_STARTUP_TIMEOUT` | `20` | Seconds to wait for `initialize`. |
-| `VADEMECUM_SOURCES_DIR` | `~/Documents/Vademecum` | The source folder (single tenancy): `piles/<tier>/<pile>/` becomes piles and sources. Recorded by `setup folder`. |
-| `VADEMECUM_SOURCES_FOLDER_ENABLED` | `true` | Set `false` to stop scanning any folder. |
-| `VADEMECUM_SOURCES_SCAN_INTERVAL` | `20` | Seconds between scans while the API runs. |
-| `VADEMECUM_TENANCY` | `single` | `single`: one owner, one workspace, no identity. `multi`: a workspace per learner under `learners/`, every request identified by its token; requires host mode. |
-| `VADEMECUM_MODEL_PROVIDER` | `codex` | Who does the model work: `codex` (the local Codex child) or `host` (the assistant, through pending turns; this process never calls a model). |
-| `VADEMECUM_HOST_TURN_TTL` | `1800` | Seconds a pending host turn may wait for the assistant before the run fails. |
-| `VADEMECUM_SYNC_ROLE` | `domi` | The `Domi` keeps the files and does the reading; the `Foris` is the copy a phone reaches while the Mac sleeps (ADR 0015). `harbour`/`sea` and `home`/`away` are older spellings, still accepted. |
-| `VADEMECUM_SYNC_PEER_URL` | unset | Domi only: the HTTPS origin of Foris. Unset means no sync at all. |
-| `VADEMECUM_SYNC_TOKEN` | unset | Domi only: the token Foris requires. |
-| `VADEMECUM_SYNC_ACCEPT_TOKEN` | unset | Foris only: the token Domi must present; without it the sync routes do not exist. |
-| `VADEMECUM_SYNC_INTERVAL` | `300` | Seconds between sync rounds while Domi runs; `python -m vademecum sync` runs one now. |
-| `VADEMECUM_LITERATURE_NCBI_KEY` | unset | NCBI's E-utilities courtesy key: a public database's rate-limit identifier (ten requests a second instead of three), shared by every workspace in the process. Not a model credential. |
-| `VADEMECUM_MCP_PORT` | `8766` | MCP server port, on `127.0.0.1` (`scripts/mcp.sh`). |
-| `VADEMECUM_MCP_PUBLIC_URL` | unset | The HTTPS origin the tunnel presents; required in HTTP mode. `--tunnel` sets it. |
-| `VADEMECUM_MCP_API_TIMEOUT` | `240` | Seconds the MCP server waits for the API; longer than a grading turn. |
-| `VADEMECUM_MCP_ACCESS_TOKEN_TTL` | `3600` | Seconds an assistant's access token lives. |
-| `VADEMECUM_MCP_DESK_DIST` | `apps/web/dist` if built | The built web app the gateway serves at its root in multi tenancy. |
-| `VADEMECUM_MCP_DESK_SESSION_TTL` | `1209600` | Seconds a desk session lasts (14 days). |
-| `VADEMECUM_MCP_REFRESH_TOKEN_TTL` | `2592000` | Seconds a refresh token lives (30 days). |
+| The internet | The gateway, through Tailscale | Yes, while the public address is switched on |
+| The internet, or the network the Mac is on | Anything else in the machine | No |
+| The operator's account on the Mac | Everything in the machine, as its administrator | Yes, through the machine's console and a key made for it |
+| The machine | The Mac's files, programs and open ports | No. It gets its network address and the answers to name lookups from the Mac |
+| The machine | Other devices on the Mac's network | No |
+| Gateway and API | Any network | No. A try is refused and logged |
+| Gateway | The databases of residents, their recordings, the library and the nightly copies | Not the files. It asks the API with the session of the person who is signed in |
+| Tailscale's program | Records, copies and settings | No |
+| Debian and Tailscale's program | The internet | Yes, for updates, the clock and Tailscale's own traffic |
 
-Codex is optional. If it is not installed the Model page says so in one sentence; nothing else in
-Vademecum changes, and startup is unaffected.
+The gateway and the API run under the same account, `vademecum`, because both need the store of sign-ins. The account has
+no login and no administrator rights, and the system it sees is read-only. The API may write to the records folder. The
+gateway may write only to the folder with the sign-ins. The rest of the records folder and the folder with the nightly
+copies are hidden from it. The rules are in the [firewall file](../deploy/vm/firewall.nft) and in the
+[unit files](../deploy/vm/) of the services. A test reads both.
 
-## Tests
+Whoever can use the operator's account on the Mac can open everything in the machine, including the records of every
+resident. No page and no command of Vademecum shows the operator what a resident wrote. Nothing technical prevents the
+operator from reading the files.
 
-```sh
-cd apps/web
-npm test
-npm run typecheck
-npm run build
-cd ../api
-.venv/bin/python -m pytest
-```
+## 4. What is stored, and for how long
 
-Install the API development dependencies (`.venv/bin/python -m pip install -e '.[dev]'` from
-`apps/api`) after updating an existing checkout. The real-browser tests require Playwright from
-that development extra and installed Google Chrome. They use an isolated temporary database,
-fake model/provider replies, and a fresh frontend build; missing prerequisites fail explicitly.
+| Store | Content | Who can open it | How long it stays |
+| --- | --- | --- | --- |
+| Shared database, one for all sites | For each site its library with rights and credits, its learning goals, notes about outdated texts, and what faculty found when they read a text, with the reader's name. Also who has access: a random account number, role, status and last day | The API. A director sees the library, goals, notes and readings of their own site in the browser | Until someone changes it. Older versions of a library text are kept |
+| One database for each resident | Questions, study bundles, learning notes, goals, learning history, lines from exam reports and exam scores | The API, for this resident's own sessions | Until the resident deletes it or the operator removes the person |
+| Recordings | The podcast of a finished bundle, as an MP3 file | The API. It is played only in the resident's browser | Until the question is cleared, changed or deleted, or a newer bundle has passed its check |
+| Sign-in store | Handle, hash of the passphrase, dates of registration and last sign-in, connected assistants, digests of sessions and invitation codes, the latest wrong tries for each handle | The gateway and the API. A command shows the operator each handle with its dates | Until the operator removes the person. Sessions and codes end as listed in [section 6](#6-assistants) |
+| Marks of deletions | For each deletion a random account number, the time, and whether the person or only the records went | The API | They are not removed |
+| Nightly copies in the machine | Every database. No recordings | The API and the job that makes them | 14 days, and always the newest 3 |
+| Sealed copies on the Mac, and in a second place if the operator named one | The same, encrypted | Whoever has both the file and the key | At least 14 days, and until 3 newer ones exist. Old ones go when a new one arrives in the same place |
+| Logs | Described in [section 10](#10-logs) | The operator | At most 30 days and 200 MB |
 
-The backend suite also runs from this directory, which is what a tool that starts at the repository
-root will do:
+Residents find a short form of this table on the page `/what-is-kept` of the service. Anyone can read it without signing
+in. Vademecum asks a resident for no name, no email address and no employee number. A handle is whatever the person chose
+to type, so it can still tell who they are. The network address someone signs in from is not written down.
 
-```sh
-apps/api/.venv/bin/python -m pytest              # same suite, from the rewrite root
-apps/api/.venv/bin/python -m pytest --ignore=apps/api/tests/test_browser_flows.py  # backend-only
-```
+Each resident has a separate database file, and one request can open only the file of the person who made it. Sites are
+not separated in this way. The library of every site is in the one shared database, and each query is limited to the site
+of the person who asks.
 
-The MCP server's suite (`apps/mcp/tests`) is collected by the same root-level run. It builds the
-real API application in-process and drives the tools and the OAuth flow through it with no
-socket, no process and no model call.
+A question that is deleted is removed from the database, and its words are overwritten in the file. Copies made before
+that still hold it. With one sealed copy a week they are gone after 22 days. A second disk that is not plugged in keeps
+them longer, and so can a backup of the whole Mac, for example with Time Machine. Time Machine leaves out the disk of the
+machine.
 
-`pytest.ini` here is what makes that safe: it scopes collection to the two test trees and keeps
-`Vademecum_arxive/` — the read-only predecessor — out of it entirely. Without it, a root-level run
-walks into the archive and tries to import it.
+A resident can add one broad topic from a fixed list to a weekly overview for their site. This is off unless the operator
+switches it on. It names no one and leaves out small groups. It is kept in memory and never written to a file
+([ADR 0043](adr/0043-director-library-and-review-topics.md)).
 
-`python -m pytest`, not the bare console script: `pip install` bakes an absolute interpreter path
-into `.venv/bin/*` at install time, so those break when the checkout moves.
+## 5. People
 
-What the suites are actually for:
+Getting in takes two steps. First the operator sends an invitation code. With it the person chooses a handle, which is a
+name for signing in, and a passphrase of at least 12 characters. This opens nothing yet. Then the operator lets that
+handle in, with a site, a role and, for a resident, a last day. Vademecum does not know whose handle it is. The operator
+has to make sure of that first.
 
-- `apps/api/tests/test_privacy.py` — posts a marker string through the API and asserts it appears in
-  no log line or error body; asserts no response carries a filesystem path; restricts external
-  network code to the allowlisted literature provider; and asserts these documents describe the bridge as
-  reaching OpenAI through Codex rather than claiming there is no network traffic at all.
-- `apps/api/tests/test_migrations.py` — pins tables and columns, proves upgrades preserve older
-  notes and flags, and asserts an edited migration refuses to start.
-- `apps/api/tests/test_export_backup.py` — asserts an export is readable JSON of every table, and
-  that a backup taken mid-write contains committed rows only and passes `integrity_check`.
-- `apps/api/tests/test_dev_script.py` — reads `scripts/dev.sh` and runs its supervision loop
-  under the system Bash: fails if the script uses anything newer than the Bash 3.2 macOS ships
-  (`wait -n`, `mapfile`, associative arrays, …), or if the loop stops watching either child.
-- `apps/web/tests/cachePolicy.test.ts` and `serviceWorker.test.ts` — the cache rules directly, and
-  then the worker itself: an `/api` request is not even responded to, let alone stored.
-- `apps/web/tests/sources.test.ts` — fails the build if the vocabulary the product refuses to use
-  ("streak", "review queue", "due count", …) appears anywhere in the interface, if any external
-  origin, provider endpoint or key appears outside the explicit citation/disclosure allowlists,
-  or if `fetch` is called outside the API client.
-- `apps/api/tests/test_appserver_client.py` — the bridge against a scripted transport: initialise
-  exactly once under concurrency, ids correlated by type, every server-initiated request answered
-  exactly once, malformed lines survived, timeouts and cancellations releasing their slot, a dead
-  child failing everything waiting, restart re-initialising, stderr counted and never logged, and
-  no task left running after shutdown.
-- `apps/api/tests/test_appserver_schemas.py` — the bridge against the *generated* schema in
-  `schemas/codex-app-server/`, including an equality between its server-request table and the
-  schema's own list, so a Codex upgrade that adds one fails here.
-- `apps/api/tests/test_model_routes.py` and `apps/web/tests/model.test.tsx` — the four routes and
-  every interface state, including that a signed-in response contains no `@` anywhere and that the
-  one-time code reaches neither storage nor the logs.
+The API looks up the site, the role, the status and the last day on every request and not only at sign-in. An account
+keeps one site and one role. When the operator suspends someone, every session of that person ends and their next request
+is refused.
 
-## Deliberately absent
+The passphrase is not stored. The sign-in store keeps a hash of it, made with scrypt (N 16384, r 8, p 1) and a random
+salt. Someone who has lost the passphrase gets a new code from the operator and chooses another. All their sessions then
+end.
 
-No containers, cloud hosting, embeddin## Deliberately absent
+After 5 wrong tries a handle is locked for the network they came from. After 50 on one handle, the handle is locked
+everywhere. After 40 from one network, nobody there can sign in, and a hospital can be one network. Only tries of the last
+15 minutes count, so a lock ends by itself. There is no second factor, no passkey and no Duke sign-in yet.
 
-No embeddings, analytics, separate API keys, or model/provider fallback. No server-side model call
-holds a key, anywhere: on the Mac the model is the owner's own Codex or Claude connection, and in
-the cloud copy it is the assistant in the owner's ChatGPT or Claude conversation. Text recognition
-runs only on the device, and interpreting a figure is the assistant's work, not Vademecum's. Nothing
-here reads `Vademecum_arxive/` at runtime. Tests use fake model/provider replies; a live
-model-content session is a separate owner-approved acceptance check.
+A resident can download their records, as a file for programs or as a page to read, and can delete them. Both are done in
+the browser and still work after the last day, but not while the person is suspended. Deleting takes the database and the
+recordings away. The handle and the enrollment stay until the operator removes the person. After that only the ended
+enrollment and the mark of the deletion are left, both under a random number, and the copies until they are removed.
+[ADR 0050](adr/0050-leaving-and-removal.md) has the details. Nothing is deleted by itself when a last day passes. How long
+the records of former residents may stay is not decided yet.
 
-  settings, data-directory resolution, the loopback refusal
-  db/                connection factory and the migration runner
-  db/migrations/     NNNN_slug.sql, forward-only, checksummed
-  storage/           all SQL; returns domain objects
-  appserver/         the Codex bridge: protocol, transport, client, account facade
-  api/               all HTTP; owns no SQL and no protocol
-apps/web/src/
-  lib/api.ts         the only thing that talks to anything
-  sw/cachePolicy.ts  what may be cached, as a pure function
-  components/, pages/
-apps/mcp/src/vademecum_mcp/
-  api_client.py      the one HTTP client, to 127.0.0.1 and nowhere else
-  tools/             every tool, one API call each
-  auth/              the OAuth provider, the token store, the consent page
-  server.py          instructions, tool registration, the HTTP application
-schemas/codex-app-server/   generated, version-pinned App Server contract
-docs/adr/            the decisions, and why
-scripts/dev.sh       the one command
-scripts/mcp.sh       the MCP server, for ChatGPT and Claude
-scripts/refresh-codex-schemas.py   regenerate the pinned contract
-```
+## 6. Assistants
 
-Storage, HTTP and the App Server bridge are kept apart on purpose. The bridge is wired in at the
-HTTP layer and does not reach into storage; storage does not know it exists.
+A resident connects Claude or ChatGPT with one web address, which is the public address followed by `/mcp`. MCP is the
+open protocol with which an assistant uses the tools of another service. The assistant opens a page of Vademecum, where
+the person signs in and approves the connection. The assistant never gets the passphrase. It gets a token, which is a
+random key that stands for this person and this assistant. The exchange follows OAuth 2.1 with PKCE.
+[ADR 0049](adr/0049-connecting-assistants.md) has the details.
 
-## The Codex contract
+An approval is sent only to `claude.ai`, `claude.com` or `chatgpt.com`, or to a program on the person's own computer.
+Vademecum cannot see which model or which plan is behind a connection.
 
-`schemas/codex-app-server/` is generated by the installed Codex CLI and never edited by hand
-([its README](../schemas/codex-app-server/README.md) records the provenance). After a Codex upgrade:
+| What | How long it lasts |
+| --- | --- |
+| Access token of an assistant | 1 hour |
+| Refresh token of an assistant, which gets the next access token | 30 days. Each use replaces it with a new one |
+| Session in a browser | 7 days |
+| Invitation code | 7 days, and one use |
+| Lock after wrong tries | 15 minutes |
 
-```sh
-scripts/refresh-codex-schemas.py --check    # report drift, write nothing
-scripts/refresh-codex-schemas.py            # regenerate, then read the diff
-```
+A resident sees the connected assistants in Settings on the desk and can end each one. A connection also ends when the
+assistant signs out, when nobody uses it for 30 days, when the person is suspended or removed, and when an old refresh
+token is used again, because it may have been stolen. "Sign out of every browser" does not end the connections of
+assistants.
 
-The backend suite reads those files. A change under the account or envelope surface — or a new
-server-initiated request the bridge has not classified — fails a test, which is the point.
+These are all the tools. Every connection sees the whole list, and the API refuses the ones that do not belong to the
+person's role. The library and all other work of a director stay in the browser.
+
+| For | Tools | What they do |
+| --- | --- | --- |
+| Residents | `list_flags`, `flag_knowledge_gap`, `update_flag`, `clear_gap` | Read, save, change and clear questions |
+| Residents | `build_gap_bundle`, `submit_gap_bundle`, `check_gap_bundle`, `submit_gap_bundle_check`, `get_gap_bundle` | Build, check and show a study bundle |
+| Residents | `get_learning_profile`, `set_learning_profile` | Read and change the learning notes and the length of podcasts |
+| Residents | `get_learning_plan`, `add_learning_plan_item`, `update_learning_plan_item` | Read and change goals |
+| Residents | `list_learning_events`, `list_board_scores`, `record_board_score` | Read the learning history, read and add exam scores |
+| Residents | `open_vademecum`, `app_request` | Show the desk inside the conversation and carry its requests. The desk there cannot download or delete the records or add a line from an exam report |
+| Directors | `review_source_proposals`, `submit_source_proposal_review` | Judge the notes about outdated library texts |
+
+## 7. What leaves the service
+
+| What | To whom | When |
+| --- | --- | --- |
+| The question and its topic, the meanings of its abbreviations, the resident's learning notes and podcast length, up to 20 of their other questions (the topic, or the first 120 characters if there is none, and whether it is open), and up to 20 sections of library texts with their titles and any corrections that belong to them | The maker of the resident's assistant | The resident asks it for a bundle |
+| The lines of the bundle and the library texts they quote | The maker of the resident's assistant | The assistant makes its second check |
+| Questions, finished bundles, goals, learning notes, learning history and exam scores | The maker of the resident's assistant | The resident asks for them, or opens the desk inside the conversation |
+| Notes about outdated library texts, with the text beside them. No name and no question | The maker of the director's assistant | The director asks for the review |
+| Encrypted traffic, and with it which network connects and when | Tailscale | While the public address is on |
+| Requests for updates and for the time | The servers of Debian and Tailscale, and time servers | Every day |
+| Requests for program packages and for the voice files | The Python package index and GitHub | The operator installs a release |
+| The public name of the service, as a name lookup | The name server 1.1.1.1 | The operator's command checks whether the address answers |
+
+What an assistant receives becomes part of the conversation with it, under the terms of that person's own account.
+Vademecum cannot delete it there.
+
+The assistant searches the web with its own tools and not through Vademecum. The rules it gets with each build tell it to
+search with general medical words only. Vademecum can neither see nor prevent what it does there.
+
+Some things never go to an assistant: a passphrase, anything of another resident, and where a library text comes from. The
+assistant gets the text and its title, without its credits, its place in the original or its record number.
+
+Vademecum sends nothing on its own. It reports no statistics and no errors, and its pages load nothing from other sites.
+Searches in PubMed and in series of teaching cases belong to the personal product. They are switched off here, and the
+firewall would refuse them. Tailscale's program may report on its own work to Tailscale. The setup does not turn that off.
+
+## 8. How a study bundle is made and checked
+
+1. The resident saves a question, on the desk or through the assistant. Nothing saves or clears one by itself.
+2. The assistant names 5 to 20 search words. The API looks them up in the library of the resident's site and does not keep
+   them. It sends up to 20 sections of texts that are in use. Texts marked "Local practice" come first and take at most a
+   quarter of these places.
+3. The assistant reads them, looks up current guidance on the web and sends a bundle.
+4. The API checks the bundle. If a check fails, it stores nothing and says what is wrong.
+5. The assistant reads the bundle again as a second check and looks things up again. The API puts its corrections in place
+   and asks for another look at them. The bundle is finished when a check changes nothing and misses nothing.
+6. The podcast reader records the script.
+
+The API checks these things:
+
+- Every quote from the library is there word for word. It does not cut through a word, a number or a range, and it does
+  not leave out a "not" just before it.
+- The figures in a statement that quotes a text are in that text. Units of mass, volume and time are compared, too.
+- The bundle has no link, no web address and no article number, and none of the usual phrases about the sources.
+- The bundle has all its parts within their limits, and the podcast has about the length the resident chose.
+- Each step is answered once, within 30 minutes, and only while the question and the texts are still the same. The same
+  answer sent again changes nothing.
+- At each opening, every library text the bundle was built on is still in use and unchanged. If one was put on hold or
+  replaced, or the library accepted another bundle's correction to it, the bundle is no longer shown.
+
+Only the assistant judges these things. It is usually the same one that wrote the bundle:
+
+- whether a statement says what its quote means
+- whether a statement that quotes no library text is right and current
+- whether an important condition or a danger is missing
+- whether every part of the question is answered
+
+Nobody checks these things:
+
+- No faculty member reads a bundle before the resident does.
+- The API cannot tell whether the assistant really looked anything up.
+- Nothing checks whether a question or a bundle speaks about a patient.
+
+Every finished bundle says that it was built by the assistant, that a machine checked it and that no faculty member
+reviewed it. It says how many of its statements quote the library. Every other statement carries the words "From your
+assistant. Not checked by Vademecum."
+
+When an assistant finds a library text out of date, its note goes to the director without the resident's name or question.
+The API refuses a note with certain phrases that speak of a person. It cannot find every such note. The director's own
+assistant judges the note, and the director decides where it is unsure. What the assistant accepts becomes a library text
+that is marked as written by a machine and not reviewed by faculty. Notes about local practice, and about texts that
+faculty read and found sound, always wait for the director. A text in which faculty find a serious fault is put on hold at
+once, and no bundle built on it is shown any more.
+
+[ADR 0045](adr/0045-gap-bundles-built-from-sources.md) and [ADR 0048](adr/0048-library-first-then-look-up.md) describe the
+bundle and its checks, [ADR 0046](adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md) the recording, and
+[ADR 0051](adr/0051-faculty-reading-and-local-practice.md) local practice and what faculty read. Short practice questions
+on a finished bundle are switched off ([ADR 0052](adr/0052-practice-questions-on-a-finished-bundle.md)).
+
+## 9. Encryption
+
+| Where | How it is protected |
+| --- | --- |
+| Between a browser or an assistant and the machine | HTTPS. It ends in Tailscale's program inside the machine |
+| Between the programs inside the machine | Not encrypted. The traffic does not leave the machine |
+| Passphrases | Not stored. Only a scrypt hash is kept |
+| Sessions and invitation codes | Not stored. Only a SHA-256 digest is kept |
+| A connected app's own secret, if it was given one | Stored as it is. It opens nothing without a person's approval |
+| Databases, recordings and nightly copies in the machine | Not encrypted by Vademecum. They are on the Mac's disk, which FileVault encrypts |
+| Sealed copies on the Mac and in a second place | AES-256-GCM, with one key for all copies |
+| The key to the sealed copies | In the Keychain of the operator's Mac |
+
+The machine cannot be made while FileVault is off. FileVault protects a Mac that is switched off or waits for its first
+sign-in. It does not protect the files on a Mac that is running with someone signed in.
+
+## 10. Logs
+
+For each request the API writes the time, a random number, the kind of request, the path, the status and how long it took.
+For an error it adds only the type of the error. The gateway writes events such as "signed in" or "sign-in refused".
+Neither writes a name, a handle, a network address, a question, an answer or a search word. The logs of Debian and of
+Tailscale's program are kept in the same place, and Vademecum does not decide what is in them.
+
+This protects the residents' privacy and limits what an investigation can find:
+
+- The logs show that a request was made and not by whom.
+- A path can hold the random number of a question. Only someone who can also open the databases can tell whose it is.
+- The sign-in store keeps the last sign-in of each handle and no earlier ones.
+- The shared database keeps when a library text was changed and not which director changed it.
+
+## 11. Packages and updates
+
+The Python packages are fixed to the versions the tests ran with. The [list](../deploy/vm/requirements.txt) has SHA-256
+digests for each package, and an installation accepts no other file. The voice files are checked in the same way.
+Vademecum's own code comes from the operator's checkout and is not downloaded.
+
+Debian and Tailscale's program update themselves every day. If an update needs a restart, the machine restarts at 04:30.
+The Python packages do not update themselves. The operator installs new versions, runs the tests, records the digests and
+installs a new release. The status command says so when a release is more than 60 days old.
+
+A release first makes a copy of the records. If it does not start, the one before it is started again. Changes to the
+databases go one way only, so an older release may not be able to open them. The copy is for that case.
+
+## 12. Copies, restoring and moving
+
+Every night at 03:30 the machine copies all databases, checks each copy and packs them. These copies stay in the machine
+and are not encrypted. The operator's command `backup` makes a new one, encrypts it and keeps it on the Mac. With `--also`
+it puts the same file in a second place, such as a disk that is kept elsewhere. With `--test` it opens the newest copies
+to see whether they are whole.
+
+The operator can also switch on a watch. It looks at the service every 15 minutes and makes a sealed copy once a week, as
+long as the Mac is awake and the operator is signed in to it. The [hosting guide](hosting.md#keep-it-healthy) has the
+commands.
+
+A restore first opens the copy beside the records and starts the API on it. Only then does it put the copy in place of the
+present records, which stay in the machine for another 14 days. All sessions end. If someone deleted all their records,
+was removed or was suspended after the copy was made, that is applied again, as far as the machine still knows it. If it
+cannot know, the desk stays off until the operator has looked. A single question that was deleted since then can return.
+
+To open a sealed copy, someone needs the file under its original name and the key. The key is a random number of 32 bytes,
+written as 44 characters. Without it nobody can open a copy, so the operator should keep it in a password manager as well.
+The program is not needed. The file begins with the characters `VDMH1` and a nonce of 12 bytes. The rest is encrypted with
+AES-256-GCM, with the file name without `.sealed` as additional data. Inside is a compressed tar archive of databases.
+
+A copy can be restored on another Mac after the machine has been made there. It holds no recordings, which are made again
+from their scripts, and no settings, which have to be set again. Moving to a different kind of server has not been tried.
+
+## 13. Known limits and open risks
+
+- The service runs on one computer. When this Mac sleeps, loses its network or restarts and nobody signs in to it, nobody
+  can use the service. That can suit a few testers and not 150 residents. The operator learns of a stop only from a notice
+  of the watch on the same Mac.
+- One person can open everything. No second person has to agree, and nobody else would notice.
+- No one from outside has reviewed the security. No institution has approved the service, and Duke's rules for networks,
+  sign-in and records have not been applied to it.
+- The gateway is the part that strangers can reach. Whoever took it over could read every request and answer that passes
+  through it, including passphrases as they are typed. It writes the store of sign-ins that the API trusts, so they could
+  also open a session for any account and read its records through the API.
+- Strangers can make it hard to get in. Enough wrong tries lock a handle everywhere for 15 minutes, and a flood of
+  invented assistants holds up new connections while it lasts. Whoever is already signed in or connected goes on.
+- Whoever controls the operator's Tailscale account can point the public address at another computer and collect
+  passphrases there.
+- What an assistant reads is with its maker afterwards. This includes parts of licensed library texts. The program needs
+  the right to use each text in this way.
+- Sign-in was built from the published rules of Claude and ChatGPT. It has not been tried with the real apps.
+- The load of 150 residents was rehearsed with invented people and without assistants. Nobody has seen it in real use.
+- Finished bundles can be wrong. In a
+  [trial of two assistants](adr/0048-library-first-then-look-up.md#trial-of-26-december-2026) some still had a serious
+  error after the second check. No faculty member has read a bundle yet.
+- Nothing has been measured about learning. Nobody knows yet whether residents learn more with this service.
+
+## 14. Settings of the hosted service
+
+The settings are in the file `/etc/vademecum/vademecum.env` in the machine. It starts as a copy of
+[`vademecum.env`](../deploy/vm/vademecum.env) and holds no secret. A later release does not change it. The commands
+`tunnel` and `offline` change the public address in it. "Default" means that the file does not set it. A test compares
+this table with the code.
+
+| Setting | Default | In the machine | Meaning |
+| --- | --- | --- | --- |
+| `VADEMECUM_DATA_DIR` | not set | `/var/lib/vademecum` | The folder with the records. The hosted service does not start without it |
+| `VADEMECUM_VOICES_DIR` | not set | `/opt/vademecum/voices` | The folder with the voice files |
+| `VADEMECUM_BACKUP_DIR` | `/var/backups/vademecum` | default | The folder for the nightly copies |
+| `VADEMECUM_TENANCY` | `single` | `multi` | One owner, or many people with separate records. The hosted service needs `multi` |
+| `VADEMECUM_MODEL_PROVIDER` | `codex` | `host` | Which assistant does the thinking. `host` means the one that the person connected, and the hosted service accepts nothing else |
+| `VADEMECUM_PILOT_ENABLED` | `false` | `true` | Runs the hosted service instead of the personal product |
+| `VADEMECUM_LITERATURE_ENABLED` | `true` | `false` | Searches in PubMed |
+| `VADEMECUM_CASES_ENABLED` | `true` | `false` | Lists of teaching cases from public sites |
+| `VADEMECUM_SOURCES_FOLDER_ENABLED` | `true` | `false` | Reads files from a folder on the owner's computer |
+| `VADEMECUM_HOST` | `127.0.0.1` | default | The address both services listen on. They refuse any other |
+| `VADEMECUM_PORT` | `8765` | default | The port of the API |
+| `VADEMECUM_MCP_PORT` | `8766` | default | The port of the gateway |
+| `VADEMECUM_MCP_LISTEN_ALL` | `false` | default | Lets the gateway listen on every network. It is meant for a container with a private network and stays off here |
+| `VADEMECUM_MCP_PUBLIC_URL` | empty | `http://127.0.0.1:8766` | The one address people and assistants use. It must be HTTPS unless it is on the same computer |
+| `VADEMECUM_MCP_DESK_DIST` | not set | `/opt/vademecum/current/desk` | The folder with the pages of the desk |
+| `VADEMECUM_MCP_API_TIMEOUT` | `240` | default | Seconds the gateway waits for an answer of the API |
+| `VADEMECUM_MCP_ACCESS_TOKEN_TTL` | `3600` | default | Seconds an access token lasts |
+| `VADEMECUM_MCP_REFRESH_TOKEN_TTL` | `2592000` | default | Seconds a refresh token lasts |
+| `VADEMECUM_MCP_DESK_SESSION_TTL` | `604800` | default | Seconds a session in a browser lasts |
+| `VADEMECUM_MCP_ASSISTANT_HOSTS` | `claude.ai,claude.com,chatgpt.com` | default | The sites an approval may be sent to |
+| `VADEMECUM_SUPPORT_CONTACT` | empty | default | Whom residents can ask. It is shown on the sign-in pages and on `/what-is-kept` |
+| `VADEMECUM_TERMS_URL` | empty | default | The address of the program's own terms, shown in the same places |
+| `VADEMECUM_REVIEW_TOPICS_ENABLED` | `false` | default | The weekly list of topics that residents share |
+| `VADEMECUM_QUESTIONS_ENABLED` | `false` | default | Short practice questions on a finished bundle |
+
+The file also sets `PYTHONDONTWRITEBYTECODE` and `PYTHONUNBUFFERED`, which belong to Python. The programs know more
+settings than these. The others belong to the personal product, and the hosted service does not need them.
+
+## The personal Mac workspace
+
+This repository also holds an earlier product, a workspace for one person on their own Mac. It is being retired, and the
+[plan](retirement.md) says how. [Decision records](adr/) 0001 to 0039 describe it. Until it is gone it still runs. It
+needs macOS 14 or later, Python 3.12 or newer, and Node to build its web pages.
+
+| To | Run |
+| --- | --- |
+| Install it and connect the Codex or Claude app | `./scripts/install.sh`, then open <http://127.0.0.1:8765> |
+| Run it from a checkout | `./scripts/dev.sh`, then open <http://127.0.0.1:5173> |
+| Connect an assistant again, or change the folder it reads | `./scripts/mcp.sh setup codex`, `setup claude` or `setup folder` |
+
+Its records are in `~/Library/Application Support/Vademecum`. It reads files from the folders `highconfidence`,
+`mediumconfidence` and `lowconfidence` in `~/Documents/Vademecum/piles`. Never use its records folder for the hosted
+service. Each product refuses a folder of the other.
+
+After the owner agrees, it sends excerpts of their files to their assistant. It also looks things up in PubMed and on
+public podcast and case sites.

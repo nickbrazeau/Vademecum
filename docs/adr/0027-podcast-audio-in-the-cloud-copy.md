@@ -1,6 +1,7 @@
 # ADR 0027 — Podcast audio: natural voices, in the cloud copy, retired once heard
 
 - Status: accepted
+- Hosted service: uses these voices as [ADR 0046](0046-a-bundles-podcast-is-read-aloud-on-the-server.md) describes. The rest of this record holds for the personal Mac workspace only.
 - Date: 2026-10-05
 - Extends: [0017](0017-the-seat-on-cloudflare.md), [0025](0025-socratic-tutor-and-podcasts.md), [0026](0026-feedback-october.md)
 

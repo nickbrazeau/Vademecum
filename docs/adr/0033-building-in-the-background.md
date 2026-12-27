@@ -1,6 +1,7 @@
 # ADR 0033 — Building in the background, and Foundation
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-10
 - Supersedes the default of ADR 0018. Builds at set times remain an option.
 - Prompted by the owner's feedback of 10 October.

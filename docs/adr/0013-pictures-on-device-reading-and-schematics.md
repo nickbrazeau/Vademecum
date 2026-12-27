@@ -1,6 +1,7 @@
 # ADR 0013 — Pictures, on-device reading, and schematics
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-01
 - Extends: [0007](0007-source-intake-verification-and-public-literature.md),
   [0012](0012-a-local-product-each-learner-installs.md)

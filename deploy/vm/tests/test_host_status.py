@@ -49,6 +49,8 @@ def test_a_healthy_copy_needs_nobody(healthy, capsys):
 
 FAULTS = {
     "stopped": (lambda vm: setattr(vm, "state", "Stopped"), "The hosted machine is not running", "start"),
+    "stuck": (lambda vm: setattr(vm, "stuck", True), "The hosted machine is on but does not answer", "stop"),
+    "console closed": (lambda vm: vm.fails.add("sudo true"), "The hosted machine is on but does not answer", "stop"),
     "not installed": (lambda vm: vm.says.update({"current/RELEASE": ""}), "Vademecum is not installed", "create"),
     "no records": (lambda vm: vm.active.remove("vademecum-api"), "Records and library: not running", "start"),
     "no desk": (lambda vm: vm.active.remove("vademecum-gateway"), "Desk and assistant: not running", "start"),
@@ -193,11 +195,14 @@ def test_a_weekly_copy_that_fails_is_told(healthy, nothing_real):
     assert not nothing_real                                   # And none was made.
 
 
-def test_a_stopped_machine_gets_no_weekly_copy_and_one_notice(healthy):
+def test_a_machine_that_is_stopped_or_stuck_gets_no_weekly_copy_and_one_notice(healthy):
     older(healthy, host.BACKUPS, "*.sealed", days=-8)
     healthy.state = "Stopped"
     host.main(["watch", "--now"])
     assert notices(healthy) == ["The hosted machine is not running, so nobody can use the desk. Run ./scripts/host.sh start"]
+    healthy.state, healthy.stuck = "Running", True
+    host.main(["watch", "--now"])
+    assert notices(healthy) == ["The hosted machine is on but does not answer. Run ./scripts/host.sh stop, then ./scripts/host.sh start"]
 
 
 def test_the_watch_holds_off_while_another_command_or_a_library_change_is_at_work(healthy, monkeypatch):
@@ -229,6 +234,17 @@ def test_a_round_that_fails_or_hangs_is_told_once(healthy, monkeypatch):
     monkeypatch.setattr(host, "survey", lambda _: signal.raise_signal(signal.SIGALRM))        # As after twenty minutes.
     host.main(["watch", "--now"])
     assert "did not answer for 20 minutes" in notices(healthy)[0]
+
+
+def test_a_weekly_copy_that_hangs_ends_and_so_do_the_checks_after_it(healthy, monkeypatch):
+    older(healthy, host.BACKUPS, "*.sealed", days=-8)
+    monkeypatch.setattr(host, "backup", lambda: signal.raise_signal(signal.SIGALRM))
+    left = []
+    monkeypatch.setattr(host, "survey", lambda _: left.append(signal.getitimer(signal.ITIMER_REAL)) or {})
+    host.main(["watch", "--now"])
+    notice, = notices(healthy)
+    assert notice.startswith("The weekly copy did not work: The hosted machine did not answer for 20 minutes")
+    assert left[0][1] == 60 and signal.getitimer(signal.ITIMER_REAL) == (0, 0)      # It would ring again, and rings no more.
 
 
 def test_status_says_when_the_watch_does_not_work(healthy, capsys, monkeypatch, tmp_path):

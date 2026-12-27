@@ -195,6 +195,12 @@ def test_one_episode_at_a_time_and_a_cleared_gap_is_not_finished(desk):
     assert len(desk.started()) == 2 and [f.suffix for f in desk.recordings()] == [".mp3"]
 
 
+def test_a_reading_that_ends_while_someone_asks_does_not_begin_again(desk, monkeypatch):
+    looks = iter([False, True])  # Not there yet, and there a moment later.
+    monkeypatch.setattr(narrator, "recording", lambda *_: SimpleNamespace(is_file=lambda: next(looks)))
+    assert desk.client.app.state.narrator.state(desk.folder, "bundle") == "ready" and not desk.started()
+
+
 def test_deleting_a_workspace_stops_the_reader_and_leaves_no_folder(desk):
     pilot, h = desk.client, auth("learner")
     flag, peers = make_flag(pilot), make_flag(pilot, actor="peer")

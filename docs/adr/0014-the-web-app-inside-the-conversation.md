@@ -1,6 +1,7 @@
 # ADR 0014 — The web app inside the conversation
 
 - Status: accepted
+- Hosted service: the resident's desk is still drawn in a conversation this way, with a shorter list of requests. [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) replaced the rest on 21 December 2026.
 - Date: 2026-10-01
 - Extends: [0008](0008-mcp-server-for-chat-hosts.md) (the cards), [0012](0012-a-local-product-each-learner-installs.md)
 - Keeps: [0002](0002-local-first-boundary.md), [0009](0009-hosted-personal-workspaces-chatgpt-is-the-model.md)

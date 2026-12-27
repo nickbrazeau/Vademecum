@@ -1,6 +1,7 @@
 # ADR 0032 — Notes: the owner's own notebooks
 
 - Status: accepted
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Date: 2026-10-10
 - Prompted by the owner's feedback of 10 October: "allow users to create their own notebooks with
   hierarchical notes … in markdown format", in the spirit of Joplin but written here.

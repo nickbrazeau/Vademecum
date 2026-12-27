@@ -1,6 +1,7 @@
 # ADR 0015 — Two Vademecums that sync
 
 - Status: accepted (engine built; Foris's hosting chosen in ADR 0017)
+- Hosted service: replaced by [ADR 0041](0041-cloud-pilot-gap-centered-architecture.md) on 21 December 2026. This record holds for the personal Mac workspace only.
 - Vocabulary: the Mac is **Domi** (Latin: at home), the always-awake copy is **Foris** (abroad); renamed 2026-10-03 from home/away and briefly harbour/sea; the settings accept all spellings
 - Date: 2026-10-02
 - Extends: [0012](0012-a-local-product-each-learner-installs.md), [0014](0014-the-web-app-inside-the-conversation.md)

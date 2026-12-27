@@ -67,6 +67,7 @@ def page(records: dict) -> str:
 <style>{STYLE}</style>
 </head>
 <body>
+<main>
 <h1>Your Vademecum records</h1>
 {_text(about["what_this_is"])}
 {_text(MARK)}
@@ -75,6 +76,7 @@ def page(records: dict) -> str:
 {_list(map(escape, (*about["not_in_it"], ELSEWHERE)))}
 {f"<nav>{links}</nav>" if shown else _text("There is nothing in it yet.")}
 {sections}
+</main>
 </body>
 </html>
 """

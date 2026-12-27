@@ -38,7 +38,7 @@ def run(argv: list[str] | None = None) -> int:
     grant = sub.add_parser("enroll", help="Enroll a verified invitation account or renew its end date")
     grant.add_argument("--handle", required=True)
     grant.add_argument("--role", choices=("director", "resident"), required=True)
-    grant.add_argument("--through", type=date.fromisoformat, help="Last access day in UTC, required for residents")
+    grant.add_argument("--through", type=date.fromisoformat, help="Last day of access, required for residents")
     member = sub.add_parser("member-status")
     member.add_argument("--handle", required=True)
     member.add_argument("status", choices=("active", "suspended", "graduated"))

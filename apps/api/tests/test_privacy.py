@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import socket
 from pathlib import Path
 
@@ -129,6 +130,10 @@ CREDENTIAL_REFUSAL_FILES = {"protocol.py", "account.py", "turns.py"}
 # hold. It may be configured and sent to the one allowlisted host, nowhere else.
 PUBLIC_DATABASE_KEY_FILES = {"http.py", "config.py"}
 
+# A table in the gateway's sign-in store. Signing someone out empties it for them, so tenancy.py has
+# to name it. The word anywhere else is still a sign of a request that carries a key.
+SIGN_IN_TABLE = "authorization_codes"
+
 
 def test_the_backend_reaches_no_provider_directly() -> None:
     """The bridge talks to a local process, never to a provider endpoint.
@@ -146,7 +151,7 @@ def test_the_backend_reaches_no_provider_directly() -> None:
     )
     offenders: list[str] = []
     for path in _python_sources():
-        text = path.read_text(encoding="utf-8").lower()
+        text = path.read_text(encoding="utf-8").lower().replace(SIGN_IN_TABLE, "")
         for needle in forbidden:
             if needle in text:
                 offenders.append(f"{path.name}: {needle}")
@@ -175,15 +180,6 @@ def test_api_key_billing_appears_only_where_it_is_refused() -> None:
         assert "'type': 'apiKey'" not in text
 
 
-# The two documents that describe the boundary in prose. A claim here that the
-# code cannot support is the same defect as a wrong response body, and it is
-# the one a person actually reads.
-BOUNDARY_DOCUMENTS = (
-    REPO_ROOT / "docs" / "technical-overview.md",
-    REPO_ROOT / "docs" / "adr" / "0002-local-first-boundary.md",
-)
-
-
 def test_the_api_description_does_not_claim_it_reaches_no_network(
     client: TestClient,
 ) -> None:
@@ -200,59 +196,33 @@ def test_the_api_description_does_not_claim_it_reaches_no_network(
     assert "codex" in description
 
 
-def test_no_boundary_document_claims_nothing_is_transmitted() -> None:
-    """The prose has to describe the slice that exists, not the previous one.
-
-    Build and Grade transmit content, and the literature watch opens a socket.
-    A document that still says otherwise is the same defect as a wrong response
-    body, and it is the one a person actually reads.
-    """
-    for path in BOUNDARY_DOCUMENTS:
-        lowered = path.read_text(encoding="utf-8").lower()
-        for line in lowered.splitlines():
-            # "No network egress" may survive only as history, explicitly marked.
-            if "no network egress" in line:
-                assert any(
-                    marker in line for marker in ("own code", "previous", "was true", "no longer")
-                ), f"{path.name}: unqualified egress claim: {line}"
-            if "no learning content is transmitted" in line:
-                assert any(
-                    marker in line for marker in ("previous", "was true", "no longer", "said")
-                ), f"{path.name}: stale transmission claim: {line}"
-            # The phrase may appear only where a document is REJECTING it.
-            if "nothing is sent" in line:
-                assert any(
-                    marker in line
-                    for marker in ("not acceptable", "never", "refus", "not an acceptable")
-                ), f"{path.name}: says nothing is sent: {line}"
+# What a person reads about the boundary. deploy/vm/tests/test_technical_overview.py compares the
+# overview with the code.
+DOCUMENTS = (
+    REPO_ROOT / "README.md",
+    *sorted((REPO_ROOT / "docs").glob("*.md")),
+    REPO_ROOT / "docs" / "adr" / "0002-local-first-boundary.md",
+)
+_CLAIM = re.compile(
+    r"\b(?:api|provider|model)[- ]keys?\b|\bnothing (?:is sent|is transmitted|leaves)\b"
+    r"|\bvademecum(?:'s [\w ]+?| itself)? (?:calls|asks|uses|runs|contacts|queries) (?:[\w'-]+ ){0,4}(?:models?|providers?)\b",
+    re.IGNORECASE,
+)
+_DENIAL = re.compile(r"\b(?:no|not|never|none|neither|nor|without)\b", re.IGNORECASE)
 
 
-def test_the_boundary_documents_name_what_is_actually_sent() -> None:
-    for path in BOUNDARY_DOCUMENTS:
-        lowered = path.read_text(encoding="utf-8").lower()
-        assert "build learning material" in lowered, path.name
-        assert "grade" in lowered, path.name
-        assert "no api key" in lowered, path.name
+def _claims(text: str) -> list[str]:
+    """Sentences that give Vademecum a model or a key to one, or say that nothing leaves it, and do not deny it."""
+    sentences = re.split(r"(?<=[.?!:|])\s+", " ".join(text.split()))
+    return [sentence for sentence in sentences if _CLAIM.search(sentence) and not _DENIAL.search(sentence)]
 
 
-def test_the_readme_names_the_one_allowlisted_provider_host() -> None:
-    lowered = (REPO_ROOT / "docs" / "technical-overview.md").read_text(encoding="utf-8").lower()
-    assert "eutils.ncbi.nlm.nih.gov" in lowered
-    assert "pubmed" in lowered
-
-
-def test_the_readme_never_promises_verification_it_cannot_deliver() -> None:
-    lowered = (REPO_ROOT / "docs" / "technical-overview.md").read_text(encoding="utf-8").lower()
-    assert "machine reviewed" in lowered
-    for overclaim in (
-        "clinically validated",
-        "human-approved",
-        "human approved",
-    ):
-        # The phrase may appear only in a sentence that DENIES it.
-        for line in lowered.splitlines():
-            if overclaim in line:
-                assert "not" in line, f"README overclaims: {line}"
+def test_no_document_says_that_vademecum_calls_a_model_or_holds_a_key() -> None:
+    for false in ("Vademecum calls a language model.", "It needs an OpenAI API key.", "Nothing leaves your Mac.",
+                  "Vademecum's own server asks the model for a summary."):
+        assert _claims(false) == [false]
+    for path in DOCUMENTS:
+        assert _claims(path.read_text(encoding="utf-8")) == [], path.name
 
 
 def test_the_interface_copy_states_the_narrow_claim_not_the_broad_one() -> None:

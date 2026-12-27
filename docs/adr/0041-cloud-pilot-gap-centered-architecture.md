@@ -26,6 +26,10 @@ not persisted as generated question/card artifacts. The durable records are:
 - the learning outcome; and
 - the resident's board-exam score and date/label, when supplied.
 
+> **Note of 26 December 2026.** [ADR 0045](0045-gap-bundles-built-from-sources.md) replaced this part two days later.
+> A resident now gets a study bundle with an explanation, flashcards and a podcast. It is stored with the flag it was
+> built for and is deleted with it.
+
 The first release supports ABIM-style practice, podcasts, explicit outcomes and
 board-score tracking. Socratic tutoring is experimental and is not part of the
 primary release promise. The common repository accepts only public-domain,
