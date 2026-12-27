@@ -297,13 +297,13 @@ async def test_the_owner_signs_in_with_the_passphrase_alone(seat) -> None:
 
     right = await web.post("/login", data={"passphrase": PASS}, headers=browser_like)
     assert right.status_code == 303 and "vademecum_desk" in right.headers.get("set-cookie", "")
-    cookie = right.cookies.get("vademecum_desk")
-    desk = await web.get("/", cookies={"vademecum_desk": cookie})
+    assert web.cookies["vademecum_desk"] == right.cookies["vademecum_desk"]
+    desk = await web.get("/")
     assert desk.status_code == 200 and "Vademecum desk" in desk.text
-    today = await web.get("/api/today", cookies={"vademecum_desk": cookie})
+    today = await web.get("/api/today")
     assert today.status_code == 200 and "recall" in today.json()
     # The owner's assistants carry no name, so a list by person would say that nobody is connected.
-    assert (await web.get("/api/assistants", cookies={"vademecum_desk": cookie})).status_code == 404
+    assert (await web.get("/api/assistants")).status_code == 404
 
 
 async def test_sync_passes_through_the_gateway_on_the_peer_token_alone(seat) -> None:

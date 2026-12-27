@@ -84,16 +84,21 @@ class Phone:
 async def signed_in(web) -> str:
     right = await web.post("/login", data={"passphrase": PASS}, headers=SAME)
     assert right.status_code == 303
-    cookie = right.cookies.get(COOKIE)
+    cookie = right.cookies[COOKIE]
     web.cookies.clear()  # each request below says which session it carries, if any
     return cookie
 
 
+def session(cookie: str) -> dict[str, str]:
+    """Send exactly this browser's session without adding it to the shared test client's cookie jar."""
+    return SAME | {"Cookie": f"{COOKIE}={cookie}"}
+
+
 async def add_face_id(web, cookie: str, phone: Phone) -> None:
-    begun = (await web.post("/passkeys/options", headers=SAME, cookies={COOKIE: cookie})).json()
+    begun = (await web.post("/passkeys/options", headers=session(cookie))).json()
     added = await web.post(
         "/passkeys/add", json={"challenge_id": begun["challenge_id"], "credential": phone.create(begun["options"]), "label": "iPhone"},
-        headers=SAME, cookies={COOKIE: cookie},
+        headers=session(cookie),
     )
     assert added.status_code == 200, added.text
 
@@ -114,8 +119,8 @@ async def test_a_passkey_added_once_signs_the_owner_in_with_face_id(seat) -> Non
 
     signed = await face_id(web, phone)
     assert signed.status_code == 200 and signed.json()["redirect"] == "/"
-    cookie = signed.cookies.get(COOKIE)
-    assert (await web.get("/api/today", cookies={COOKIE: cookie})).status_code == 200
+    assert web.cookies[COOKIE] == signed.cookies[COOKIE]
+    assert (await web.get("/api/today")).status_code == 200
     assert store.passkeys()[0]["last_used_at"] is not None
 
 
@@ -180,7 +185,7 @@ async def test_a_removed_passkey_no_longer_signs_in(seat) -> None:  # noqa: F811
     cookie = await signed_in(web)
     phone = Phone()
     await add_face_id(web, cookie, phone)
-    removed = await web.post("/passkeys/remove", data={"credential_id": b64(phone.credential_id)}, headers=SAME, cookies={COOKIE: cookie})
+    removed = await web.post("/passkeys/remove", data={"credential_id": b64(phone.credential_id)}, headers=session(cookie))
     assert removed.status_code == 303 and store.passkeys() == []
     assert (await face_id(web, phone)).status_code == 401
 
@@ -188,10 +193,13 @@ async def test_a_removed_passkey_no_longer_signs_in(seat) -> None:  # noqa: F811
 async def test_sign_out_everywhere_ends_every_session(seat) -> None:  # noqa: F811
     web, _ = seat
     first, second = await signed_in(web), await signed_in(web)
-    out = await web.post("/logout/everywhere", headers=SAME, cookies={COOKIE: first})
+    assert first != second
+    for cookie in (first, second):
+        assert (await web.get("/api/today", headers=session(cookie))).status_code == 200
+    out = await web.post("/logout/everywhere", headers=session(first))
     assert out.status_code == 303 and out.headers["location"] == "/login"
     for cookie in (first, second):
-        assert (await web.get("/api/today", cookies={COOKIE: cookie})).status_code == 401
+        assert (await web.get("/api/today", headers=session(cookie))).status_code == 401
 
 
 async def test_the_connection_approval_offers_face_id_and_keeps_the_passphrase(seat) -> None:  # noqa: F811
