@@ -83,6 +83,7 @@ def test_workspace_kept_if_session_revocation_is_unconfirmed(pilot, monkeypatch)
     response = pilot.request("DELETE", "/api/workspace", headers=h, json={"confirm": "delete everything"})
     assert response.status_code == 409
     assert pilot.get("/api/flags", headers=h).json() == [flag]
+    assert not (pilot.app.state.settings.resolve_data_dir() / "deleted").exists()      # Nothing says that they were deleted.
 
 
 def test_warm_sessions_lose_access_on_graduation_suspension_and_expiration(pilot):

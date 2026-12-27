@@ -1,8 +1,8 @@
-"""Secrets kept in the macOS Keychain (ADR 0036): the sync token and the cloud copy's backup
-key live here, not in the settings file, and are never typed, printed or put on a command
-line. Through `/usr/bin/security`, whose interactive mode takes the command on standard
-input, so a secret never shows in the process list. Elsewhere than macOS there is no
-Keychain: reads find nothing and writes say so."""
+"""Secrets kept in the macOS Keychain (ADR 0036): the sync token and the keys to the cloud
+and hosted copies live here, not in the settings file, and are never printed or put on a
+command line. Through `/usr/bin/security`, whose interactive mode takes the command on
+standard input, so a secret never shows in the process list. Elsewhere than macOS there is
+no Keychain: reads find nothing and writes say so."""
 
 from __future__ import annotations
 

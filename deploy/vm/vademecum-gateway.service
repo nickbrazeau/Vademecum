@@ -18,6 +18,8 @@ MemoryMax=700M
 TemporaryFileSystem=/var/lib/vademecum:ro
 BindPaths=/var/lib/vademecum/mcp
 BindReadOnlyPaths=/var/lib/vademecum/.hosted-pilot
+# The nightly copies hold everyone's records and belong to the same account.
+InaccessiblePaths=/var/backups/vademecum
 PrivatePIDs=yes
 MemoryDenyWriteExecute=yes
 

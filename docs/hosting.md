@@ -27,7 +27,8 @@ If the machine already exists, run `./scripts/host.sh status` first. Skip creati
    - In one window run `./scripts/host.sh open` and leave it running. It opens <http://127.0.0.1:8766> on this Mac.
    - In a second window run `./scripts/host.sh invite`. In the browser, go to **First time here**, type the code, and choose a handle and a long passphrase.
    - Run `./scripts/host.sh enroll director YOUR-HANDLE`, then reload the page. Press Ctrl-C in the first window when you are done.
-4. `./scripts/host.sh backup` brings an encrypted copy of everything to your Mac.
+4. `./scripts/host.sh backup` brings an encrypted copy of everything to your Mac. The first one makes the key to all of them. [Save the key](#keep-the-key-and-a-second-copy) now.
+5. `./scripts/host.sh watch --on` has this Mac [look after it](#keep-it-healthy).
 
 ## Use the private desk without Tailscale
 
@@ -59,7 +60,7 @@ Only publish at the director’s explicit request after the [rollout gates](host
 
 The address looks like `https://study.your-tailnet.ts.net`. It appears in public certificate lists, so it must not name a person or a hospital. `--name` changes the first word.
 
-`./scripts/host.sh offline` takes the address away at once. Records and accounts stay.
+`./scripts/host.sh offline` takes the address away at once. Records and accounts stay, and you can still use the desk from this Mac with `./scripts/host.sh open`. `./scripts/host.sh tunnel` brings the address back.
 
 ### Other ways to reach the VM remotely
 
@@ -71,47 +72,98 @@ For less server administration, evaluate [Packetriot with a custom domain](https
 
 Both alternatives require implementation and a synthetic trial. See [ADR 0047](adr/0047-hosted-in-a-virtual-machine-behind-a-tunnel.md#other-ways-in-compared-in-december-2026) for the required isolation and access tests. Do not forward a router port to the Mac.
 
-## Invite someone
+## Let people in
 
-1. `./scripts/host.sh invite` prints a code for one person, good for seven days. Send it privately.
-2. They open the public address, go to **First time here**, and choose a handle and a passphrase. They see nothing yet.
-3. Confirm with them which handle is theirs. Then run `./scripts/host.sh enroll resident THEIR-HANDLE --through 2027-06-30`.
-4. They add Vademecum to their assistant with the public address followed by `/mcp`, and sign in with the same handle. Check connector availability and workspace permissions in [Claude](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp) or [ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+1. `./scripts/host.sh invite 5` prints five messages. Each has one code, the steps to follow and what a resident must know before starting. Send each privately to one person, and note who got which reference. The messages are not saved anywhere. A code works once, within seven days.
+2. `./scripts/host.sh people` lists first who has registered and waits, each with the reference from their message. It tells you whose handle that is.
+3. `./scripts/host.sh enroll resident HANDLE HANDLE --through 2027-06-30` lets them in, up to and including that day.
 
-Tell them before they start: their assistant sees what it works on, under their own account's terms. Vademecum is for general learning questions, never for patients. You can technically open anything stored on your Mac, and backups keep deleted records for a few weeks.
+The message asks them to add Vademecum to their own assistant. Check connector availability and workspace permissions in [Claude](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp) or [ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+
+It also tells them that what their assistant reads enters their conversation under their own account's terms, that Vademecum is for general learning questions and never for patients, that you could technically open what is stored, and that copies keep deleted records for a few weeks.
 
 | When | Run |
 | --- | --- |
 | Someone lost their passphrase | `./scripts/host.sh invite --for HANDLE` |
 | Someone should be shut out now | `./scripts/host.sh suspend HANDLE`, and `resume HANDLE` to undo it |
-| You want to see who is in | `./scripts/host.sh people` |
+| Someone's last day is near or has passed | `./scripts/host.sh enroll resident HANDLE --through` and the new day |
+| You want to see who is in | `./scripts/host.sh people`. It ends with how many wait and whose access ends within 30 days |
+
+`enroll`, `suspend`, `resume` and `graduate` take several handles. One that does not work is named, and the others go through.
+
+## When someone leaves
+
+1. Ask them to save their records first, at the foot of the desk under **Export or delete my records**.
+2. `./scripts/host.sh graduate HANDLE` ends their access and keeps their records.
+3. `./scripts/host.sh remove HANDLE` deletes everything of one person for good: records, sign-in, passkeys and sessions. It asks for the handle once more, and the desk is off for a few seconds. If it is interrupted, run it again.
+
+Copies still hold the records of someone who was removed or who deleted them in the desk. With one copy a week they are gone after 22 days, and `remove` names the date. A disk that is not plugged in keeps its copies until the next backup reaches it, and Time Machine keeps encrypted ones as long as it keeps old files. [Restoring a copy](#when-something-is-wrong) on this machine does not bring those records back.
+
+What stays is an ended enrollment and a mark of the deletion, both without a name or a handle. The first keeps the library from being replaced, the second keeps a restored copy from bringing the person back.
 
 ## Keep it healthy
 
-- `./scripts/host.sh status` shows what is running, whether the address answers from outside, free disk and the newest copy. Any line that starts with **LOOK** needs you.
-- **Once a week**, run `./scripts/host.sh backup`. Now and then run `./scripts/host.sh backup --test`, which proves that the newest copy opens.
+- **The watch.** After `./scripts/host.sh watch --on` this Mac checks every 15 minutes what `status` checks, and makes an encrypted copy once a week. A notice appears when something new needs you and when it is over, not each time. `--off` ends it. It works while you are signed in and the Mac is awake. If no notice appears when you turn it on, allow notifications for Script Editor in System Settings.
+- `./scripts/host.sh status` shows what is running, whether the address answers from outside, free disk, the newest copies and when the watch last ran. Each line that starts with **LOOK** needs you and names the command that helps.
+- **Now and then**, run `./scripts/host.sh backup --test`. It proves that the newest copy in the machine and the newest on this Mac can be opened and are whole.
 - **Security updates** to the machine's own system install by themselves. The machine may restart at 04:30.
-- **After changing Vademecum**, run its tests and then `./scripts/host.sh deploy`. The installer tries the previous release if startup fails. A database migration can prevent the older release from opening it. Keep the backup from before deployment.
-- **Every month or two**, update the packages Vademecum is built on. They do not update by themselves. Install the new versions in `apps/api/.venv`, run the tests, and run `./scripts/host.sh lock` and `deploy`.
+- **After changing Vademecum**, run its tests and then `./scripts/host.sh deploy`. It names the branch and commit it installs, and stops when the folder has changes that are in no commit. `--anyway` installs them and adds `-changed` to the release's name. The installer tries the previous release if startup fails. A database migration can prevent the older release from opening it. Keep the backup from before deployment.
+- **Every month or two**, update the packages Vademecum is built on. They do not update by themselves, and `status` says so after 60 days. Install the new versions in `apps/api/.venv`, run the tests, and run `./scripts/host.sh lock` and `deploy`.
 
-The copies on this Mac are in `~/Library/Application Support/Vademecum Director/Backups/Hosted`. Their key is in your Keychain as "Vademecum hosted backup key". **Without the key the copies cannot be opened**, so save it in your password manager too.
+## Keep the key and a second copy
+
+The encrypted copies are on this Mac, and so is the only key to them. If the Mac is lost, every record is lost, unless both are somewhere else too.
+
+1. **The key.** Open **Keychain Access** on this Mac. Spotlight finds it, and it is not the Passwords app. Search for "Vademecum hosted backup key", open it, choose **Show Password**, and save it in your password manager. No Vademecum command ever shows it. **Without the key no copy can be opened.**
+2. **A second copy.** Make a folder on an external disk and run `./scripts/host.sh backup --also /Volumes/DISK/Vademecum`. From then on every backup, also the watch's, puts a copy there if the disk is plugged in. After 30 days without one `status` asks for the disk. `./scripts/host.sh backup --only-here` ends this. Keep the disk in another building, and the key somewhere else than the disk.
+
+The copies on this Mac are in `~/Library/Application Support/Vademecum Director/Backups/Hosted`. In both places those older than two weeks go, but never the last three.
+
+Vademecum never makes a second key while copies exist. If the key is gone from the Keychain, `./scripts/host.sh key` stores the one from your password manager again.
+
+## Move to another Mac
+
+This is also the way back when this Mac is lost. You need a copy and the key.
+
+1. If the old Mac still works, run there `./scripts/host.sh offline`, then `./scripts/host.sh backup --also /Volumes/DISK/Vademecum`, `./scripts/host.sh watch --off` and `./scripts/host.sh stop`. Whatever is recorded after that copy does not move.
+2. In Tailscale's admin page, remove the old machine. Otherwise the new one gets another address, and passkeys and connected assistants stop working.
+3. On the new Mac, get this folder with git and run `./scripts/dev.sh --check`, then `./scripts/host.sh check` and `./scripts/host.sh create`. Skip `library`, because it comes with the records.
+4. Run `./scripts/host.sh key` and paste the key from your password manager. It stays invisible.
+5. Run `./scripts/host.sh restore /Volumes/DISK/Vademecum/vademecum-DATE.tar.gz.sealed`. This Mac cannot know who left or was shut out after that copy, so it says what to repeat and leaves the desk off until you type `start`.
+6. Run `./scripts/host.sh open`, sign in with your passphrase and look around. Then run `tunnel` for the public address, `backup --also` with the disk's folder, and `watch --on`.
+7. When all is well, [take the old one away](#take-it-all-away).
 
 ## When something is wrong
 
 | What you see | What to do |
 | --- | --- |
 | The Mac restarted by itself and the desk is down | Sign in to the Mac. The disk stays locked until you do. |
-| The address does not answer | `./scripts/host.sh status`. Then `stop` and `start`. |
-| You suspect that someone got in | `./scripts/host.sh offline` first. Then `suspend` the account, or `stop` the machine. |
-| Records were lost or damaged | `./scripts/host.sh restore FILE`, with a file from the folder above. It checks the copy first and asks before it replaces anything. |
-| This Mac is lost | A copy of the backup folder and its key can be restored on another Mac after `create`. |
+| The address does not answer | `./scripts/host.sh status`, then `tunnel`. If that does not help, `stop` and `start`. |
+| You suspect that someone got in | `./scripts/host.sh offline` first. Nobody else can reach the desk then. You still can with `./scripts/host.sh open` and your passphrase, but not with a passkey. Then `suspend` the account, or `stop` the machine. |
+| Records were lost or damaged | `./scripts/host.sh restore FILE`, with a copy from [this Mac's folder](#keep-the-key-and-a-second-copy) or the second disk. It checks the copy first and asks before it replaces anything. Whoever left, was shut out or deleted their records since then stays out, and sources put on hold since then stay on hold. Repeat what else changed since: people let in or renewed, and sources added or activated. |
+| A restore was interrupted | `./scripts/host.sh start` completes it. |
+| This Mac is lost | Remove the machine in Tailscale's admin page at once. Then [move to another Mac](#move-to-another-mac). |
+
+## If you are away
+
+Someone else can keep the desk going, at this Mac and signed in as you. **Whoever has this Mac's sign-in can open every resident's records, and so can whoever has a copy and the key.** Choose one person, get the program's agreement in writing, and change the Mac's password when you are back.
+
+They work in the Vademecum folder and need four commands.
+
+| Command | When |
+| --- | --- |
+| `./scripts/host.sh status` | First, always. It says what is wrong and which command helps |
+| `./scripts/host.sh start` | The Mac restarted and they have signed in to it, or `status` says so |
+| `./scripts/host.sh offline` | Any sign that someone got in. Then leave everything as it is and reach you |
+| `./scripts/host.sh restore FILE` | Records were lost or damaged. Only after speaking with you |
 
 ## Take it all away
 
 ```sh
 ./scripts/host.sh offline
+./scripts/host.sh watch --off
 limactl delete --force vademecum       # every hosted account and record
 brew uninstall lima
 ```
 
-Then remove the machine in Tailscale's admin page and the two entries you added there. The library on your Mac and the encrypted copies stay.
+Then remove the machine in Tailscale's admin page and the two entries you added there. The library on your Mac and the encrypted copies stay, also those on a second disk. Delete them too when nobody may keep the records any more.

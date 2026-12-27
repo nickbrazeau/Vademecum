@@ -6,7 +6,9 @@ and a stand-in engine are used here.
 
 import json
 import math
+import os
 import re
+from importlib import metadata
 
 import pytest
 from vademecum.model import kokoro, lexicon, sounds, speech
@@ -252,6 +254,14 @@ def test_an_episode_becomes_one_mp3_in_two_voices(voice, voices, tmp_path):
 def test_an_episode_with_nothing_to_say_is_an_error(voice, voices, tmp_path):
     with pytest.raises(ValueError):
         speech.read_aloud(voices, {"lines": [{"speaker": "A", "text": "***"}], "pronunciations": []}, tmp_path / "x.mp3")
+
+
+def test_the_speech_engine_tells_its_maker_nothing():
+    """ONNX Runtime does unless it is told not to, in the way its own notice describes."""
+    pytest.importorskip("kokoro_onnx")
+    notice, = (file for file in metadata.files("onnxruntime") if file.name == "Privacy.md")
+    switch, value = re.search(r"`(ORT_\w+)=(\w+)`", notice.read_text()).groups()
+    assert os.environ[switch] == value
 
 
 def test_audio_waits_for_every_file_it_needs(tmp_path, monkeypatch):

@@ -8,6 +8,7 @@ none of it, through any route, by any id.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,7 @@ from fake_model import FakeArticle, FakeProvider
 from test_end_to_end import ABSTRACT, LECTURE, SYNTHESIS
 from vademecum.app import create_app
 from vademecum.config import ConfigError, Settings
-from vademecum.tenancy import LEARNERS_DIRNAME, TOKEN_HEADER, StaticResolver
+from vademecum.tenancy import DELETED_DIRNAME, LEARNERS_DIRNAME, TOKEN_HEADER, StaticResolver
 
 TOKENS = {"token-for-a": "lrn_a", "token-for-b": "lrn_b"}
 
@@ -246,6 +247,21 @@ def test_deleting_a_workspace_removes_it_and_signs_the_assistant_out(
     assert (root / "lrn_b" / "vademecum.sqlite3").exists()
     assert multi.get("/api/piles", headers=A).status_code == 401, "A's token is gone"
     assert multi.get("/api/flags", headers=B).json()[0]["text"] == "B's own gap"
+    # What stays is a mark, so that a restored copy cannot bring the records back (ADR 0047).
+    marks = list((multi_settings.resolve_data_dir() / DELETED_DIRNAME).iterdir())
+    assert [mark.name for mark in marks] == ["lrn_a"]
+    assert re.fullmatch(r"\d{8}T\d{6}Z records\n", marks[0].read_text())
+
+
+def test_the_next_start_clears_a_deletion_that_was_cut_off(multi_settings: Settings, resolver: StaticResolver) -> None:
+    marks = multi_settings.resolve_data_dir() / DELETED_DIRNAME
+    (marks / "lrn_a.remains" / "podcasts").mkdir(parents=True)
+    (marks / "lrn_a.remains" / "vademecum.sqlite3").write_bytes(b"half deleted")
+    (marks / "lrn_a").write_text("20261226T010000Z records\n")
+    app = create_app(multi_settings, transport_factory=refusing_factory(), token_resolver=resolver)
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        assert client.get("/api/flags", headers=A).json() == []
+    assert [mark.name for mark in marks.iterdir()] == ["lrn_a"]
 
 
 def test_a_single_owner_workspace_is_not_deleted_through_the_api(client: TestClient) -> None:

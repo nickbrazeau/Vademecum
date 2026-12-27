@@ -25,11 +25,14 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import os
 import re
 import shutil
 import sqlite3
 import time
+from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
@@ -48,6 +51,34 @@ LEARNERS_DIRNAME = "learners"
 # A learner id reaches the filesystem as a directory name, so it is a closed
 # character set and a bounded length, checked before any path is built.
 LEARNER_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+# What was deleted, kept outside every database, so that a restored copy cannot bring it back
+# (ADR 0047). Copies take only databases, so a mark never travels with one. Marks are not
+# cleared: a copy on another disk can be older than any limit chosen here.
+DELETED_DIRNAME = "deleted"
+
+
+def mark_deleted(root: Path, learner_id: str, *, person: bool) -> None:
+    """A file named after the account id: when, and whether the person went or only the records. No name, no handle."""
+    folder = root / DELETED_DIRNAME
+    folder.mkdir(exist_ok=True, mode=0o700)
+    part = folder / f"{learner_id}.part"
+    with part.open("w", encoding="utf-8") as file:
+        file.write(f"{datetime.now(UTC):%Y%m%dT%H%M%SZ} {'person' if person else 'records'}\n")
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(part, folder / learner_id)
+
+
+def deleted_since(root: Path, made: str) -> dict[str, bool]:
+    """Accounts deleted since a copy was made, and whether the person went too."""
+    found = {}
+    for mark in (root / DELETED_DIRNAME).glob("*"):
+        if LEARNER_ID.fullmatch(mark.name):
+            when, _, what = mark.read_text(encoding="utf-8").strip().partition(" ")
+            if when >= made:
+                found[mark.name] = what == "person"
+    return found
 
 
 class Unauthenticated(Exception):
@@ -92,6 +123,7 @@ class SharedStoreResolver:
     Only the ``tokens`` table, only by SHA-256 digest, only live access
     tokens with a learner attached. The schema is the MCP server's; the MCP
     suite has a test that issues a real token and resolves it through here.
+    The operator's commands also look up a handle, and delete a removed person.
     """
 
     def __init__(self, path: Path) -> None:
@@ -102,14 +134,14 @@ class SharedStoreResolver:
         connection.row_factory = sqlite3.Row
         return connection
 
-    def account_for_enrollment(self, handle: str) -> str | None:
-        """Operator-only lookup of a previously verified invitation account."""
+    def account_for_enrollment(self, handle: str, *, disabled: bool = False) -> str | None:
+        """Operator-only lookup of a previously verified invitation account. ``disabled`` finds a closed one too."""
         if not self._path.is_file():
             return None
         connection = self._open()
         try:
             row = connection.execute(
-                "SELECT id FROM learners WHERE handle = ? AND disabled = 0", (handle.strip().lower(),)
+                "SELECT id FROM learners WHERE handle = ? AND (disabled = 0 OR ?)", (handle.strip().lower(), disabled)
             ).fetchone()
             return row["id"] if row and LEARNER_ID.fullmatch(row["id"]) else None
         finally:
@@ -163,6 +195,28 @@ class SharedStoreResolver:
             return 0
         finally:
             connection.close()
+
+    def forget(self, learner_id: str) -> None:
+        """Delete one person's sign-in and all that hangs on it. The handle goes last, because a removal is repeated by it."""
+        if not self._path.is_file():
+            return
+        with closing(self._open()) as connection:
+            connection.execute("PRAGMA secure_delete = ON")  # Overwritten in the file, not only unlinked.
+            with connection:
+                connection.execute(
+                    "DELETE FROM consent_attempts WHERE subject = (SELECT 'handle:' || handle FROM learners WHERE id = ?)", (learner_id,)
+                )
+                # Every table that names the account, also one that the MCP server adds later.
+                naming = connection.execute(
+                    "SELECT t.name, c.name FROM sqlite_master t, pragma_table_info(t.name) c"
+                    " WHERE t.type = 'table' AND c.name IN ('learner_id', 'used_by')"
+                ).fetchall()
+                for table, column in naming:
+                    connection.execute(f"DELETE FROM {table} WHERE {column} = ?", (learner_id,))  # noqa: S608 - names from the schema
+            connection.execute("VACUUM")  # What was deleted before, such as an expired session, can still be in the file.
+            with connection:
+                connection.execute("DELETE FROM learners WHERE id = ?", (learner_id,))
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # Now, and not whenever the journal is next written back.
 
 
 # --- workspaces ---------------------------------------------------------------
@@ -231,6 +285,12 @@ class Workspaces:
         self._open_services = open_services
         self._open: dict[str, Workspace] = {}
         self._lock = asyncio.Lock()
+        self._clear_remains()
+
+    def _clear_remains(self) -> None:
+        """Finish the deletions that a stop cut off. They left ``learners/`` in one step and cannot come back."""
+        for remains in (self._root / DELETED_DIRNAME).glob("*.remains"):
+            shutil.rmtree(remains, ignore_errors=True)
 
     @property
     def tenancy(self) -> str:
@@ -285,8 +345,12 @@ class Workspaces:
         logger.info("workspace_opened tenancy=%s", self._settings.tenancy)
         return workspace
 
-    async def delete(self, learner_id: str) -> int:
-        """Close and remove one learner's workspace. Returns files removed."""
+    async def delete(self, learner_id: str, *, person: bool = False) -> int:
+        """Close and remove one learner's workspace, unopened if it is not open. Returns files removed.
+
+        The mark comes first, then the folder leaves in one step. A stop in between leaves either
+        the whole workspace or remains that the next start clears.
+        """
         if self._settings.tenancy != "multi":
             raise ValueError("a single-owner workspace is not deleted through the API")
         directory = self.layout(learner_id)
@@ -294,10 +358,13 @@ class Workspaces:
             workspace = self._open.pop(learner_id, None)
             if workspace is not None:
                 await workspace.aclose()
-            if not directory.exists():
-                return 0
             count = sum(1 for path in directory.rglob("*") if path.is_file())
-            shutil.rmtree(directory)
+            self._clear_remains()
+            mark_deleted(self._root, learner_id, person=person)
+            if directory.exists():
+                remains = self._root / DELETED_DIRNAME / f"{learner_id}.remains"
+                os.rename(directory, remains)
+                shutil.rmtree(remains)
         logger.info("workspace_deleted files=%d", count)
         return count
 

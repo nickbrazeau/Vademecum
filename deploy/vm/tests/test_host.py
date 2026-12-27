@@ -4,7 +4,6 @@ closed, and exercise the parts that handle records: the library's copy, the back
 import ast
 import fcntl
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -37,19 +36,10 @@ from vademecum.storage import membership
 from vademecum_mcp.auth.store import AccessStore
 
 from deploy.vm import library as transfer
+from deploy.vm.tests.stand_in import KIT, PASSPHRASE, backup_program, kit, nothing_real, values  # noqa: F401
 from scripts import director_library, host
 
-KIT = Path(__file__).resolve().parents[1]
 SERVICES = ("vademecum-api", "vademecum-gateway", "vademecum-backup")
-PASSPHRASE = "correct horse battery staple"
-
-
-def kit(name: str) -> str:
-    return (KIT / name).read_text()
-
-
-def values() -> dict[str, str]:
-    return dict(line.split("=", 1) for line in kit("vademecum.env").splitlines() if line and not line.startswith("#"))
 
 
 # --- what keeps it closed -------------------------------------------------------------------
@@ -92,8 +82,16 @@ def test_every_service_is_confined_and_the_gateway_never_sees_a_record():
     gateway = kit("vademecum-gateway.service")
     assert "\nTemporaryFileSystem=/var/lib/vademecum:ro\n" in gateway and "ReadWritePaths" not in gateway
     assert re.findall(r"^Bind\w*Paths=(.*)$", gateway, re.MULTILINE) == ["/var/lib/vademecum/mcp", "/var/lib/vademecum/.hosted-pilot"]
+    assert f"\nInaccessiblePaths={host.COPIES}\n" in gateway and host.COPIES in installs
     assert "InaccessiblePaths=/var/lib/vademecum /var/backups/vademecum" in kit("tunnel.sh")
     assert "flock --shared --wait 180 /var/lib/vademecum " in kit("vademecum-backup.service")
+
+
+def test_the_desk_stays_off_until_a_restore_is_settled():
+    module = backup_program()
+    for name in (module.RESTORING, module.RESTORED):
+        assert f"\nAssertPathExists=!{host.DATA}/{name}\n" in kit("vademecum-api.service")
+    assert "\nRequires=vademecum-api.service\n" in kit("vademecum-gateway.service")      # Without it the gateway does not start either.
 
 
 def test_the_settings_are_the_pilots_and_hold_no_secret(tmp_path, monkeypatch):
@@ -131,9 +129,24 @@ def test_the_scripts_parse_and_the_backup_needs_nothing_installed():
     assert used <= sys.stdlib_module_names
 
 
+def test_the_check_on_linux_is_started_by_hand_and_names_what_exists():
+    """It runs rarely, so a renamed test file or an action of another version has to show here."""
+    text, usual = ((host.ROOT / ".github/workflows" / name).read_text() for name in ("linux.yml", "ci.yml"))
+    assert "\non:\n  workflow_dispatch:\n\npermissions:\n  contents: read\n" in text
+    actions = set(re.findall(r"uses: (\S+)", text))
+    assert actions and actions <= set(re.findall(r"uses: (\S+)", usual))
+    assert "pip install --require-hashes --only-binary :all: -r deploy/vm/requirements.txt" in text
+    named = re.findall(r"^ +((?:apps|deploy)/\S*tests\S*)$", text, re.MULTILINE)
+    assert len(named) == 4
+    subprocess.run(["bash", "-c", f"ls -d {' '.join(named)}"], cwd=host.ROOT, check=True, stdout=subprocess.DEVNULL)
+
+
 @pytest.mark.parametrize("words", [
     ["tunnel", "--name", "Desk"], ["tunnel", "--name", "a b"], ["tunnel", "--name", "x;reboot"],
-    ["enroll", "resident", "reader", "--through", "tomorrow"], ["enroll", "owner", "reader"], ["nonsense"],
+    ["enroll", "resident", "reader", "--through", "tomorrow"], ["enroll", "owner", "reader"], ["enroll", "resident"], ["nonsense"],
+    ["invite", "0"], ["invite", "201"], ["invite", "reader"], ["invite", "2", "--for", "reader"], ["suspend"], ["graduate"],
+    ["remove"], ["remove", "reader", "second"], ["watch"], ["watch", "--on", "--off"],
+    ["backup", "--test", "--only-here"], ["backup", "--also"], ["backup", "--also", "../copies"],
 ])
 def test_a_wrong_word_stops_before_the_machine_is_asked(words, monkeypatch, capsys):
     monkeypatch.setattr(host, "run", lambda *_, **__: pytest.fail("nothing may run"))
@@ -213,7 +226,8 @@ class Machine:
 
     def own(self, *command):
         assert command[:3] == (f"{host.CURRENT}/venv/bin/python", "-I", "-c")
-        result = subprocess.check_output([sys.executable, *command[1:]], text=True)
+        # Without -I, so that it is the program under test, also where another checkout is the installed one.
+        result = subprocess.check_output([sys.executable, *command[2:]], text=True)
         return result if self.released is None else json.dumps(self.released)
 
     def as_vademecum(self, *command, input, **options):
@@ -449,9 +463,7 @@ def test_a_sealed_copy_opens_only_unchanged_with_its_own_name_and_key():
 @pytest.fixture
 def backup(tmp_path, monkeypatch):
     """The machine's backup script, pointed at a small set of hosted records."""
-    spec = importlib.util.spec_from_file_location("hosted_backup", KIT / "backup.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = backup_program()
     data = tmp_path / "records"
     for name, value in values().items():
         monkeypatch.setenv(name, value)
@@ -503,6 +515,14 @@ def test_a_copy_opens_somewhere_else_and_replaces_nothing_it_does_not_keep(backu
     assert (backup.DATA / ".hosted-pilot").exists() and not list(backup.COPIES.glob(".*"))
     with closing(AccessStore(backup.DATA / "mcp" / "access.sqlite3")) as store:
         assert store.load_token(backup.token, "access") is None and [who.handle for who in store.list_learners()] == ["reader"]
+
+    # The person leaves for good. The same copy brings back the site and nobody.
+    assert pilot.run(["--site", "east", "remove", "--handle", "reader"]) == 0
+    assert backup.main(["restore", copy.name]) == 0
+    assert "deletions (1)" in capsys.readouterr().out
+    assert not (backup.DATA / own).exists() and not (backup.DATA / ".restored").exists()
+    with closing(AccessStore(backup.DATA / "mcp" / "access.sqlite3")) as store:
+        assert not store.list_learners()
 
 
 def test_a_changed_or_incomplete_copy_is_refused_and_the_records_stay(backup, tmp_path):

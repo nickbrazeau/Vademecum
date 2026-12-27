@@ -1,0 +1,60 @@
+# The hosted copy runs on Debian, in a virtual machine on the director's Mac (ADR 0047), and every
+# other check runs on macOS. This one is started by hand under Actions. It takes Debian's own Python
+# and the machine's own package files, which are built for ARM, and runs what the machine runs.
+#
+# It has never run. It was written where neither GitHub nor Debian could be reached, so its first
+# failure may lie in this file and not in Vademecum.
+name: Linux
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hosted:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    container:
+      image: debian:trixie
+      options: --cap-add NET_ADMIN  # nft asks the kernel, even when it only checks.
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHON: /opt/vademecum/current/venv/bin/python  # Where the services look for it.
+    steps:
+      - name: Install what the machine has from Debian
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends ca-certificates curl git nftables python3-venv systemd
+          useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin vademecum
+      - uses: actions/checkout@v5
+      # The same files with the same digests as in deploy/vm/release.sh. Only pytest comes on top.
+      - name: Install
+        run: |
+          python3 -m venv /opt/vademecum/current/venv
+          "$PYTHON" -m pip install --require-hashes --only-binary :all: -r deploy/vm/requirements.txt
+          "$PYTHON" -m pip install --no-deps -e apps/api -e apps/mcp
+          "$PYTHON" -m pip install "pytest>=8.2"
+      - name: Check the firewall
+        run: nft --check --file deploy/vm/firewall.nft
+      # Laid out as deploy/vm/provision.sh does it.
+      - name: Check the services
+        run: |
+          cd deploy/vm
+          for unit in *.service; do install -D -m 0644 confined.conf "/etc/systemd/system/$unit.d/confined.conf"; done
+          install -m 0644 *.service *.timer /etc/systemd/system/
+          cd /etc/systemd/system
+          systemd-analyze verify --recursive-errors=no vademecum-*.service vademecum-*.timer
+      # As the account that the services have, which owns nothing here and has no home.
+      - name: Test
+        run: >
+          runuser -u vademecum -- "$PYTHON" -m pytest -p no:cacheprovider -o addopts="" -q
+          apps/api/tests/test_{config,director_library,gap_bundles,gap_centered_learning,hosted_pilot,migrations}.py
+          apps/api/tests/test_{narrator,persistence,privacy,spoken,tenancy,terminology}.py
+          apps/mcp/tests/test_{assistant_sign_in,mcp_auth,mcp_tenancy,passkeys,pilot_gateway,public_gateway}.py
+          deploy/vm/tests
+      - name: Exercise the two-site hosted pilot with 150 synthetic residents
+        run: runuser -u vademecum -- "$PYTHON" scripts/pilot_demo.py --rehearse

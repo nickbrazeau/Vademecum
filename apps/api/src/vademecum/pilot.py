@@ -3,16 +3,31 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import re
 import sqlite3
 import sys
 from contextlib import closing
 from datetime import date
 
-from .config import ConfigError, get_settings
+from .config import ConfigError, Settings, get_settings
 from .db import COMMON_DATABASE_FILENAME, connect, prepare_common_database
 from .storage import membership
-from .tenancy import SharedStoreResolver
+from .tenancy import SharedStoreResolver, Workspaces
+
+
+def remove_person(
+    common: sqlite3.Connection, settings: Settings, resolver: SharedStoreResolver, *, account: str, site_id: str
+) -> None:
+    """Everything of one person, for good. The enrollment stays as an ended one, because ended ones count.
+
+    The sign-in goes last. The handle is found by it, so a removal that was cut off is completed by asking again.
+    """
+    if common.execute("SELECT 1 FROM site_residents WHERE resident_id = ?", (account,)).fetchone():
+        membership.set_status(common, account=account, site_id=site_id, status="graduated")
+    resolver.revoke_all_for(account)
+    asyncio.run(Workspaces(settings, open_services=lambda workspace: None).delete(account, person=True))
+    resolver.forget(account)
 
 
 def run(argv: list[str] | None = None) -> int:
@@ -27,6 +42,8 @@ def run(argv: list[str] | None = None) -> int:
     member = sub.add_parser("member-status")
     member.add_argument("--handle", required=True)
     member.add_argument("status", choices=("active", "suspended", "graduated"))
+    remove = sub.add_parser("remove", help="Delete one person's records and sign-in for good")
+    remove.add_argument("--handle", required=True)
     sub.add_parser("site-status").add_argument("status", choices=("active", "suspended"))
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", args.site):
@@ -47,10 +64,12 @@ def run(argv: list[str] | None = None) -> int:
                 membership.set_status(common, site_id=args.site, status=args.status)
             else:
                 resolver = SharedStoreResolver(root / "mcp" / "access.sqlite3")
-                account = resolver.account_for_enrollment(args.handle)
+                account = resolver.account_for_enrollment(args.handle, disabled=args.command == "remove")
                 if account is None:
                     raise ValueError("Register with an invitation first and verify the active handle.")
-                if args.command == "enroll":
+                if args.command == "remove":
+                    remove_person(common, settings, resolver, account=account, site_id=args.site)
+                elif args.command == "enroll":
                     membership.enroll(common, account=account, site_id=args.site, role=args.role, through=args.through)
                 else:
                     membership.set_status(common, account=account, site_id=args.site, status=args.status)
@@ -59,7 +78,7 @@ def run(argv: list[str] | None = None) -> int:
     except (ValueError, ConfigError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    except (sqlite3.Error, OverflowError):
+    except (sqlite3.Error, OSError, OverflowError):
         print("Could not apply that change. Check the date, site and invitation store.", file=sys.stderr)
         return 2
     print("Pilot access updated.")

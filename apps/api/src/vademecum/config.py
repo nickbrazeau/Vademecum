@@ -368,6 +368,9 @@ class Settings(BaseSettings):
 
 def check_pilot_directory(root: Path, enabled: bool) -> None:
     """Prevent a restart in compatibility mode from bypassing pilot access controls."""
+    if (root / ".restoring").exists():
+        # deploy/vm/backup.py is moving the records. Opened now, the folder would look new and be filled in.
+        raise ConfigError("A restore of these records is not finished. Finish it with ./scripts/host.sh start")
     marker = root / ".hosted-pilot"
     if marker.exists() and not enabled:
         raise ConfigError("This directory requires VADEMECUM_PILOT_ENABLED=true.")

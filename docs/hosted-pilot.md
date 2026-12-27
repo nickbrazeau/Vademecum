@@ -115,9 +115,12 @@ Generate one short-lived invitation per person. Deliver codes through an approve
 "$python_bin" -m vademecum.pilot --site north member-status --handle resident-demo suspended
 "$python_bin" -m vademecum.pilot --site north member-status --handle resident-demo active
 "$python_bin" -m vademecum.pilot --site north member-status --handle resident-demo graduated
+"$python_bin" -m vademecum.pilot --site north remove --handle resident-demo
 ```
 
 Suspension and graduation deny subsequent record access and revoke that member's existing tokens. Date expiry is checked on each request. Offer a personal export before ending access. Expiry does not delete records. Establish retention, deletion of backup copies, recovery and post-graduation export procedures before onboarding. A role or site transfer requires a separate reviewed procedure.
+
+`remove` deletes everything of one person for good. Stop the API, the gateway and any backup first. It ends the enrollment and keeps it as a graduated one, removes the workspace without opening it, and deletes the sign-in with its passkeys, codes and sessions. An interrupted removal is completed by running it again. A removal, and a deletion by the resident, leave a mark in the directory's `deleted` folder with the account identifier and the time. Never clear that folder, because a restore needs the marks.
 
 ## Proposed rollout gates
 
@@ -147,7 +150,7 @@ For questionable material, choose **Put on hold** in Sources. Every bundle built
 
 Confirm denial from an already signed-in browser and assistant. If containment is uncertain, stop the gateway. Preserve redacted event logs. A site pause preserves every resident workspace and can be reversed with `site-status active` after review. It does not erase information already read or revoke every cookie.
 
-Before a release, drain traffic and stop both processes. Take a consistent protected snapshot of the whole dedicated directory, including the marker, access store, shared database, individual databases and any journals. Restore a synthetic snapshot to a different directory, verify migrations, revoke restored sessions and test both roles, site isolation, changed publications, JSON export and deletion. Apply the deletion and offboarding records made since the snapshot before reconnecting any restored service. Never overwrite the only copy or run an old compatibility build against a pilot directory. Roll back to a tested pilot build with a compatible schema or keep service suspended until the recovery drill passes.
+Before a release, drain traffic and stop both processes. Take a consistent protected snapshot of the whole dedicated directory, including the marker, access store, shared database, individual databases and any journals. Restore a synthetic snapshot to a different directory, verify migrations, revoke restored sessions and test both roles, site isolation, changed publications, JSON export and deletion. Apply the deletion and offboarding records made since the snapshot before reconnecting any restored service, as described below. Never overwrite the only copy or run an old compatibility build against a pilot directory. Roll back to a tested pilot build with a compatible schema or keep service suspended until the recovery drill passes.
 
 Run the automated recovery drill with isolated synthetic installations using
 
@@ -157,4 +160,12 @@ apps/api/.venv/bin/python -m pytest -o addopts='' -q apps/mcp/tests/test_pilot_g
 
 On an offline recovery copy only, set `VADEMECUM_DATA_DIR` to the restored directory and run `"$python_bin" -m vademecum_mcp revoke-all` before starting the gateway. This ends every browser and assistant session. Assistants stay registered, so residents sign in again and do not have to add Vademecum anew. An assistant first connected after the snapshot is unknown to the copy, and its resident has to add Vademecum there again. Verify that an old session is refused and sign in afresh. The local drill does not exercise an institution's backup service or its retention rules.
 
-On the hosted machine, `./scripts/host.sh backup --test` and `./scripts/host.sh restore` do these steps in order.
+**Keep out who left since the snapshot.** On the recovery copy, with `VADEMECUM_DATA_DIR` still set to it, name the directory it will replace and the time of the snapshot in UTC.
+
+```sh
+"$python_bin" -m vademecum.recovery "$HOME/vademecum-pilot-staging" 20270115T033000Z
+```
+
+This repeats in the copy every deletion marked since then, and every suspension, graduation, earlier last day and source on hold from the current shared database. It prints how many. Someone who was resumed or renewed since then needs that again, and so does a source that was activated. Then copy the current `deleted` folder into the restored directory. If it prints `"known": false`, someone in the copy is unknown to the current database, or that database does not open. Compare the enrollments with the program roster by hand before the service starts, and look at the sources as soon as it runs.
+
+On the hosted machine, `./scripts/host.sh backup --test` and `./scripts/host.sh restore` do these steps in order. When something cannot be known there, the desk stays off until the operator has seen to it.

@@ -2,6 +2,9 @@
 [Unit]
 Description=Vademecum API
 After=network.target nftables.service
+# A restore that was cut off, or that waits for the operator, keeps the desk off. See backup.py.
+AssertPathExists=!/var/lib/vademecum/.restoring
+AssertPathExists=!/var/lib/vademecum/.restored
 
 [Service]
 User=vademecum

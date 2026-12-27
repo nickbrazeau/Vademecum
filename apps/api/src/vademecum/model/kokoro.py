@@ -10,6 +10,7 @@ into a `voices/` folder. Until then a Mac's own `say` voices are used.
 from __future__ import annotations
 
 import importlib.util
+import os
 import threading
 import wave
 from pathlib import Path
@@ -19,6 +20,9 @@ from . import lexicon, sounds
 
 if TYPE_CHECKING:
     import numpy as np
+
+# ONNX Runtime tells its maker that it runs, unless this is set before it starts (Privacy.md in its package).
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 MODEL = "kokoro-v1.0.onnx"
 VOICE_PACK = "voices-v1.0.bin"
