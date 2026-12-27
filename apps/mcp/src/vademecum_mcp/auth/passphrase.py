@@ -12,6 +12,7 @@ import hmac
 import secrets
 
 MIN_LENGTH = 12
+TOO_SHORT = f"Use at least {MIN_LENGTH} characters."
 
 # 128 * N * r bytes of memory: 16 MiB at these values, comfortably inside the
 # interpreter's default scrypt memory limit and still slow enough per guess.
@@ -32,7 +33,7 @@ class WeakPassphrase(ValueError):
 
 def hash_passphrase(passphrase: str) -> str:
     if len(passphrase) < MIN_LENGTH:
-        raise WeakPassphrase(f"Use at least {MIN_LENGTH} characters.")
+        raise WeakPassphrase(TOO_SHORT)
     salt = secrets.token_bytes(16)
     digest = _derive(passphrase, salt, N, R, P)
     return "scrypt${}${}${}${}${}".format(N, R, P, _b64(salt), _b64(digest))
@@ -49,6 +50,11 @@ def verify_passphrase(passphrase: str, stored: str) -> bool:
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(actual, expected)
+
+
+def digest(word: str) -> str:
+    """The same for the same word, so that it can be looked up, and as slow to guess as a passphrase."""
+    return _b64(_derive(word, b"a handle as typed", N, R, P))
 
 
 def _derive(passphrase: str, salt: bytes, n: int, r: int, p: int) -> bytes:

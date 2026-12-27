@@ -1630,7 +1630,8 @@ export function arxive(raw: unknown): ArXiveList {
         title: str(entry.title, str(entry.topic)),
         specialty_id: nullableStr(entry.specialty_id),
         reviewed_at: str(entry.reviewed_at),
-        review_count: num(entry.review_count)
+        review_count: num(entry.review_count),
+        changed: bool(entry.changed)
       }
     })
   }

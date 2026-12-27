@@ -1,14 +1,15 @@
-/** Connecting an assistant: the address, the steps, the ones already let in, and the way out. */
-import { render, screen, waitFor, within } from '@testing-library/react'
+/** Connecting an assistant: the address, the steps, and whether one is connected. */
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from '../src/App'
 import { resetHost } from '../src/lib/host'
-import { EMPTY_MAP, FLAG, Refusal, comeBack, hostedServer, insideChat } from './hostedServer'
+import { EMPTY_MAP, FLAG, comeBack, hostedServer, insideChat } from './hostedServer'
 
 const address = 'https://study.example.org/mcp'
 const claude = { id: 'fam_1', name: 'Claude', site: 'claude.ai', last_used: '2026-12-20T12:00:00Z' }
-const chatgpt = { id: 'fam_2', name: 'ChatGPT', site: 'chatgpt.com', last_used: '2026-12-22T12:00:00Z' }
+// Someone comes back after weeks, and their assistant cannot reach Vademecum any more.
+const again = 'If your assistant says it is not connected, connect it again the same way. Your records are kept.'
 const settings = { '/api/learner-profile': { preferences: '', podcast_minutes: 5 } }
 
 afterEach(() => {
@@ -41,10 +42,13 @@ it('gives the address, the steps and the makers’ help pages, and says who sees
   ]) {
     expect(screen.getByRole('link', { name })).toHaveAttribute('href', href)
   }
+  expect(screen.getByRole('link', { name: 'Customize, Connectors' }).closest('li'))
+    .toHaveTextContent('choose Add, then Add custom connector, paste the address, then Continue, Add and Connect.')
   expect(screen.getByText(/handle and passphrase/)).toBeVisible()
   expect(screen.getByText(/“Open my Vademecum study desk\.”/)).toBeVisible()
   expect(screen.getByText(/becomes part of your conversation with it, under the terms of that account/)).toBeVisible()
-  expect(screen.getByText('No assistant is connected yet.')).toBeVisible()
+  expect(screen.getByText('No assistant is connected.')).toBeVisible()
+  expect(screen.getByText(again)).toBeVisible()
 })
 
 it('says how to copy the address where the browser does not allow it', async () => {
@@ -53,41 +57,6 @@ it('says how to copy the address where the browser does not allow it', async () 
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('refused'))
   await user.click(await screen.findByRole('button', { name: 'Copy address' }))
   expect(await screen.findByText('Select the address and copy it.')).toBeVisible()
-})
-
-it('signs one assistant out in two steps and leaves the other', async () => {
-  const server = await openSettings({ '/api/assistants': { address, items: [chatgpt, claude] }, 'DELETE /api/assistants/fam_1': 204 })
-  const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: /^End: Claude/ }))
-  await user.click(screen.getByRole('button', { name: /^Cancel: Claude/ }))
-  expect(screen.queryByRole('button', { name: /^Sign this assistant out: Claude/ })).toBeNull()
-  await user.click(screen.getByRole('button', { name: /^End: Claude/ }))
-  expect(server.calls.some(call => call.startsWith('DELETE'))).toBe(false)
-  server.answers['/api/assistants'] = { address, items: [chatgpt] }
-  await user.click(screen.getByRole('button', { name: /^Sign this assistant out: Claude/ }))
-  await waitFor(() => expect(screen.queryByRole('button', { name: /^End: Claude/ })).toBeNull())
-  expect(screen.getByRole('button', { name: /^End: ChatGPT/ })).toBeVisible()
-  expect(server.calls.filter(call => call.startsWith('DELETE'))).toEqual(['DELETE /api/assistants/fam_1'])
-})
-
-it('drops an assistant from the list when it is already gone', async () => {
-  const server = await openSettings({
-    '/api/assistants': { address, items: [claude] },
-    'DELETE /api/assistants/fam_1': new Refusal(404, 'That assistant is not connected any more.', 'not_found')
-  })
-  const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: /^End: Claude/ }))
-  server.answers['/api/assistants'] = { address, items: [] }
-  await user.click(screen.getByRole('button', { name: /^Sign this assistant out: Claude/ }))
-  expect(await screen.findByText('No assistant is connected yet.')).toBeVisible()
-  expect(card().getByRole('alert')).toHaveTextContent('That assistant is not connected any more.')
-})
-
-it('signs out of every browser through the gateway’s own form', async () => {
-  await openSettings({ '/api/assistants': { address, items: [] } })
-  const form = screen.getByRole('button', { name: 'Sign out of every browser' }).closest('form')
-  expect(form).toHaveAttribute('method', 'post')
-  expect(form).toHaveAttribute('action', '/logout/everywhere')
 })
 
 it('says that the address could not be loaded and tries again, with nothing on Today', async () => {
@@ -104,7 +73,7 @@ it('says that the address could not be loaded and tries again, with nothing on T
   expect(await screen.findByText(address)).toBeVisible()
 })
 
-it('leads a new resident from Today to the steps until an assistant is connected', async () => {
+it('leads from Today to the steps while no assistant is connected, for the first time or again', async () => {
   const server = hostedServer({ ...settings, '/api/assistants': { address, items: [] } })
   const user = userEvent.setup()
   render(<App />)
@@ -115,6 +84,10 @@ it('leads a new resident from Today to the steps until an assistant is connected
   server.answers['/api/assistants'] = { address, items: [claude] }
   await comeBack()
   expect(screen.queryByRole('heading', { name: 'Connect your assistant' })).toBeNull()
+  server.answers['/api/assistants'] = { address, items: [] }
+  await user.click(screen.getByRole('link', { name: 'Settings' }))
+  await user.click(screen.getByRole('link', { name: 'Today' }))
+  expect(await screen.findByText(new RegExp(`None is connected now\\. ${again}$`))).toBeVisible()
 })
 
 it('leads from a question without a bundle to the steps', async () => {

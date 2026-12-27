@@ -106,6 +106,13 @@ describe('the shell', () => {
     expect(await screen.findByRole('heading', { name: /literature settings/i })).toBeVisible()
   })
 
+  it('shows Today at the address of a page that only the hosted desk has', async () => {
+    stubApi()
+    window.history.pushState({}, '', '/sign-in')
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: /recall one thing/i })).toBeVisible()
+  })
+
   it('says it is educational, not a substitute for clinical judgment', async () => {
     stubApi()
     render(<App />)

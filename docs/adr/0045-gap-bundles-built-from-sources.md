@@ -14,7 +14,7 @@ When a resident flags a gap, their assistant builds a **bundle** for that gap an
 4. `get_gap_bundle` returns a bundle only once it is ready, with the label *"Built by your assistant from program sources and machine checked. Not reviewed by faculty."* The label goes on to count what goes beyond the program sources. Each such statement, flashcard and podcast line is marked.
 5. The resident alone clears the gap. No feedback is required.
 
-A turn expires after 30 minutes and is used once. A changed question, profile or source voids it. Holding, replacing or changing a source withdraws every bundle built on it, including one already shown: the resident sees that a source changed and the assistant builds again. A director's hold is the only correction a person makes, so it has to reach what was already built.
+A turn expires after 30 minutes and is used once. A changed question, profile or source voids it. Holding, replacing or changing a source withdraws every bundle built on it, including one already shown: the resident sees that a source changed and the assistant builds again. Someone who had already cleared the question reads it on Today and in ArXive and can reopen it. Nothing reopens by itself, and the director does not hear of it. A director's hold is the only correction a person makes, so it has to reach what was already built.
 
 ## The resident's memory
 

@@ -13,6 +13,16 @@ export interface Access {
   /** Whether this server looks for papers, and whether the program uses the weekly topics. */
   literature: boolean
   review_topics: boolean
+  /** Whom to ask, as the program wrote it, and the https address of its terms. */
+  contact: string | null
+  terms: string | null
+}
+
+/** Where a contact leads, by the rules of the sign-in page. Null where it is only words. */
+export function contactAddress(contact: string): string | null {
+  if (/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(contact)) return 'mailto:' + contact
+  if (/^\+?[\d ().-]{7,20}$/.test(contact)) return 'tel:' + contact.replace(/[^\d+]/g, '')
+  return /^https:\/\/[\w.-]+(:\d+)?([/?#][^\s<>"'\\]*)?$/.test(contact) ? contact : null
 }
 
 // How the server marks a text on the way this program does something. The desk shows a tag instead.
@@ -218,8 +228,11 @@ export const pilot = {
     send<LearnerProfile>('/learner-profile', { preferences, podcast_minutes }, 'PUT'),
   assistants: () => request<Assistants>('/assistants'),
   endAssistant: (id: string) => request<void>('/assistants/' + id, { method: 'DELETE' }),
+  changePassphrase: (form: HTMLFormElement) => request<void>('/passphrase', { method: 'PUT', body: new FormData(form) }),
+  endBrowsers: () => request<void>('/browsers', { method: 'DELETE' }),
   proposals: () => request<Proposals>('/director/proposals'),
   decideProposal: (id: string, action: 'stage' | 'dismiss') => send('/director/proposals/' + id, { action }),
   exportRecords: () => request<unknown>('/workspace/export'),
+  recordsPage: () => request<Blob>('/workspace/export?format=page', {}, response => response.blob()),
   removeWorkspace: (confirm: string) => send('/workspace', { confirm }, 'DELETE')
 }

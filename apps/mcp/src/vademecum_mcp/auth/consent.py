@@ -31,7 +31,8 @@ from starlette.responses import RedirectResponse, Response
 
 from ..config import CONSENT_PATH
 from . import pages
-from .store import HANDLE_ATTEMPTS, INVALID_INVITE, WRONG_HANDLE, AccessStore, InviteError, plain_name
+from .passphrase import MIN_LENGTH, TOO_SHORT
+from .store import HANDLE, HANDLE_ATTEMPTS, INVALID_INVITE, WRONG_HANDLE, AccessStore, InviteError, plain_name, subject_of
 
 logger = logging.getLogger("vademecum_mcp.consent")
 
@@ -45,6 +46,7 @@ EXPIRED = (
 )
 WRONG = "That passphrase is not right."
 WRONG_LEARNER = "That handle and passphrase do not match."
+WRONG_CURRENT = "Your current passphrase is not right."
 MISMATCH = "The two passphrases did not match."
 
 
@@ -75,7 +77,10 @@ async def identify(store: AccessStore, request: Request, form: dict[str, str]) -
     handle = "" if registering else form.get("handle", "").strip().lower()[:64]
     address = request.client.host if request.client else ""
     async with HASHING:                             # The lock as well, or guesses sent all at once would pass it together.
-        remaining = max(store.address_lockout(address, handle), store.lockout_remaining(f"handle:{handle}", attempts=HANDLE_ATTEMPTS))
+        remaining, subject = store.address_lockout(address, handle), ""
+        if not remaining and HANDLE.match(handle):
+            subject = await to_thread.run_sync(subject_of, handle)
+            remaining = store.lockout_remaining(subject, attempts=HANDLE_ATTEMPTS)
         if remaining:
             logger.warning("sign_in_locked_out")
             return None, locked(remaining), 429
@@ -86,7 +91,8 @@ async def identify(store: AccessStore, request: Request, form: dict[str, str]) -
                 return outcome, "", 200
             refusal = outcome.message
         else:
-            found = await to_thread.run_sync(lambda: store.authenticate(handle=handle, passphrase=form.get("passphrase", "")))
+            found = await to_thread.run_sync(
+                lambda: store.authenticate(handle=handle, passphrase=form.get("passphrase", ""), subject=subject))
             if found is not None:
                 return found, "", 200
             refusal = WRONG_LEARNER
@@ -94,6 +100,37 @@ async def identify(store: AccessStore, request: Request, form: dict[str, str]) -
             store.record_address_failure(address, handle)
     logger.info("registration_refused" if registering else "sign_in_refused")
     return None, refusal, 200
+
+
+def replace_passphrase(store: AccessStore, handle: str, form: dict[str, str]) -> str | InviteError:
+    """What a code for a lost passphrase does, with a code that is made and used at once.
+
+    So every session ends, an older code for this person ends as well, and nobody who was shut out
+    in the meantime is let back in.
+    """
+    try:
+        return register_learner(store, {**form, "invite": store.create_invite(handle=handle), "new_handle": handle})
+    except InviteError as exc:
+        return exc
+
+
+async def change_passphrase(store: AccessStore, request: Request, learner_id: str, form: dict[str, str]) -> tuple[str, int]:
+    """Someone signed in chooses a new passphrase. What to say when it is refused, and the status."""
+    new = form.get("new_passphrase", "")
+    if new != form.get("new_passphrase_again", ""):
+        return MISMATCH, 422                        # A typing mistake. No secret was tried yet.
+    if len(new) < MIN_LENGTH:
+        return TOO_SHORT, 422                       # Before a code is made, which would end the one an operator gave.
+    handle = next((one.handle for one in store.list_learners() if one.id == learner_id), "")
+    known, refusal, status = await identify(store, request, {"handle": handle, "passphrase": form.get("passphrase", "")})
+    if known is None:
+        return (WRONG_CURRENT, 422) if refusal == WRONG_LEARNER else (refusal, status)
+    async with HASHING:
+        outcome = await to_thread.run_sync(replace_passphrase, store, handle, form)
+    if isinstance(outcome, InviteError):
+        return outcome.message, 422
+    logger.info("passphrase_changed")
+    return "", 204
 
 
 def register(

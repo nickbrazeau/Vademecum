@@ -20,7 +20,7 @@ from vademecum.config import ConfigError, Settings
 from vademecum.db import COMMON_DATABASE_FILENAME, connect, prepare_common_database
 from vademecum.storage import curriculum, knowledge
 from vademecum.tenancy import Workspaces, deleted_since
-from vademecum_mcp.auth.store import AccessStore
+from vademecum_mcp.auth.store import AccessStore, subject_of
 
 from deploy.vm.tests.stand_in import LAST_DAY, PASSPHRASE, dies, founded, nothing_real, vm, write  # noqa: F401
 from scripts import host
@@ -93,7 +93,7 @@ def test_a_removal_leaves_nothing_of_one_person_and_everything_of_the_others(vm,
     with closing(AccessStore(vm.data / "mcp/access.sqlite3")) as store:
         store.issue_tokens(client_id="assistant", scopes=["vademecum"], resource=None, access_ttl=600, refresh_ttl=600, learner_id=reader)
         store.create_invite(handle="reader")
-        store.record_failure("handle:reader")
+        store.record_failure(subject_of("reader"))
     with closing(sqlite3.connect(vm.data / "mcp/access.sqlite3")) as db, db:
         db.execute("INSERT INTO passkeys (credential_id, public_key, sign_count, learner_id, label, created_at)"
                    " VALUES ('key', x'01', 0, ?, 'phone', '2026-01-01')", (reader,))

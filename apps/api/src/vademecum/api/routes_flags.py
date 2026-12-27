@@ -13,7 +13,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, Request, Query, Response, status
 
 from ..db import transaction
-from ..storage import bundles
+from ..storage import bundles, reviews
 from ..storage import flags as store
 from ..storage.sources import ConflictError
 from . import schemas
@@ -98,6 +98,7 @@ def update_flag(
             pile_id=payload.pile_id,
         )
         bundles.refile(connection, before, after)
+        reviews.refile(connection, before, after)
     return after.as_dict()
 
 

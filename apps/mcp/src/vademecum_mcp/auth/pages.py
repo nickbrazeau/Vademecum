@@ -55,6 +55,11 @@ PASSKEY_HEADERS = {**SECURITY_HEADERS, "Content-Security-Policy": _csp(FORM_ACTI
 CONSENT_PASSKEY_HEADERS = {**SECURITY_HEADERS, "Content-Security-Policy": _csp(FORM_ACTION_CLIENTS, script=True)}
 PASSKEY_SCRIPT = "/auth/passkey.js"
 KEPT_PATH = "/what-is-kept"
+ENDED = "Your sign-in ended. Your records are kept."
+DELETED = (
+    "Your records are deleted. Your sign-in, your access dates and the date of the deletion are still here. "
+    "Backup copies can hold the records for a few weeks more."
+)
 
 
 def passkey_button(label: str, *, options: str, verify: str = "", form: str = "") -> str:
@@ -182,6 +187,7 @@ def learner_forms(
   {hidden_fields}
   <h2>Sign in</h2>
   {"" if joining else notice(error)}
+  <p class="muted">A sign-in ends by itself after a while. Nothing is deleted when it does.</p>
   <label for="handle">Handle</label>
   <input id="handle" name="handle" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"{kept("handle")}>
   <label for="passphrase">Passphrase</label>

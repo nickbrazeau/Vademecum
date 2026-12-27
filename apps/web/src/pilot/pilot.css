@@ -169,7 +169,8 @@
 @media (max-width: 46rem) {
   .pilot .pilot-columns { grid-template-columns: minmax(0, 1fr); }
   .pilot .pilot-today { grid-template-areas: 'questions' 'plan' 'papers'; grid-template-rows: auto; }
-  .pilot .pilot-site { order: 2; width: 100%; }
+  .pilot .pilot-site { order: 2; flex: 1 1 calc(100% - 9rem); }
+  .pilot .to-sign-in { order: 3; }
   .pilot .header-row { gap: .4rem; }
   .pilot .header-row .brand { margin-right: auto; }
   .pilot .nav { flex-wrap: wrap; gap: .05rem; margin-bottom: 1rem; }

@@ -1,6 +1,7 @@
 /** Self-reported exam history and de-identified report lines are intentionally separate. */
 import { useState } from 'react'
 import { PhiWarning } from '../components/PhiWarning'
+import { dayLabel } from '../lib/format'
 import { inChat } from '../lib/host'
 import { pilot } from '../lib/pilot'
 import type { ReportArea } from '../lib/types'
@@ -19,11 +20,12 @@ export function Scores() {
     {pending}
     {value && <ul className="list">{value.map(item => {
       const result = [item.score_value, item.score_label].filter(v => v !== null && v !== '').join(' ')
+      const day = item.taken_on && dayLabel(item.taken_on)
       return <li key={item.id}>
         <strong>{item.exam_name}</strong> · {result}
-        {item.taken_on && <span className="muted small"> · {item.taken_on}</span>}
+        {day && <span className="muted small"> · {day}</span>}
         <div className="actions">
-          <TwoSteps first="Remove" second="Delete result" name={[item.exam_name, result, item.taken_on].filter(Boolean).join(', ')}
+          <TwoSteps first="Remove" second="Delete result" name={[item.exam_name, result, day].filter(Boolean).join(', ')}
             busy={action.busy} run={() => void action.run(async () => { await pilot.removeScore(item.id); reload() })} />
         </div>
       </li>

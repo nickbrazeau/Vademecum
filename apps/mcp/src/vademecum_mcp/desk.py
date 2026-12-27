@@ -17,8 +17,9 @@ the place that knows what a token is -- serves the desk itself:
   never lands in this process's memory. Mutating requests must come from this
   origin, checked against ``Origin`` and ``Sec-Fetch-Site`` on top of the
   cookie's ``SameSite``.
-* ``/api/assistants`` is answered here: which assistants a person has let in,
-  and ending one. The API has no part in sign-ins.
+* ``/api/assistants``, ``/api/passphrase`` and ``/api/browsers`` are answered
+  here: which assistants a person has let in, a new passphrase, and signing out
+  everywhere. The API has no part in sign-ins.
 * The built web app is served at the root, with the shell as the fallback for
   client routes and a redirect to ``/login`` for a browser with no session.
 
@@ -49,6 +50,11 @@ logger = logging.getLogger("vademecum_mcp.desk")
 COOKIE = "vademecum_desk"
 SYNC_HEADER = "X-Vademecum-Sync"
 DESK_CLIENT = "desk"
+# The store still knows a session for a day after it ran out. So does the browser, and the sign-in
+# page can say what happened. The session itself opens nothing any more.
+REMEMBERED = 86_400
+# Stands in the cookie after someone deleted their records. It is no session.
+EMPTIED = "deleted"
 LOGIN_PATH = "/login"
 LOGOUT_PATH = "/logout"
 PASSKEYS_PATH = "/passkeys"
@@ -126,7 +132,7 @@ def register(
         response.set_cookie(
             COOKIE,
             token,
-            max_age=session_ttl,
+            max_age=session_ttl + REMEMBERED,
             httponly=True,
             secure=secure,
             samesite="strict",
@@ -149,7 +155,18 @@ def register(
         return pages.page(
             f'<h1><a href="{again}">Open Vademecum</a></h1>', raw=True, headers={"Refresh": f"0; url={again}"})
 
-    def login_page(error: str = "", *, status: int = 200, typed: dict[str, str] | None = None) -> Response:
+    def last_words(request: Request) -> str:
+        """What the hosted sign-in page says to a browser whose session ran out or whose records were just deleted.
+
+        A session that ended in another way says nothing here, because nobody knows what became of its records.
+        """
+        raw = request.cookies.get(COOKIE, "")
+        if raw == EMPTIED:
+            return pages.DELETED
+        record = store.load_token(raw, "access", include_expired=True)
+        return pages.ENDED if pilot and record is not None and record.client_id == DESK_CLIENT else ""
+
+    def login_page(error: str = "", *, status: int = 200, typed: dict[str, str] | None = None, said: str = "") -> Response:
         headers = None
         if single:
             # One learner, the owner (ADR 0017): Face ID once a passkey is added (ADR 0036),
@@ -176,6 +193,7 @@ def register(
             lead += " Building and grading happen in your assistant."
         body = f"""
 <h1>Sign in to Vademecum</h1>
+{f"<p><strong>{said}</strong></p>" if said else ""}
 <p>{lead} {pages.BOUNDARY}</p>
 {pages.notice(error)}
 {form}
@@ -206,7 +224,11 @@ def register(
         if request.method == "GET":
             if token_of(request) is not None:
                 return RedirectResponse("/", status_code=303, headers=pages.SECURITY_HEADERS)
-            return arrived_by_link(request) or login_page()
+            said = last_words(request)
+            response = arrived_by_link(request) or login_page(said=said)
+            if said == pages.DELETED:
+                response.delete_cookie(COOKIE, path="/")        # Said once, and not to the next person at this computer.
+            return response
         if not same_origin(request, origin):
             return login_page("That request did not come from this site.", status=403)
         raw = await request.form()
@@ -350,18 +372,20 @@ def register(
         logger.info("passkey_removed")
         return RedirectResponse(PASSKEYS_PATH, status_code=303, headers=pages.SECURITY_HEADERS)
 
+    def end_browsers(learner_id: str, response: Response) -> Response:
+        ended = store.revoke_desk_sessions(DESK_CLIENT, learner_id)
+        logger.info("desk_signed_out_everywhere sessions=%d", ended)
+        response.delete_cookie(COOKIE, path="/")
+        return response
+
     @mcp.custom_route("/logout/everywhere", methods=["POST"], include_in_schema=False)
     async def logout_everywhere(request: Request) -> Response:
         learner_id = session_learner(request)
-        if learner_id is None:
+        if learner_id is None or not single:
             return RedirectResponse(LOGIN_PATH, status_code=303, headers=pages.SECURITY_HEADERS)
         if not same_origin(request, origin):
             return JSONResponse(CROSS_ORIGIN, status_code=403, headers=pages.SECURITY_HEADERS)
-        ended = store.revoke_desk_sessions(DESK_CLIENT, learner_id)
-        logger.info("desk_signed_out_everywhere sessions=%d", ended)
-        response = RedirectResponse(LOGIN_PATH, status_code=303, headers=pages.SECURITY_HEADERS)
-        response.delete_cookie(COOKIE, path="/")
-        return response
+        return end_browsers(learner_id, RedirectResponse(LOGIN_PATH, status_code=303, headers=pages.SECURITY_HEADERS))
 
     # --- sync, passed through (ADR 0015, 0017) --------------------------------------
     #
@@ -407,10 +431,10 @@ def register(
             return JSONResponse(UNAUTHENTICATED, status_code=401, headers={"Cache-Control": "no-store"})
         return token
 
-    # --- the assistants someone has let in. The sign-ins are here, not in the API ----------
+    # --- someone's own sign-in, with the assistants they let in. It is kept here, not in the API ----------
     #
-    # They say nothing of the program, so someone whose access was paused or has ended may still
-    # end them. The owner of a personal copy has no list: tokens there carry no name.
+    # It says nothing of the program, so someone whose access was paused or has ended may still
+    # end what they connected. The owner of a personal copy has no list: tokens there carry no name.
 
     if not single:
 
@@ -433,6 +457,27 @@ def register(
                 return JSONResponse(GONE, status_code=404, headers={"Cache-Control": "no-store"})
             logger.info("assistant_signed_out")
             return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+        @mcp.custom_route("/api/passphrase", methods=["PUT"], include_in_schema=False)
+        async def new_passphrase(request: Request) -> Response:
+            """Every other browser and every assistant has to sign in again. This browser gets a new session."""
+            token = admitted(request)
+            if isinstance(token, Response):
+                return token
+            learner_id = session_learner(request) or ""
+            form = {key: value for key, value in (await request.form()).items() if isinstance(value, str)}
+            refusal, status = await consent.change_passphrase(store, request, learner_id, form)
+            if refusal:
+                error = {"code": "not_changed", "message": refusal, "fields": []}
+                return JSONResponse({"error": error}, status_code=status, headers={"Cache-Control": "no-store"})
+            return set_session(Response(status_code=status, headers={"Cache-Control": "no-store"}), mint(learner_id))
+
+        @mcp.custom_route("/api/browsers", methods=["DELETE"], include_in_schema=False)
+        async def sign_out_everywhere(request: Request) -> Response:
+            token = admitted(request)
+            if isinstance(token, Response):
+                return token
+            return end_browsers(session_learner(request) or "", Response(status_code=204, headers={"Cache-Control": "no-store"}))
 
     # --- the API, proxied ----------------------------------------------------------
 
@@ -462,12 +507,15 @@ def register(
         passed.setdefault("cache-control", "no-store")
         if pilot and path == "pilot/access" and upstream.status == 200:
             passed["X-Vademecum-View"] = view_of(session_learner(request))
-        return StreamingResponse(
+        response = StreamingResponse(
             upstream.body,
             status_code=upstream.status,
             headers=passed,
             background=BackgroundTask(upstream.aclose),
         )
+        if pilot and request.method == "DELETE" and path == "workspace" and upstream.status == 200:
+            set_session(response, EMPTIED)
+        return response
 
     # --- the web app ----------------------------------------------------------------
 

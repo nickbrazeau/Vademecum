@@ -5,6 +5,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { API_ROOT, ApiError, UNREACHABLE_MESSAGE, api } from '../src/lib/api'
+import { pilot } from '../src/lib/pilot'
 
 function stubFetch(response: Response | (() => Promise<Response>)) {
   const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
@@ -63,6 +64,11 @@ describe('failures', () => {
       kind: 'unreachable',
       message: UNREACHABLE_MESSAGE
     })
+  })
+
+  it('does not take what a web filter sends for the answer that says who is signed in', async () => {
+    stubFetch(json({ blocked: true }))
+    await expect(pilot.access()).rejects.toMatchObject({ kind: 'unreachable' })
   })
 
   it('carries validation problems through without the submitted text', async () => {

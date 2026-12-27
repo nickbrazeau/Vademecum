@@ -56,7 +56,8 @@ outside the checkout. Leave unresolved texts on hold and label the attribution m
 and not reviewed by faculty. A citation restored by machine is labelled the same way, and the legacy note it
 belongs to is never changed. A hold, new version or change to a
 source withdraws every bundle built on it. So does an accepted correction, except for a bundle
-that brought it in the same words.
+that brought it in the same words. Someone who had read it and cleared the question is told on Today and
+in ArXive. Never reopen a question for them, and never tell the director.
 [ADR 0046](docs/adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md): the server reads
 a bundle's podcast aloud with its own voices and sends nothing anywhere. The recording stays
 in the resident's folder and plays only in their browser. Correct a spoken word in
@@ -87,7 +88,8 @@ and faculty-provided reference examples. Never store the test questions or
 results. No resident content, queries or outcomes feed that workflow.
 
 The hosted resident desk supports Today, Tutor, Improvement Map, ArXive and
-Settings. A bundle is stored with its flag in the resident's database. Reading carries
+Settings. Residents and directors also have one page for their own sign-in, never in a chat
+([ADR 0049](docs/adr/0049-connecting-assistants.md)). A bundle is stored with its flag in the resident's database. Reading carries
 no grade. Only resident flags and resident-entered report areas affect standing.
 Only the resident clears a flag. The hosted profile intentionally excludes
 legacy build, bank, automatic discovery and model-bridge routes and tools.

@@ -18,6 +18,7 @@ export type RouteName =
   | 'experimental'
   | 'settings'
   | 'arxive'
+  | 'sign-in'
 
 /** The resident desk. Director/source administration is a separate surface. */
 export const ROUTES: { name: RouteName; path: string; label: string }[] = [
@@ -28,6 +29,9 @@ export const ROUTES: { name: RouteName; path: string; label: string }[] = [
   { name: 'settings', path: '/settings', label: 'Settings' }
 ]
 
+/** Someone's own sign-in on the hosted desk. It is reached beside Sign out and from Settings, not from the navigation. */
+export const SIGN_IN = { name: 'sign-in', path: '/sign-in', label: 'Your sign-in' } as const
+
 const LEGACY_ROUTES: { name: RouteName; path: string; label: string }[] = [
   { name: 'encyclopedia', path: '/encyclopedia', label: 'Encyclopedia' },
   { name: 'podcasts', path: '/podcasts', label: 'Podcast' },
@@ -36,7 +40,7 @@ const LEGACY_ROUTES: { name: RouteName; path: string; label: string }[] = [
   { name: 'foundation', path: '/foundation', label: 'Foundation' }
 ]
 
-const ALL_ROUTES = [...ROUTES, ...LEGACY_ROUTES]
+const ALL_ROUTES = [...ROUTES, SIGN_IN, ...LEGACY_ROUTES]
 
 /**
  * Old addresses still land somewhere correct: Piles became Sources, and Sources and

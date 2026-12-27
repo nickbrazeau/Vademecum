@@ -204,8 +204,6 @@ export async function request<T>(
     throw new ApiError('unreachable', UNREACHABLE_MESSAGE)
   }
 
-  if (response.status === 204) return undefined as T
-
   if (!response.ok) {
     let body: ErrorBody = {}
     try {
@@ -229,7 +227,13 @@ export async function request<T>(
     )
   }
 
-  if (path === '/pilot/access') deskView = response.headers.get('X-Vademecum-View')
+  if (path === '/pilot/access') {
+    // The gateway says whose tab this is. A reply that does not came from something in between, such as a web filter.
+    const view = response.headers.get('X-Vademecum-View')
+    if (view === null) throw new ApiError('unreachable', UNREACHABLE_MESSAGE)
+    deskView = view
+  }
+  if (response.status === 204) return undefined as T
   return (await read(response)) as T
 }
 

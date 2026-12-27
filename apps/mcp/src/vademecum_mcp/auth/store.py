@@ -18,6 +18,7 @@ What is stored, and what is not:
 * Invites, as digests, single use, with an expiry. An invite is how a learner
   comes to exist; there is no open registration.
 * Failed sign-in attempts, per subject, so a guessing loop meets a lockout.
+  What was typed as a handle is kept as a digest: it can be a passphrase.
   Attempts are also counted by network address, in memory only: where someone
   signs in from is never written down.
 
@@ -243,6 +244,11 @@ def _hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def subject_of(handle: str) -> str:
+    """Whom an attempt counts for. A passphrase typed in the wrong field must not be readable in the file or in a copy of it."""
+    return "typed:" + pp.digest(handle)
+
+
 def _network(address: str) -> str:
     """One household or hospital: an IPv4 address, or the /48 that is the most one IPv6 line gets."""
     try:
@@ -266,13 +272,19 @@ class AccessStore:
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode = WAL")
-        self._conn.execute("PRAGMA secure_delete = ON")  # A deleted row can hold a handle, or a passphrase typed in its place.
+        self._conn.execute("PRAGMA secure_delete = ON")  # A deleted row can still say whose it was.
         self._conn.executescript(SCHEMA)
         for table, column, declaration in ADDED_COLUMNS:
             present = {row["name"] for row in self._conn.execute(f"PRAGMA table_info({table})")}
             if column not in present:
                 self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
         self._conn.commit()
+        if self._conn.execute("SELECT 1 FROM consent_attempts WHERE subject LIKE 'handle:%'").fetchone():
+            # Count attempts by the digest of the typed handle. Discard older entries when opening the file.
+            self._conn.execute("DELETE FROM consent_attempts WHERE subject LIKE 'handle:%'")
+            self._conn.commit()
+            self._conn.execute("VACUUM")
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         if not existed:
             path.chmod(0o600)
         self.path = path
@@ -362,7 +374,7 @@ class AccessStore:
 
     def _forgive(self, handle: str) -> None:
         """Someone chose a new passphrase. What was typed wrong before says nothing any more. Holds the lock."""
-        self._conn.execute("DELETE FROM consent_attempts WHERE subject = ?", (f"handle:{handle}",))
+        self._conn.execute("DELETE FROM consent_attempts WHERE subject = ?", (subject_of(handle),))
         for key in [key for key in self._failures if key.endswith(f" {handle}")]:
             del self._failures[key]
 
@@ -518,8 +530,8 @@ class AccessStore:
             )
         return learner_id
 
-    def authenticate(self, *, handle: str, passphrase: str) -> str | None:
-        """The learner id for a handle and passphrase, or None. Records the attempt."""
+    def authenticate(self, *, handle: str, passphrase: str, subject: str = "") -> str | None:
+        """The learner id for a handle and passphrase, or None. Records the attempt. Whoever has its `subject` saves a slow digest."""
         handle = handle.strip().lower()
         if not HANDLE.match(handle):
             return None
@@ -529,7 +541,7 @@ class AccessStore:
             ).fetchone()
         matches = pp.verify_passphrase(passphrase, row["passphrase"] if row is not None else pp.NOBODY)
         ok = row is not None and not row["disabled"] and matches
-        self._record_attempt(f"handle:{handle}", ok)
+        self._record_attempt(subject or subject_of(handle), ok)
         if not ok:
             return None
         with self._lock:
@@ -759,7 +771,9 @@ class AccessStore:
             self._conn.commit()
         return IssuedTokens(access, refresh, family, access_ttl)
 
-    def load_token(self, token: str, kind: str, *, include_revoked: bool = False) -> TokenRecord | None:
+    def load_token(
+        self, token: str, kind: str, *, include_revoked: bool = False, include_expired: bool = False,
+    ) -> TokenRecord | None:
         with self._lock:
             row = self._conn.execute(
                 "SELECT kind, client_id, family_id, scopes, resource, expires_at, revoked, learner_id"
@@ -770,7 +784,7 @@ class AccessStore:
             return None
         if row["revoked"] and not include_revoked:
             return None
-        if row["expires_at"] < int(time.time()):
+        if row["expires_at"] < int(time.time()) and not include_expired:
             return None
         return TokenRecord(
             kind=row["kind"],

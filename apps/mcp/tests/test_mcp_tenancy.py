@@ -10,7 +10,10 @@ token is the point.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
+import sqlite3
 import time
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
@@ -30,7 +33,7 @@ from vademecum.app import create_app  # noqa: E402
 from vademecum.config import Settings as ApiSettings  # noqa: E402
 from vademecum.tenancy import LEARNERS_DIRNAME, SharedStoreResolver  # noqa: E402
 from vademecum_mcp.api_client import ApiClient  # noqa: E402
-from vademecum_mcp.auth.store import LOCKOUT_ATTEMPTS, LOCKOUT_WINDOW_SECONDS, AccessStore, InviteError  # noqa: E402
+from vademecum_mcp.auth.store import HANDLE_ATTEMPTS, LOCKOUT_ATTEMPTS, AccessStore, InviteError, subject_of  # noqa: E402
 from vademecum_mcp.config import McpSettings  # noqa: E402
 from vademecum_mcp.server import build_http_app  # noqa: E402
 
@@ -232,17 +235,33 @@ def test_one_invitation_cannot_create_two_accounts_across_connections(store, mul
     assert store.summary()["learners"] == 1
 
 
-def test_what_someone_typed_as_a_handle_leaves_the_file_with_its_row(store, multi_mcp_settings, monkeypatch):
-    """It can be a passphrase in the wrong field. It is kept to count wrong attempts, and overwritten after that."""
-    def on_disk() -> bool:
-        return b"zorvexa" in b"".join(path.read_bytes() for path in multi_mcp_settings.access_db_path.parent.iterdir())
+def on_disk(store: AccessStore, word: bytes) -> bool:
+    return word in b"".join(path.read_bytes() for path in store.path.parent.iterdir()).lower()
 
-    assert store.authenticate(handle="Zorvexa-quillmark", passphrase="a passphrase nobody has") is None and on_disk()
-    later = time.time() + LOCKOUT_WINDOW_SECONDS + 1
-    monkeypatch.setattr("vademecum_mcp.auth.store.time.time", lambda: later)
-    store.record_failure("handle:reader")  # The next wrong attempt of anyone clears the old ones.
-    store.close()
-    assert not on_disk()
+
+async def test_what_someone_typed_as_a_handle_is_counted_and_nowhere_in_the_file(stack, store: AccessStore) -> None:
+    """Someone may type a passphrase into the wrong field, so only a digest of what was typed is kept."""
+    web, _, _ = stack
+    await sign_up(web, store, "ada", "correct horse battery staple")
+    for _ in range(2):
+        assert "do not match" in (await sign_in(web, "Zorvexa-quillmark", "zorvexa-quillmark")).text
+    with closing(AccessStore(store.path)) as another:  # Such as the command of whoever runs the server.
+        assert another.lockout_remaining(subject_of("zorvexa-quillmark"), attempts=2) > 0
+        assert another.lockout_remaining(subject_of("zorvexa-quillmarks"), attempts=1) == 0
+    quick = (hashlib.sha256(b"zorvexa-quillmark").hexdigest(), base64.b64encode(hashlib.sha256(b"zorvexa-quillmark").digest()).decode())
+    assert not any(on_disk(store, word.lower().encode()) for word in ("zorvexa", *quick))  # Nor under a digest that is quick to guess.
+
+
+def test_rows_in_the_older_form_go_when_the_store_opens(store):
+    with closing(sqlite3.connect(store.path)) as before, before:  # As a file in the older form is.
+        before.execute("PRAGMA secure_delete = OFF")
+        typed = ["handle:brillwick"] * 500 + ["handle:zorvexa-quillmark", "owner"]
+        before.executemany("INSERT INTO consent_attempts (at, succeeded, subject) VALUES (?, 0, ?)", [(time.time(), one) for one in typed])
+        before.execute("DELETE FROM consent_attempts WHERE subject = 'handle:brillwick'")
+    assert on_disk(store, b"zorvexa") and on_disk(store, b"brillwick")
+    with closing(AccessStore(store.path)) as opened:
+        assert not on_disk(store, b"zorvexa") and not on_disk(store, b"brillwick")
+        assert opened.lockout_remaining(attempts=1) > 0  # The owner's own count stays.
 
 
 async def test_an_invite_is_single_use_and_a_handle_is_unique(stack, store: AccessStore) -> None:
@@ -305,7 +324,12 @@ async def test_a_reset_passphrase_signs_everything_out_and_signs_in_again(stack,
     tokens = await sign_up(web, store, "ada", "correct horse battery staple")
     for _ in range(LOCKOUT_ATTEMPTS):
         await sign_in(web, "ada", "wrong passphrase here")
+    for _ in range(HANDLE_ATTEMPTS - LOCKOUT_ATTEMPTS):
+        store.record_failure(subject_of("ada"))
+    store.record_failure(subject_of("bob"))
+    assert store.lockout_remaining(subject_of("ada"), attempts=HANDLE_ATTEMPTS) > 0
     assert store.reset_passphrase("ada", "a brand new passphrase") >= 2
+    assert store.lockout_remaining(subject_of("bob"), attempts=1) > 0, "only their own wrong tries are forgiven"
     assert resolver.resolve(tokens["access_token"]) is None, "the old sessions are gone"
     stale = await sign_in(web, "ada", "correct horse battery staple")
     assert stale.status_code == 200 and "do not match" in stale.text

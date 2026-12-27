@@ -5,12 +5,13 @@ import { QuickFlagDialog } from '../components/QuickFlagDialog'
 import { keys } from '../lib/format'
 import { inChat, onToolResult } from '../lib/host'
 import type { Access } from '../lib/pilot'
-import { ROUTES, useRoute, type RouteName } from '../lib/router'
+import { ROUTES, SIGN_IN, useRoute, type RouteName } from '../lib/router'
 import type { Flag } from '../lib/types'
 import { ArXive } from '../pages/ArXive'
 import { ConnectAssistant } from './ConnectAssistant'
 import { Improvement } from './Improvement'
 import { LearningProfile } from './LearningProfile'
+import { SignIn } from './SignIn'
 import { Today } from './Today'
 import { Tutor, type PastGap } from './Tutor'
 import { Masthead, useFocus } from './shared'
@@ -30,7 +31,7 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
   access: Access; quickFlagShortcut: (event: KeyboardEvent) => boolean
 }) {
   const [current, navigate] = useRoute()
-  const { name: route, label } = ROUTES.find(item => item.name === current) ?? ROUTES[0]!
+  const { name: route, label } = [...ROUTES, SIGN_IN].find(item => item.name === current) ?? ROUTES[0]!
   // One box for each starting text. A closed box stays on the page, so its words wait there until they are saved.
   const [boxes, setBoxes] = useState<string[]>([])
   const [writing, setWriting] = useState<string | null>(null)
@@ -91,9 +92,10 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
   }
   const actions = { capture, review }
   const settings = () => go('settings')
+  const signIn = () => go('sign-in')
   return <>
     <header className="header">
-      <Masthead access={access}>
+      <Masthead access={access} signIn={signIn}>
         <button className="button primary flag-button" onClick={() => capture()}>
           Flag a gap <kbd aria-hidden="true">{keys('K')}</kbd>
         </button>
@@ -102,17 +104,18 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
     </header>
     <main id="main">
       {cleared && cleared === route && <Cleared>{CLEARED[cleared]}</Cleared>}
-      {route === 'today' && <Today {...actions} access={access} settings={settings} />}
+      {route === 'today' && <Today {...actions} access={access} settings={settings} archive={() => go('arxive')} />}
       {route === 'tutor' && <Tutor {...actions} settings={settings} selected={selected} past={past && past.gap}
         back={() => past ? go(past.from) : setSelected(null)} cleared={read => leave(read ? 'arxive' : 'map')} />}
       {route === 'map' && <Improvement {...actions} readAgain={readAgain} />}
       {route === 'arxive' && <ArXive reopen={review} readAgain={readAgain} />}
       {route === 'settings' && <div className="stack">
         <div className="pilot-heading"><h2>Settings</h2></div>
-        {!inChat() && <ConnectAssistant />}
+        {!inChat() && <ConnectAssistant signIn={signIn} />}
         <LearningProfile />
         {access.literature && <LiteratureSettings onChecked={() => undefined} hosted />}
       </div>}
+      {route === 'sign-in' && <SignIn />}
     </main>
     {boxes.map(start => <QuickFlagDialog key={start} open={writing === start} hosted initialText={start} onClose={() => setWriting(null)}
       onSaved={flag => { setBoxes(all => all.filter(text => text !== start)); review(flag) }} />)}

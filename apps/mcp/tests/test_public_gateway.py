@@ -220,13 +220,13 @@ async def test_the_wait_does_not_tell_a_stranger_which_handles_exist(gateway, mo
     for handle in ("reader", "nobody-here"):
         reply = await web.post("/login", data={"handle": handle, "passphrase": "not the passphrase"}, headers=ORIGIN)
         assert "do not match" in reply.text
-    assert len(hashed) == 2 and hashed[0] == hashed[1]
+    assert len(hashed) == 4 and len(set(hashed)) == 1  # The digest that tries are counted under, and the passphrase.
     # What could not possibly succeed costs a stranger's request nothing more.
     for form in ({"handle": "x" * 5000, "passphrase": "p"},
                  {"action": "register", "invite": "0000-0000-0000-0000", "new_handle": "newcomer",
                   "new_passphrase": PASSPHRASE, "new_passphrase_again": PASSPHRASE}):
         assert (await web.post("/login", data=form, headers=ORIGIN)).status_code == 200
-    assert len(hashed) == 2 and max(map(len, store._failures)) < 100
+    assert len(hashed) == 4 and max(map(len, store._failures)) < 100
 
 
 async def test_someone_who_lost_their_passphrase_chooses_the_new_one_themselves(gateway):  # noqa: F811
@@ -266,7 +266,7 @@ async def test_signing_out_everywhere_ends_only_ones_own_sessions(gateway):  # n
     second = httpx.AsyncClient(transport=web._transport, base_url=MCP_ORIGIN)
     await second.post("/login", data={"handle": "reader", "passphrase": PASSPHRASE}, headers=ORIGIN)
     assert (await second.get("/api/flags")).status_code == 200
-    assert (await one.post("/logout/everywhere", headers=ORIGIN)).status_code == 303
+    assert (await one.delete("/api/browsers", headers=ORIGIN)).status_code == 204
     assert (await second.get("/api/flags")).status_code == 401
     assert (await other.get("/api/flags")).status_code == 200
     for client in (one, other, second):

@@ -290,7 +290,7 @@ def test_the_page_can_be_read_without_vademecum(pilot):
         "ITE 24 Taken on May 12, 2026", "Mock exam Pass Written on ",
         "Statistics , below the mark Practice exam: “Statistics below benchmark”",
         "Tables first. Short lines. Podcast length: about 5 minutes", "Trial methods Search words: randomized masking",
-        "Not in it: Your sign-in name", "The server's log and its backup copies.", "JSON download has them",
+        "Not in it: Your sign-in name", "The server's log and its backup copies.", "The data file has them",
     ):
         assert words in shown.text, words
     assert "History" not in shown.text  # A part with nothing in it is not on the page.

@@ -728,6 +728,25 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             button(resident, "Check for a study bundle").click()
             expect(resident.get_by_role("heading", name="A source changed")).to_be_visible()
             expect(resident.get_by_text(study, exact=True)).to_have_count(0)
+
+            # It reaches someone who had read the bundle and cleared the question, too. Nothing reopens by itself.
+            button(director, "Activate source").click()
+            expect(button(director, "Put on hold")).to_be_visible()
+            button(resident, "Check for a study bundle").click()
+            button(resident, "Clear this gap").click()
+            expect(resident.get_by_text("Gap cleared.", exact=False)).to_be_visible()
+            button(director, "Put on hold").click()
+            expect(button(director, "Activate source")).to_be_visible()
+            nav.get_by_text("Today").click()
+            expect(button(resident, "Comparison group")).to_have_count(0)
+            _usable(resident)
+            button(resident, "See it in ArXive").click()
+            expect(resident.get_by_text(
+                "Your program has withdrawn or changed a source of what you read here. Reopen the question to build a new bundle.",
+            )).to_be_visible()
+            _usable(resident)
+            button(resident, "Reopen question: Trial design").click()
+            expect(resident.get_by_role("heading", name="A source changed")).to_be_visible()
             nav.get_by_text("Today").click()
             button(resident, topics).click()
             share = button(resident, "Share my topic")
@@ -757,9 +776,39 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             for label in ("Literature settings", "Case series", "Subspecialties to watch", "Add a source"):
                 expect(resident.get_by_text(label, exact=True)).to_have_count(0)
             _usable(resident)
+
+            # Another passphrase, on the page that both roles have. The open desk goes on with it.
+            button(resident, "Open your sign-in").click()
+            expect(resident.get_by_role("heading", name="Your sign-in")).to_be_visible()
+            assert resident.url == demo.url + "/sign-in"
+            fields = ("Current passphrase", "New passphrase (at least 12 characters)", "The new passphrase again")
+            for field, secret in zip(fields, ("not the passphrase", "a new demo passphrase", "a new demo passphrase"), strict=True):
+                resident.get_by_label(field, exact=True).fill(secret)
+            button(resident, "Change passphrase").click()
+            expect(resident.get_by_role("alert")).to_have_text("Your current passphrase is not right.")
+            resident.get_by_label(fields[0], exact=True).fill(student.passphrase)
+            button(resident, "Change passphrase").click()
+            expect(resident.get_by_text("Your passphrase is changed.", exact=False)).to_be_visible()
+            for field in fields:
+                expect(resident.get_by_label(field, exact=True)).to_have_value("")
+            _usable(resident)
+            button(director, "Your sign-in").click()
+            expect(director.get_by_role("heading", name="Your sign-in")).to_be_visible()
+            _usable(director)
+
+            with resident.context.expect_page() as opened:
+                resident.get_by_role("link", name="What is kept here, and who can open it").click()
+            expect(opened.value.get_by_role("heading", name="What is kept here, and who can open it")).to_be_visible()
+            opened.value.close()
             resident.get_by_text("Export or delete my records").click()
             with resident.expect_download() as downloaded:
-                resident.get_by_text("Download JSON").click()
+                button(resident, "Download as a page").click()
+            assert downloaded.value.suggested_filename == "vademecum.html"
+            page = downloaded.value.path().read_text(encoding="utf-8")
+            assert page.startswith("<!doctype html>") and "Private test question" in page
+            with resident.expect_download() as downloaded:
+                button(resident, "Download as a data file").click()
+            assert downloaded.value.suggested_filename == "vademecum.json"
             tables = json.loads(downloaded.value.path().read_text())["tables"]
             assert len(tables["knowledge_gap_flags"]) == 4
             assert len(tables["learning_events"]) == 1
@@ -771,6 +820,8 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             resident.get_by_label("Type “delete everything” to confirm").fill("delete everything")
             remove.click()
             expect(resident.get_by_role("heading", name="Sign in to Vademecum")).to_be_visible()
+            expect(resident.get_by_text("Your records are deleted.", exact=False)).to_be_visible()
+            _usable(resident)
             button(director, "Sources").click()
             expect(button(director, "Methods handout")).to_be_visible()
 
@@ -791,13 +842,20 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             leaver.screenshot(path=str(tmp_path / "pilot-ended.png"), full_page=True)
             leaver.reload()
             with leaver.expect_download() as downloaded:
-                leaver.get_by_text("Download JSON").click()
+                button(leaver, "Download as a data file").click()
             flags = json.loads(downloaded.value.path().read_text())["tables"]["knowledge_gap_flags"]
             assert [flag["text"] for flag in flags] == ["Last question"]
             leaver.get_by_text("Delete my workspace", exact=True).click()
             leaver.get_by_label("Type “delete everything” to confirm").fill("delete everything")
             button(leaver, "Permanently delete my records").click()
             expect(leaver.get_by_role("heading", name="Sign in to Vademecum")).to_be_visible()
+
+            # A week later the desk leads to the sign-in page, which says that nothing is lost.
+            with closing(sqlite3.connect(demo.store.path)) as db, db:
+                db.execute("UPDATE tokens SET expires_at = ?", (int(time.time()) - 60,))
+            look_again(director)
+            expect(director.get_by_text("Your sign-in ended. Your records are kept.", exact=True)).to_be_visible()
+            _usable(director)
             assert blocked == [] and errors == []
         finally:
             for context in browser.contexts:

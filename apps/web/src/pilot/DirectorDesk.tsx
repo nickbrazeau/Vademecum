@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { pilot, plainTitle, type Access, type DocumentDetail, type Objective } from '../lib/pilot'
+import { useRoute } from '../lib/router'
 import { useLoad } from '../lib/useLoad'
 import { Curriculum } from './Curriculum'
 import { Entries } from './Entries'
@@ -8,6 +9,7 @@ import { HoldList } from './HoldList'
 import { NewMaterial } from './NewMaterial'
 import { RandomSample, ReadBy, ReadingForm } from './Readings'
 import { TopicPreview } from './TopicPreview'
+import { SignIn } from './SignIn'
 import { SourceEditor } from './SourceEditor'
 import { StudyReferences } from './StudyReferences'
 import { Masthead, Pending, Visibility, states, useAction } from './shared'
@@ -161,12 +163,18 @@ function SourceReview({ id, index: match, note, reader, setReader, replace, back
   </div>
 }
 
-type Page = { name: 'library' | 'coverage' | 'material' } |
+type Page = { name: 'library' | 'coverage' | 'material' | 'sign-in' } |
   { name: 'review'; id: string; index?: number; topic?: string; note?: boolean } |  // `note` opened it from New material.
   { name: 'edit'; doc?: DocumentDetail; goal?: Objective } | { name: 'entries'; docs: DocumentDetail[] }
 
 export function DirectorDesk({ access }: { access: Access }) {
-  const [page, show] = useState<Page>({ name: 'library' })
+  const [route, navigate] = useRoute()
+  const [kept, keep] = useState<Page>({ name: 'library' })
+  const page: Page = route === 'sign-in' ? { name: route } : kept  // The only page of this desk with an address of its own.
+  const show = (next: Page) => {
+    keep(next)
+    if (route === 'sign-in') navigate('today')
+  }
   const [filters, setFilters] = useState(emptyFilters)
   const [reader, setReader] = useState('')
   const library = () => show({ name: 'library' })
@@ -175,9 +183,9 @@ export function DirectorDesk({ access }: { access: Access }) {
   const open = (id: string, index?: number, topic?: string) => show({ name: 'review', id, index, topic })
   return <>
     <header className="header">
-      <Masthead access={access} />
+      <Masthead access={access} signIn={() => navigate('sign-in')} />
       <nav className="nav" aria-label="Program">
-        <button aria-current={page.name !== 'coverage' && page.name !== 'material' ? 'page' : undefined} onClick={library}>Sources</button>
+        <button aria-current={['coverage', 'material', 'sign-in'].includes(page.name) ? undefined : 'page'} onClick={library}>Sources</button>
         <button aria-current={page.name === 'coverage' ? 'page' : undefined} onClick={coverage}>Curriculum coverage</button>
         <button aria-current={page.name === 'material' ? 'page' : undefined} onClick={material}>New material</button>
       </nav>
@@ -193,6 +201,7 @@ export function DirectorDesk({ access }: { access: Access }) {
         cancel={() => page.doc ? open(page.doc.id) : page.goal ? coverage() : library()}
         saved={doc => open(doc.id)} savedEntries={docs => show({ name: 'entries', docs })} />}
       {page.name === 'entries' && <Entries saved={page.docs} back={library} />}
+      {page.name === 'sign-in' && <SignIn />}
     </main>
   </>
 }

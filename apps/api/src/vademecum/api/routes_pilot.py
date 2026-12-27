@@ -76,8 +76,8 @@ def export_workspace(
     connection: Workspace, common: Program, site: Site, format: Literal["json", "page"] = "json",
 ) -> Response:
     """A direct download for the resident, for a program to read or as a page. No export file is left on the server."""
-    records = own_records.collect(
-        connection, in_use=lambda texts: gap_material.sources_by_reference(common, site, texts) is not None)
+    with transaction(common):
+        records = own_records.collect(connection, gap_material.in_use(common, site))
     name = "vademecum.json" if format == "json" else "vademecum.html"
     headers = {"Content-Disposition": f'attachment; filename="{name}"'}
     return JSONResponse(records, headers=headers) if format == "json" else HTMLResponse(records_page.page(records), headers=headers)
@@ -185,9 +185,9 @@ def open_gaps(
 
 
 @resident.get("/arxive")
-def archive(connection: Workspace) -> dict:
-    with transaction(connection):
-        return {"entries": reviews.archive(connection)}
+def archive(connection: Workspace, common: Program, site: Site) -> dict:
+    with transaction(connection), transaction(common):
+        return {"entries": reviews.archive(connection, gap_material.in_use(common, site))}
 
 
 async def tidy_recordings(request: Request, own: Annotated[Folder, Depends(get_workspace)]) -> AsyncIterator[None]:

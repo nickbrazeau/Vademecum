@@ -15,7 +15,7 @@ MARK = "In a study bundle, a line marked “From your assistant” does not quot
 OWN = ' <span class="own">From your assistant</span>'
 ELSEWHERE = (
     "The papers found for your literature topics, the titles of library texts that your assistant read but did not quote, how to "
-    "say the hard words in your podcasts, and your settings. The JSON download has them."
+    "say the hard words in your podcasts, and your settings. The data file has them."
 )
 STYLE = """
 :root { color-scheme: light dark; --fg: #182f45; --bg: #ffffff; --muted: #536271; --line: #dcd7cc; --accent: #17665f; }

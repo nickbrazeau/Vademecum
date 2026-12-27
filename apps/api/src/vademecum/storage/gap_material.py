@@ -300,7 +300,9 @@ def sources_for_words(db: sqlite3.Connection, site: str, flag: Flag, words: list
         return [_source(row, flag) for row in _chosen(db, site, [*topics.values()], SECTIONS, room)]
 
 
-def sources_by_reference(db: sqlite3.Connection, site: str, references: list[dict]) -> list[dict] | None:
+def sources_by_reference(
+    db: sqlite3.Connection, site: str, references: list[dict], against: Callable[[str, str], list[str]] | None = None,
+) -> list[dict] | None:
     """The same sections again, or None if any was held, replaced, changed or corrected since.
 
     A bundle that brought a correction itself already says what holds now. The library accepting it changes nothing there.
@@ -319,7 +321,7 @@ def sources_by_reference(db: sqlite3.Connection, site: str, references: list[dic
                 return None
             out.append(source)
             rows.append(row)
-        against = _added(db, site)[1]
+        against = against or _added(db, site)[1]
         sent = {ref["document_id"] for ref in references}
         told = {(ref["document_id"], even(note)) for ref in references for note in ref.get("outdated", ())}
         for row in rows:
@@ -327,6 +329,12 @@ def sources_by_reference(db: sqlite3.Connection, site: str, references: list[dic
             if any(new and (row["doc"], even(new["body"])) not in told for new in late):
                 return None
     return out
+
+
+def in_use(db: sqlite3.Connection, site: str) -> Callable[[list[dict]], bool]:
+    """Whether the sections behind a bundle still hold, for many bundles at one moment. The corrections are read once."""
+    against = _added(db, site)[1]
+    return lambda references: sources_by_reference(db, site, references, against) is not None
 
 
 def abbreviations(flag: Flag) -> list[dict]:

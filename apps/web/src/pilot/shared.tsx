@@ -17,10 +17,14 @@ export function SignInAgain() {
     <a href={LOGIN_PATH} target="_blank" rel="noopener noreferrer">Sign in again</a></>
 }
 
+/** The server's own refusal, which always has a code. Without one it came from something in between, such as a web filter. */
+export const refused = (error: ApiError) =>
+  error.code !== '' && error.status >= 400 && error.status < 500 && error.status !== 401
+
 /** What to say about a failure: the server's own reason, or that it did not answer. Nobody here has a server to look after. */
 export function problem(error: ApiError) {
   if (error.status === 401) return 'Your sign-in ended.'
-  if (error.code && error.status >= 400 && error.status < 500) return error.message
+  if (refused(error)) return error.message
   return 'Vademecum is not answering right now. Check what was saved, then try again in a few minutes.'
 }
 
@@ -90,8 +94,6 @@ export function Pending({ result, reload }: {
   </div>
 }
 
-const refused = (error: ApiError) => error.status >= 400 && error.status < 500 && error.status !== 401
-
 /**
  * Load something and keep it on the page when a later look gets no answer. A refusal takes it away.
  *
@@ -135,18 +137,22 @@ export function InBrowser({ children }: { children: ReactNode }) {
   return <p>{children} {address && <a href={address} target="_blank" rel="noopener noreferrer">{address}</a>}</p>
 }
 
-export function SignOut() {
-  return inChat() ? null : <form method="post" action="/logout" className="sign-out">
-    <button type="submit" className="button ghost small">Sign out</button>
-  </form>
+/** Signing out, and beside it the way to the rest of one's own sign-in for whoever has a desk. */
+export function SignOut({ signIn }: { signIn?: () => void }) {
+  return inChat() ? null : <>
+    {signIn && <button className="button ghost small to-sign-in" onClick={signIn}>Your sign-in</button>}
+    <form method="post" action="/logout" className="sign-out">
+      <button type="submit" className="button ghost small">Sign out</button>
+    </form>
+  </>
 }
 
-export function Masthead({ access, children }: { access: Access; children?: ReactNode }) {
+export function Masthead({ access, signIn, children }: { access: Access; signIn?: () => void; children?: ReactNode }) {
   return <div className="header-row">
     <h1 className="brand"><Mark /><span>Vademecum</span></h1>
     <span className="pilot-site">{access.program} · {access.role === 'director' ? 'Director' : 'Resident'}</span>
     {children}
-    <SignOut />
+    <SignOut signIn={signIn} />
   </div>
 }
 

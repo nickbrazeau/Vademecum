@@ -38,7 +38,9 @@ export function ArXive({ reopen, readAgain }: { reopen?: (flag: Flag) => void; r
                 <p className="muted small">
                   Reviewed {momentLabel(entry.reviewed_at)} · {entry.review_count} review{entry.review_count === 1 ? '' : 's'}
                 </p>
-                {readAgain && <button className="button small ghost" disabled={busy} aria-label={`Read again: ${entry.title}`}
+                {entry.changed && <p className="warn small">Your program has withdrawn or changed a source of what you read here.
+                  Reopen the question to build a new bundle.</p>}
+                {readAgain && !entry.changed && <button className="button small ghost" disabled={busy} aria-label={`Read again: ${entry.title}`}
                   onClick={() => readAgain(entry)}>Read again</button>}
                 {reopen && <button className="button small" disabled={busy} aria-label={`Reopen question: ${entry.title}`} onClick={() => {
                   setBusy(true)

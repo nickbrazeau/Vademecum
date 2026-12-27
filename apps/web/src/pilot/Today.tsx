@@ -168,7 +168,15 @@ function Literature({ settings }: { settings: () => void }) {
   </section>
 }
 
-export function Today({ access, settings, ...flags }: FlagActions & { access: Access; settings: () => void }) {
+/** For someone who cleared a question and has no other reason to come back to it. Without a number, and silent without an answer. */
+function Withdrawn({ archive }: { archive: () => void }) {
+  const { value } = useKept(api.arxive)
+  if (!value?.entries.some(entry => entry.changed)) return null
+  return <p className="pilot-callout">Your program has withdrawn or changed a source of something you read and cleared.{' '}
+    <button className="pilot-link" onClick={archive}>See it in ArXive</button></p>
+}
+
+export function Today({ access, settings, archive, ...flags }: FlagActions & { access: Access; settings: () => void; archive: () => void }) {
   return <div className="stack">
     <div className="pilot-heading">
       <h2>Today</h2>
@@ -176,6 +184,7 @@ export function Today({ access, settings, ...flags }: FlagActions & { access: Ac
         { weekday: 'long', month: 'long', day: 'numeric' })}</span>
     </div>
     {!inChat() && <ConnectCard settings={settings} />}
+    <Withdrawn archive={archive} />
     <div className="pilot-columns pilot-today">
       <div className="stack">
         {access.review_topics && <ReviewTopics capture={flags.capture} />}

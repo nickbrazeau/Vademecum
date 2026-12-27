@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { dateLabel } from '../lib/format'
-import { pilot, type Assistants } from '../lib/pilot'
-import { TwoSteps, useAction, useKept, useLookAgain } from './shared'
+import { pilot } from '../lib/pilot'
+import { useKept, useLookAgain } from './shared'
 
-const LOOK_MS = 60_000
+export const LOOK_MS = 60_000
 
-function Address({ address }: { address: string }) {
+export function Address({ address }: { address: string }) {
   const [copied, setCopied] = useState('')
   async function copy() {
     try {
@@ -31,8 +30,8 @@ function Steps() {
     <ol className="pilot-steps">
       <li>Add Vademecum to your assistant with this address. Do it in a web browser, not in the phone app.
         <ul>
-          <li><strong>Claude</strong> In <Page href="https://claude.ai/customize/connectors">Customize, Connectors</Page>, choose
-            Add custom connector, paste the address, then Continue, Add and Connect. A free account may have one custom
+          <li><strong>Claude</strong> In <Page href="https://claude.ai/customize/connectors">Customize, Connectors</Page>, choose Add,
+            then Add custom connector, paste the address, then Continue, Add and Connect. A free account may have one custom
             connector. In a Team or Enterprise organization, an owner has to add it first.{' '}
             <Page href="https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp">Help for Claude</Page></li>
           <li><strong>ChatGPT</strong> In <Page href="https://chatgpt.com/plugins">Plugins</Page>, choose the plus sign and Add
@@ -48,31 +47,11 @@ function Steps() {
   </>
 }
 
-function Connected({ items, reload }: { items: Assistants['items']; reload: () => void }) {
-  const action = useAction()
-  return <>
-    <h4>Connected now</h4>
-    {!items.length && <p className="muted">No assistant is connected yet.</p>}
-    <ul className="list">{items.map(({ id, name, site, last_used }) => <li key={id}>
-      <strong>{name}</strong>
-      <span className="muted small"> · {site} · last used {dateLabel(last_used)}</span>
-      <div className="actions">
-        <TwoSteps first="End" second="Sign this assistant out" name={`${name}, last used ${dateLabel(last_used)}`} busy={action.busy}
-          run={() => void action.run(async () => {
-            try {
-              await pilot.endAssistant(id)
-            } finally {
-              reload()
-            }
-          })} />
-      </div>
-    </li>)}</ul>
-    {action.alert}
-  </>
-}
+// A connection that nobody uses ends after a while, and someone who comes back may think everything is gone.
+const AGAIN = 'If your assistant says it is not connected, connect it again the same way. Your records are kept.'
 
-/** How a resident connects an assistant, and how they sign one out again. */
-export function ConnectAssistant() {
+/** How a resident connects an assistant. Disconnecting it stands with the rest of their sign-in. */
+export function ConnectAssistant({ signIn }: { signIn: () => void }) {
   const { value, result, pending, reload } = useKept(pilot.assistants)
   useLookAgain(reload, LOOK_MS)
   return <section className="card">
@@ -83,18 +62,18 @@ export function ConnectAssistant() {
     {value && <>
       <Address address={value.address} />
       <Steps />
+      <p>{AGAIN}</p>
       <p>What your assistant reads here becomes part of your conversation with it, under the terms of that account.</p>
-      <Connected items={value.items} reload={reload} />
+      <p>{value.items.length ? `Connected now: ${[...new Set(value.items.map(item => item.name))].join(', ')}.`
+        : 'No assistant is connected.'}</p>
     </>}
-    <h4>Browsers</h4>
-    <form method="post" action="/logout/everywhere">
-      <p className="small muted">After a lost phone or a shared computer. This ends your sign-in here too. Assistants stay connected.</p>
-      <button className="button small ghost">Sign out of every browser</button>
-    </form>
+    <h4>Your sign-in</h4>
+    <p className="small muted">Disconnect an assistant, change your passphrase or sign out everywhere.</p>
+    <button className="button small ghost" onClick={signIn}>Open your sign-in</button>
   </section>
 }
 
-/** On Today until the first assistant is connected. Nothing is shown while that is not known. */
+/** On Today while no assistant is connected. Nothing is shown while that is not known. */
 export function ConnectCard({ settings }: { settings: () => void }) {
   const { value, reload } = useKept(pilot.assistants)
   const missing = value?.items.length === 0
@@ -102,7 +81,7 @@ export function ConnectCard({ settings }: { settings: () => void }) {
   if (!missing) return null
   return <section className="card">
     <h3>Connect your assistant</h3>
-    <p>Your own assistant builds the study bundles. It is not connected yet.</p>
+    <p>Your own assistant builds the study bundles. None is connected now. {AGAIN}</p>
     <button className="button" onClick={settings}>How to connect it</button>
   </section>
 }

@@ -204,9 +204,8 @@ class SharedStoreResolver:
         with closing(self._open()) as connection:
             connection.execute("PRAGMA secure_delete = ON")  # Overwritten in the file, not only unlinked.
             with connection:
-                connection.execute(
-                    "DELETE FROM consent_attempts WHERE subject = (SELECT 'handle:' || handle FROM learners WHERE id = ?)", (learner_id,)
-                )
+                # Wrong tries are counted for 15 minutes under digests, so nothing here tells whose they are. All of them go.
+                connection.execute("DELETE FROM consent_attempts")
                 # Every table that names the account, also one that the MCP server adds later.
                 naming = connection.execute(
                     "SELECT t.name, c.name FROM sqlite_master t, pragma_table_info(t.name) c"

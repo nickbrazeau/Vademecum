@@ -615,6 +615,8 @@ export interface ArXiveEntry {
   specialty_id: string | null
   reviewed_at: string
   review_count: number
+  /** A source of what was read here was withdrawn or changed since. Only the hosted desk knows. */
+  changed: boolean
 }
 
 export interface ArXiveList {

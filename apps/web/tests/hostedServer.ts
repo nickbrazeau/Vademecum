@@ -4,9 +4,9 @@ import { vi } from 'vitest'
 import { markInChat, resetHost } from '../src/lib/host'
 
 export interface HostedServer {
-  /** The body for "/api/path" (GET) or "POST /api/path". A number answers with that status and no body. */
+  /** The body for "/api/path" (GET) or "POST /api/path". A number answers with that status and a page that is not Vademecum's own. */
   answers: Record<string, unknown>
-  /** Every request fails this way: no connection, a status such as 502 or 401, or a refusal in words. */
+  /** Every request is met this way: no connection, a status such as 502, 401 or a web filter's 403 or 200, or a refusal in words. */
   down: 'no connection' | number | Refusal | null
   calls: string[]
 }
@@ -38,7 +38,8 @@ export function hostedServer(answers: Record<string, unknown> = {}, access: Reco
   const server: HostedServer = {
     answers: {
       '/api/health': { pilot_enabled: true, tenancy: 'multi', model_mode: 'host' },
-      '/api/pilot/access': { role: 'resident', program: 'Training', last_day: null, literature: false, review_topics: false, ...access },
+      '/api/pilot/access': { role: 'resident', program: 'Training', last_day: null, literature: false, review_topics: false,
+        contact: null, terms: null, ...access },
       '/api/learning-plan': { title: 'My plan', items: [] },
       '/api/literature/updates?limit=5': [],
       '/api/pilot/gaps?page=0': { items: [{ flag: FLAG, bundle: 'ready' }], more: false },
@@ -51,8 +52,11 @@ export function hostedServer(answers: Record<string, unknown> = {}, access: Reco
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const { status, body } = reply(server, init.method, String(url))
     if (!status) throw new TypeError('Failed to fetch')
+    if (!body) return new Response(status === 204 ? null : '<title>Not Vademecum</title>', { status })
+    // Like the gateway, which serves only these two to a tab that does not say whose it is.
+    const known = new Headers(init.headers).get('X-Vademecum-View') === 'test-view' || ['/api/health', '/api/pilot/access'].includes(url)
     const headers = url === '/api/pilot/access' && status === 200 ? { 'X-Vademecum-View': 'test-view' } : undefined
-    return new Response(status === 204 ? null : JSON.stringify(body), { status, headers })
+    return known ? new Response(JSON.stringify(body), { status, headers }) : new Response(null, { status: 401 })
   }))
   return server
 }
@@ -66,7 +70,7 @@ function reply(server: HostedServer, method = 'GET', path: string): { status: nu
     const error = { code: answer.code, message: answer.message, fields: [] }
     return { status: answer.status, body: { error }, error }
   }
-  return typeof answer === 'number' ? { status: answer, body: {} } : { status: 200, body: answer }
+  return typeof answer === 'number' ? { status: answer } : { status: 200, body: answer }
 }
 
 /**

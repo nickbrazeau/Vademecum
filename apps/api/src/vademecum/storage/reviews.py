@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from collections.abc import Callable
 from datetime import date
 
 from ..db import transaction
@@ -24,6 +26,19 @@ def _receipt(flag: flags.Flag, material: str, revision: int) -> str:
     return content_hash(flag.id, flag.text, flag.topic or "", material, str(revision))
 
 
+def refile(db: sqlite3.Connection, before: flags.Flag, after: flags.Flag) -> None:
+    """A first topic only files the question, so what was read for it still counts, under that topic."""
+    if before.topic or not after.topic or after.text != before.text:
+        return
+    for row in db.execute(
+        "SELECT id, source_chunk_id, source_revision, review_key FROM learning_events"
+        " WHERE flag_id = ? AND review_key IS NOT NULL", (after.id,),
+    ).fetchall():
+        read = row["source_chunk_id"], row["source_revision"]
+        if row["review_key"] == _receipt(before, *read):
+            db.execute("UPDATE learning_events SET review_key = ? WHERE id = ?", (_receipt(after, *read), row["id"]))
+
+
 def clear(db: sqlite3.Connection, flag: flags.Flag, bundle: str) -> dict:
     """Clear an open gap and keep one receipt per question and bundle. Retries never inflate counts."""
     key = _receipt(flag, bundle, 1)
@@ -42,11 +57,14 @@ def clear(db: sqlite3.Connection, flag: flags.Flag, bundle: str) -> dict:
         return {"id": row["id"], "reviewed_at": row["created_at"], "cleared": True}
 
 
-def archive(db: sqlite3.Connection) -> list[dict]:
+def archive(db: sqlite3.Connection, in_use: Callable[[list[dict]], bool]) -> list[dict]:
     """Group by topic, falling back to the resident's words for an unfiled flag.
 
     "DKA" and "Diabetic ketoacidosis" are one topic. An open gap under either
-    name keeps both out.
+    name keeps both out. `changed` says that a source of what was read for the
+    topic no longer holds. The entry then names that question, for the resident
+    to reopen, and comes first. A bundle that a newer one replaced is gone and
+    does not count.
     """
     by_id = {flag.id: flag for flag in flags.list_flags(db)}
     labels = {f.id: f.topic or f.text for f in by_id.values()}
@@ -54,9 +72,10 @@ def archive(db: sqlite3.Connection) -> list[dict]:
     open_topics = {keys[f.id] for f in by_id.values() if f.status == "open"}
     entries: dict[str, dict] = {}
     for row in db.execute(
-        "SELECT flag_id, created_at, source_chunk_id, source_revision, review_key"
-        " FROM learning_events WHERE event_type = 'review' AND review_key IS NOT NULL"
-        " ORDER BY created_at DESC, id"
+        "SELECT e.flag_id, e.created_at, e.source_chunk_id, e.source_revision, e.review_key, b.handles"
+        " FROM learning_events e LEFT JOIN gap_bundles b ON b.id = e.source_chunk_id"
+        " WHERE e.event_type = 'review' AND e.review_key IS NOT NULL"
+        " ORDER BY e.created_at DESC, e.id"
     ):
         flag = by_id.get(row["flag_id"])
         if not flag or flag.status != "addressed" or keys[flag.id] in open_topics:
@@ -66,7 +85,9 @@ def archive(db: sqlite3.Connection) -> list[dict]:
             continue
         entry = entries.setdefault(keys[flag.id], {
             "id": flag.id, "topic": labels[flag.id], "title": labels[flag.id], "specialty_id": None,
-            "reviewed_at": row["created_at"], "review_count": 0,
+            "reviewed_at": row["created_at"], "review_count": 0, "changed": False,
         })
         entry["review_count"] += 1
-    return list(entries.values())
+        if row["handles"] and not entry["changed"] and not in_use(json.loads(row["handles"])):
+            entry |= {"id": flag.id, "changed": True}
+    return sorted(entries.values(), key=lambda entry: not entry["changed"])

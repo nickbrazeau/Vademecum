@@ -40,7 +40,7 @@ function FlagRow({ flag, events, refresh, review, readAgain }: Pick<MapActions, 
       </>}
     </div>
     {events.length > 0 && <details className="pilot-details">
-      <summary>Learning history</summary>
+      <summary aria-label={`Learning history: ${flag.text}`}>Learning history</summary>
       <ul className="list small">{events.map(e => <li key={e.id}>
         {e.event_type === 'review' ? 'Study bundle read and gap cleared' : e.event_type + ' · ' + e.outcome.replaceAll('_', ' ')} · {momentLabel(e.created_at)}
       </li>)}</ul>

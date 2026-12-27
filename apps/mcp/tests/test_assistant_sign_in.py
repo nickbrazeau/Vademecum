@@ -377,14 +377,14 @@ async def test_a_stranger_who_knows_a_handle_cannot_keep_its_owner_out(gateway):
     stranger, owner = "203.0.113.9", "198.51.100.7"
     for handle in ("reader", "nobody"):                                   # The lock does not tell which of them exists.
         assert [await attempt(web, stranger, "wrong", handle) for _ in range(6)] == [200] * 5 + [429]
-        assert store.lockout_remaining(f"handle:{handle}", attempts=5) > 0
+        assert store.lockout_remaining(access.subject_of(handle), attempts=5) > 0
     assert await attempt(web, stranger, PASSPHRASE) == 429 and await attempt(web, owner, PASSPHRASE) == 303
     assert await attempt(web, stranger, "wrong", "somebody") == 200       # Only this handle, only from there.
     # From many places at once it is an attack, and the handle rests for a while.
     for _ in range(44):
-        store.record_failure("handle:reader")
+        store.record_failure(access.subject_of("reader"))
     assert await attempt(web, owner, PASSPHRASE) == 303
-    store.record_failure("handle:reader")                                 # The fiftieth.
+    store.record_failure(access.subject_of("reader"))                     # The fiftieth.
     assert await attempt(web, owner, PASSPHRASE) == 429
     # A new passphrase ends both locks, and choosing one is not held up by them.
     new = "a brand new passphrase"

@@ -63,7 +63,8 @@ export function App() {
 }
 
 function CompatibilityApp({ health }: { health: Health }) {
-  const [route, navigate] = useRoute()
+  const [address, navigate] = useRoute()
+  const route = address === 'sign-in' ? 'today' : address // A page of the hosted desk only.
   const [flagOpen, setFlagOpen] = useState(false)
   const [sourceOpen, setSourceOpen] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)

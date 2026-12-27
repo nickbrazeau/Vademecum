@@ -3,12 +3,15 @@ import { NewerBuild } from '../components/NewerBuild'
 import { SIGNED_OUT, type ApiError } from '../lib/api'
 import { dayLabel } from '../lib/format'
 import { inChat } from '../lib/host'
-import { pilot, type Access } from '../lib/pilot'
+import { contactAddress, pilot, type Access } from '../lib/pilot'
 import { unsaved, watchFields } from '../lib/unsaved'
 import { DirectorDesk } from './DirectorDesk'
 import { ResidentDesk } from './ResidentDesk'
-import { Hosted, InBrowser, Masthead, SignInAgain, SignOut, SignedOut, problem, useAction, useKept, useLookAgain } from './shared'
+import { Hosted, InBrowser, Masthead, SignInAgain, SignOut, SignedOut, problem, refused, useAction, useKept, useLookAgain } from './shared'
 import './pilot.css'
+
+/** Only this closes an open desk. A check without an answer leaves everything on the page. */
+const turnedAway = (error: ApiError) => error.status === 403 && refused(error)
 
 /** Why the server does not let someone in, in its own words. */
 function NotLetIn({ error, reload }: { error: ApiError; reload: () => void }) {
@@ -21,29 +24,37 @@ function NotLetIn({ error, reload }: { error: ApiError; reload: () => void }) {
   </section>
 }
 
+function save(name: string, content: Blob) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(content)
+  link.download = name
+  try {
+    link.click()
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  }
+}
+
 function RecordControls({ open }: { open?: boolean }) {
   const [confirm, setConfirm] = useState('')
   const { run, busy, alert } = useAction()
-  async function download() {
-    // The normal request path binds the export to this tab's signed-in resident.
-    const records = await pilot.exportRecords()
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' }))
-    link.download = 'vademecum.json'
-    try {
-      link.click()
-    } finally {
-      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-    }
-  }
+  // The normal request path binds both downloads to this tab's signed-in resident.
+  const page = async () => save('vademecum.html', await pilot.recordsPage())
+  const data = async () =>
+    save('vademecum.json', new Blob([JSON.stringify(await pilot.exportRecords(), null, 2)], { type: 'application/json' }))
   return <details className="pilot-details" open={open}>
     <summary>Export or delete my records</summary>
     <p>Download a copy of your personal learning records. Store it somewhere secure.</p>
-    <button className="button" disabled={busy} onClick={() => void run(download)}>Download JSON</button>
+    <p className="pilot-row">
+      <button className="button" disabled={busy} onClick={() => void run(page)}>Download as a page</button> To read, print and keep.
+    </p>
+    <p className="pilot-row">
+      <button className="button" disabled={busy} onClick={() => void run(data)}>Download as a data file</button> For use in another program.
+    </p>
     <details className="pilot-details">
       <summary>Delete my workspace</summary>
       <p>Deletion permanently removes your Vademecum learning records and signs you out.
-        Your program’s library and your conversations with an assistant remain.
+        Your sign-in, your program’s library and your conversations with an assistant remain.
         Your program’s backups may hold a copy for a few weeks more.</p>
       <label className="field"><span>Type “delete everything” to confirm</span>
         <input autoComplete="off" value={confirm} onChange={event => setConfirm(event.target.value)} />
@@ -55,6 +66,17 @@ function RecordControls({ open }: { open?: boolean }) {
     </details>
     {alert}
   </details>
+}
+
+/** What is kept, the terms and whom to ask. What the program has not set is not shown. Each opens beside the desk. */
+function About({ access: { contact, terms } }: { access: Access }) {
+  const address = contact && contactAddress(contact)
+  return <p className="pilot-row small">
+    <a href="/what-is-kept" target="_blank" rel="noopener noreferrer">What is kept here, and who can open it</a>
+    {terms && <a href={terms} target="_blank" rel="noopener noreferrer">Terms</a>}
+    {contact && <span>Questions? Ask {address
+      ? <a href={address} target={/^https/.test(address) ? '_blank' : undefined} rel="noopener noreferrer">{contact}</a> : contact}</span>}
+  </p>
 }
 
 /** What is left for a resident once their last day has passed. */
@@ -69,8 +91,7 @@ function Ended({ access }: { access: Access }) {
 }
 
 export function PilotDesk({ quickFlagShortcut }: { quickFlagShortcut: (event: KeyboardEvent) => boolean }) {
-  // Only the server's refusal closes an open desk. A check without an answer leaves everything on the page.
-  const { value: access, result, pending, reload } = useKept(pilot.access, [], error => error.status === 403)
+  const { value: access, result, pending, reload } = useKept(pilot.access, [], turnedAway)
   const [offline, setOffline] = useState(() => !navigator.onLine)
   const chat = inChat()
   const failed = result.state === 'failed'
@@ -94,7 +115,7 @@ export function PilotDesk({ quickFlagShortcut }: { quickFlagShortcut: (event: Ke
   }, [chat, reload])
   if (!access) return <main className="app pilot">
     <h1>Vademecum</h1>
-    {failed && result.error.status === 403 ? <NotLetIn error={result.error} reload={reload} /> : pending}
+    {failed && turnedAway(result.error) ? <NotLetIn error={result.error} reload={reload} /> : pending}
     {failed && <SignOut />}
   </main>
   const resident = access.role === 'resident' && !access.ended
@@ -117,6 +138,7 @@ export function PilotDesk({ quickFlagShortcut }: { quickFlagShortcut: (event: Ke
         : <p>{lasts}{resident && ' Download your records by then.'}</p>}</div>}
       <p className="small muted">For education only. Use clinical judgment, current institutional guidance and appropriate specialist consultation.</p>
       <p className="small muted">Vademecum stores learning records separately for each resident. What your assistant reads here becomes part of your conversation with it, under the terms of your own account.</p>
+      {!chat && <About access={access} />}
     </footer>
   </div></SignedOut.Provider></Hosted.Provider>
 }

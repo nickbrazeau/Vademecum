@@ -47,7 +47,7 @@ evaluate a resident and that not using it has no consequence.] [The rule that bi
 ## How to leave
 
 You can stop at any time. On the desk you can download your records and delete them. This also works after your last day,
-but not while your account is suspended. End your assistant's connection in Settings, and remove Vademecum in the
+but not while your account is suspended. Disconnect your assistant under Your sign-in, and remove Vademecum in the
 assistant as well. To have your account removed, ask the contact below.
 
 ## No warranty
@@ -65,5 +65,6 @@ terms.] [The date from which this version applies, and who approved it.]
 
 *For the program, not part of the terms.* Once the text is approved, put it at an https address of your own. The operator
 then enters that address as `VADEMECUM_TERMS_URL` and the contact as `VADEMECUM_SUPPORT_CONTACT` in the server's
-[settings](technical-overview.md#14-settings-of-the-hosted-service), and both appear on the sign-in pages. What else has
-to be settled before residents use the service is in the [rollout gates](hosted-pilot.md#proposed-rollout-gates).
+[settings](technical-overview.md#14-settings-of-the-hosted-service), and both appear on the sign-in pages and at the foot
+of the desk. What else has to be settled before residents use the service is in the
+[rollout gates](hosted-pilot.md#proposed-rollout-gates).

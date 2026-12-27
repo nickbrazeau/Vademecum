@@ -1,7 +1,7 @@
 /** The resident's desk through the ordinary troubles of a day: dead spots, releases, an ended sign-in. */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App'
@@ -18,6 +18,7 @@ afterEach(() => {
 
 const box = () => document.querySelector('dialog[open] textarea') as HTMLTextAreaElement
 const again = () => screen.getByRole('link', { name: 'Sign in again' })
+const later = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 async function writeQuestion(user: ReturnType<typeof userEvent.setup>, text: string) {
   await user.click(await screen.findByRole('button', { name: /Flag a gap/ }))
@@ -36,22 +37,39 @@ async function startPodcast(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('nothing typed or playing is lost', () => {
-  it.each([
-    ['no connection' as const, /^Vademecum is not answering right now\. Everything on this page stays here\.$/],
-    [502, /^Vademecum is not answering right now\. Everything on this page stays here\.$/]
-  ])('keeps a typed question through a failed check (%s) and says what is true', async (down, line) => {
+  const line = 'Vademecum is not answering right now. Everything on this page stays here.'
+
+  // The bare 403, 200 and 204 are what a web filter sends in Vademecum's place.
+  it.each(['no connection' as const, 502, 403, 200, 204, new Refusal(404, 'Pilot access is unavailable.', 'error')])(
+    'keeps a typed question through a failed check (%j), says what is true and can save it', async (down) => {
+      const moves = watchMoves()
+      const server = hostedServer({ 'POST /api/flags': FLAG })
+      const user = userEvent.setup()
+      render(<App />)
+      await writeQuestion(user, 'Half a question')
+      server.down = down
+      await comeBack()
+      expect(await screen.findByText(line)).toBeInTheDocument()
+      expect(screen.queryByText(/offline/i)).toBeNull()
+      expect(box()).toHaveValue('Half a question')
+      server.down = null
+      await user.click(screen.getByRole('button', { name: /Save flag/ }))
+      expect(await screen.findByText('Give epinephrine first.')).toBeVisible()
+      expect(moves.assign).not.toHaveBeenCalled()
+    })
+
+  it('looks again 15 seconds after a failed check, and the line goes by itself', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const server = hostedServer()
-    const user = userEvent.setup()
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     render(<App />)
     await writeQuestion(user, 'Half a question')
-    server.down = down
+    server.down = 502
     await comeBack()
     expect(await screen.findByText(line)).toBeInTheDocument()
-    expect(screen.queryByText(/offline/i)).toBeNull()
-    expect(box()).toHaveValue('Half a question')
     server.down = null
-    await comeBack()
-    await waitFor(() => expect(screen.queryByText(line)).toBeNull())
+    await later(15_000)
+    expect(screen.queryByText(line)).toBeNull()
     expect(box()).toHaveValue('Half a question')
   })
 
@@ -191,6 +209,21 @@ describe('nothing typed or playing is lost', () => {
     expect(box()).toHaveValue('')
   })
 
+  it('opens a closed box again with its words and without the failure of last time', async () => {
+    hostedServer({ 'POST /api/flags': 502 })
+    const user = userEvent.setup()
+    render(<App />)
+    await writeQuestion(user, 'Half a question')
+    await user.click(screen.getByRole('button', { name: /Save flag/ }))
+    const dialog = document.querySelector('dialog')!
+    expect(await within(dialog).findByRole('alert')).toBeVisible()
+    fireEvent(dialog, new Event('cancel'))  // What the Escape key does in a browser.
+    expect(box()).toBeNull()
+    await user.click(screen.getByRole('button', { name: /Flag a gap/ }))
+    expect(box()).toHaveValue('Half a question')
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+  })
+
   it('starts a box with its topic again once the last question about it is saved', async () => {
     hostedServer({ 'POST /api/flags': FLAG, '/api/learning-plan': { title: 'My plan', items: [
       { id: 'plan_1', title: 'Learn about sepsis', origin: 'resident', status: 'active', description: '' }] } })
@@ -204,12 +237,12 @@ describe('nothing typed or playing is lost', () => {
     expect(box()).toHaveValue('Learn about sepsis')
   })
 
-  it('keeps what a page shows, and what is typed in it, when a look after a save gets no answer', async () => {
+  it.each([502, 403])('keeps what a page shows, and what is typed in it, when a look after a save gets no answer (%s)', async (down) => {
     const server = hostedServer({ 'POST /api/learning-plan/items': {} })
     const user = userEvent.setup()
     render(<App />)
     await user.type(await screen.findByLabelText('Personal goal'), 'Learn about sepsis')
-    server.answers['/api/learning-plan'] = 502
+    server.answers['/api/learning-plan'] = down
     await user.click(screen.getByRole('button', { name: 'Add goal' }))
     await waitFor(() => expect(server.calls.filter(call => call === '/api/learning-plan')).toHaveLength(2))
     expect(await screen.findByLabelText('Personal goal')).toBeVisible()
@@ -225,7 +258,7 @@ describe('nothing typed or playing is lost', () => {
     await user.type(screen.getByLabelText('Passage text'), 'A long passage')
     // A second passage takes the place of the first one on the page. The first is still not saved.
     await user.click(screen.getByRole('button', { name: 'Add passage' }))
-    for (const down of [502, 401]) {
+    for (const down of [502, 403, 200, 401]) {
       server.down = down
       await comeBack()
       await screen.findByText(down === 401 ? /Your sign-in ended/ : /not answering right now/)
@@ -239,7 +272,6 @@ describe('nothing typed or playing is lost', () => {
 describe('an open page notices news', () => {
   const bundle = '/api/flags/kgf_one/bundle'
   const gaps = '/api/pilot/gaps?page=0'
-  const later = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
   async function openQuestion() {
     vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -279,7 +311,7 @@ describe('an open page notices news', () => {
     expect(await screen.findByText('Give epinephrine first.')).toBeVisible()
   })
 
-  it.each(['no connection' as const, 502, 503])('keeps the text through a look without an answer (%s)', async (down) => {
+  it.each(['no connection' as const, 502, 503, 403])('keeps the text through a look without an answer (%s)', async (down) => {
     const server = hostedServer({ [bundle]: { ...READY, podcast: { ...READY.podcast, audio: 'preparing' } } })
     await openQuestion()
     expect(await screen.findByText('Give epinephrine first.')).toBeVisible()
@@ -292,7 +324,7 @@ describe('an open page notices news', () => {
     expect(await screen.findByRole('button', { name: 'Listen' })).toBeVisible()
   })
 
-  it.each([[{ status: 'outdated' }, /no longer shown/], [404, 'Try again']])(
+  it.each([[{ status: 'outdated' }, /no longer shown/], [new Refusal(404, 'No such flag.', 'not_found'), 'No such flag.']])(
     'takes the text away when the server answers %j', async (answer, shown) => {
       const server = hostedServer({ [bundle]: { ...READY, podcast: { ...READY.podcast, audio: 'preparing' } } })
       await openQuestion()
@@ -330,7 +362,7 @@ describe('a cleared gap', () => {
     user.click(await screen.findByRole('button', { name: FLAG.text }))
 
   it('is found on the Improvement Map when it had no bundle, and is no strongly colored choice', async () => {
-    const server = hostedServer({
+    hostedServer({
       ...map, '/api/flags/kgf_one/bundle': { status: 'none' }, [clear]: { id: null, reviewed_at: null, cleared: true }
     })
     const user = userEvent.setup()
@@ -343,7 +375,7 @@ describe('a cleared gap', () => {
     expect(await screen.findByRole('heading', { name: 'Improvement Map' })).toBeVisible()
     expect(screen.getByText('Gap cleared. It had no study bundle. You can reopen it here.')).toBeVisible()
     expect(screen.getByRole('button', { name: /^Reopen/ })).toBeVisible()
-    expect(server.calls).not.toContain('/api/arxive')
+    expect(screen.queryByRole('heading', { name: 'ArXive' })).toBeNull()
     await user.click(screen.getByRole('link', { name: 'Today' }))
     await user.click(screen.getByRole('link', { name: 'Improvement Map' }))
     expect(await screen.findByRole('heading', { name: 'Improvement Map' })).toBeVisible()
@@ -424,6 +456,36 @@ describe('a cleared gap', () => {
       .toBeVisible()
   })
 
+  it('says when a source of what was read no longer holds, and leaves the reopening to the resident', async () => {
+    const read = shelf['/api/arxive'].entries[0]!
+    const server = hostedServer({
+      '/api/arxive': { entries: [{ ...read, changed: true }, { ...read, id: 'kgf_two', topic: 'Sepsis', title: 'Sepsis', changed: false }] },
+      'PATCH /api/flags/kgf_one': FLAG, '/api/flags/kgf_one/bundle': { status: 'outdated' }
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    const line = await screen.findByText(/^Your program has withdrawn or changed a source of something you read and cleared\./)
+    expect(line).not.toHaveTextContent(/\d/)
+    await user.click(within(line).getByRole('button', { name: 'See it in ArXive' }))
+    const row = (await screen.findByText('Anaphylaxis')).closest('li')!
+    expect(row).toHaveTextContent('Your program has withdrawn or changed a source of what you read here. Reopen the question to build a new bundle.')
+    expect(within(row).queryByRole('button', { name: /^Read again/ })).toBeNull()
+    expect(screen.getByText('Sepsis').closest('li')).not.toHaveTextContent(/withdrawn/)
+    expect(server.calls.filter(call => /^[A-Z]/.test(call))).toEqual([])
+    await user.click(within(row).getByRole('button', { name: 'Reopen question: Anaphylaxis' }))
+    expect(await screen.findByRole('heading', { name: 'A source changed' })).toBeVisible()
+    expect(server.calls.filter(call => /^[A-Z]/.test(call))).toEqual(['PATCH /api/flags/kgf_one'])
+  })
+
+  it.each([['every source holds', shelf['/api/arxive']], ['nobody answers', 502]])('keeps quiet on Today while %s', async (_, answer) => {
+    const server = hostedServer({ '/api/arxive': answer })
+    render(<App />)
+    await screen.findByRole('button', { name: FLAG.text })
+    await waitFor(() => expect(server.calls).toContain('/api/arxive'))
+    await comeBack()
+    expect(document.body).not.toHaveTextContent(/withdrawn|not answering/)
+  })
+
   it('tells an empty shelf how topics get there', async () => {
     watchMoves('/arxive')
     hostedServer({ '/api/arxive': { entries: [] } })
@@ -484,7 +546,7 @@ describe('what the pages say', () => {
     expect(document.body).not.toHaveTextContent(/board question|passage/i)
   })
 
-  it.each(['/', '/tutor', '/map', '/arxive', '/settings'])('names no single assistant on %s', async (path) => {
+  it.each(['/', '/tutor', '/map', '/arxive', '/settings', '/sign-in'])('names no single assistant on %s', async (path) => {
     watchMoves(path)
     hostedServer({ ...EMPTY_MAP, ...profile, '/api/arxive': { entries: [] } })
     const user = userEvent.setup()
@@ -493,6 +555,44 @@ describe('what the pages say', () => {
     await user.click(screen.getByText('Delete my workspace'))
     expect(document.body).toHaveTextContent(/assistant/)
     expect(document.body).not.toHaveTextContent(/Claude|ChatGPT|Codex/)
+  })
+
+  it.each([
+    ['a resident', {}], ['a director', { role: 'director' }], ['someone whose access has ended', { ended: true }]
+  ])('shows %s what is kept, the terms and whom to ask, beside the desk', async (_, who) => {
+    hostedServer({ '/api/director/sources': [] }, { ...who, contact: 'help@example.org', terms: 'https://example.org/terms' })
+    render(<App />)
+    const links = within(await screen.findByRole('contentinfo')).getAllByRole('link')
+    expect(links.map(link => [link.textContent, link.getAttribute('href'), link.getAttribute('target')])).toEqual([
+      ['What is kept here, and who can open it', '/what-is-kept', '_blank'],
+      ['Terms', 'https://example.org/terms', '_blank'],
+      ['help@example.org', 'mailto:help@example.org', null]
+    ])
+  })
+
+  it('shows no terms and no contact that nobody has set, and none of it in a chat', async () => {
+    hostedServer()
+    const { unmount } = render(<App />)
+    const links = within(await screen.findByRole('contentinfo')).getAllByRole('link')
+    expect(links.map(link => link.textContent)).toEqual(['What is kept here, and who can open it'])
+    expect(document.body).not.toHaveTextContent('Questions?')
+    unmount()
+    insideChat(hostedServer({}, { contact: 'help@example.org', terms: 'https://example.org/terms' }))
+    render(<App />)
+    expect(within(await screen.findByRole('contentinfo')).queryAllByRole('link')).toEqual([])
+  })
+
+  // The examples of the gateway's own test. The sign-in page shows the same contact.
+  it.each([
+    ['https://example.org/help', 'https://example.org/help'], ['(919) 555-0100', 'tel:9195550100'],
+    ['+1 919 555 0100', 'tel:+19195550100'], ['The chief residents, room 4', null], ['http://example.org/help', null],
+    ['javascript:alert(1)', null], ['help@example.org?bcc=other@example.org', null], ['https://example.org/" onclick="alert(1)', null]
+  ])('makes a contact a link only where that is safe (%s)', async (contact, address) => {
+    hostedServer({}, { contact })
+    render(<App />)
+    const line = await screen.findByText(/^Questions\? Ask/)
+    expect(line).toHaveTextContent(`Questions? Ask ${contact}`)
+    expect(within(line).queryByRole('link')?.getAttribute('href') ?? null).toBe(address)
   })
 
   it('describes itself in words that fit every copy', () => {
@@ -526,7 +626,7 @@ describe('when the server does not answer', () => {
     }
   })
 
-  it.each(failures)('says so in plain words on every page and in the flag box', async (down) => {
+  it.each([...failures, 200])('says so in plain words on every page and in the flag box', async (down) => {
     const server = hostedServer()
     const user = userEvent.setup()
     render(<App />)
@@ -651,6 +751,16 @@ describe('goals and scores', () => {
     expect(sent()).toEqual([['PATCH', '/api/learning-plan/items/plan_2', { status: 'active' }]])
   })
 
+  it('shows the day of an exam in words, and an exam without a day as it is', async () => {
+    watchMoves('/map')
+    const score = { id: 'score_1', exam_name: 'ITE', score_value: 24, score_label: '', taken_on: '2026-10-01' }
+    hostedServer({ ...EMPTY_MAP, '/api/board-scores': [score, { ...score, id: 'score_2', exam_name: 'Shelf exam', taken_on: null }] })
+    render(<App />)
+    await screen.findByText('ITE')
+    expect(row('ITE').textContent).toBe(`ITE · 24 · ${dayLabel('2026-10-01')}Remove`)
+    expect(row('Shelf exam').textContent).toBe('Shelf exam · 24Remove')
+  })
+
   it('sends only what was changed in a goal, and an emptied date as empty', async () => {
     const server = hostedServer({ '/api/learning-plan': plan(goal), 'PATCH /api/learning-plan/items/plan_1': {} })
     const user = userEvent.setup()
@@ -682,7 +792,7 @@ describe('goals and scores', () => {
 
   it.each([
     ['a goal', 'Today', 'DELETE /api/learning-plan/items/plan_1', 'Read about sepsis', 'Delete goal'],
-    ['an exam score', 'Improvement Map', 'DELETE /api/board-scores/score_1', 'ITE, 24, 2026-05-12', 'Delete result'],
+    ['an exam score', 'Improvement Map', 'DELETE /api/board-scores/score_1', `ITE, 24, ${dayLabel('2026-05-12')}`, 'Delete result'],
     ['a report area', 'Improvement Map', 'DELETE /api/pilot/report-areas/rep_1', 'Methods, Mock exam', 'Delete report line']
   ])('removes %s in two steps, in the browser only, and says when it did not work', async (_, page, call, name, last) => {
     const filled = { ...EMPTY_MAP, '/api/learning-plan': plan(goal), '/api/board-scores': [
@@ -729,9 +839,11 @@ describe('names, focus and announcements', () => {
   const paper = { id: 'upd_1', pmid: '1', title: 'A trial', journal: 'J', published_on: '2026', topic_label: 'Sepsis', state: 'unread' }
   const topic = { id: 'top_1', label: 'Sepsis', query: 'sepsis', enabled: true, consecutive_failures: 0 }
   const score = { id: 'score_1', exam_name: 'ITE', score_value: 24, score_label: '', taken_on: '2026-05-12' }
+  const read = { id: 'evt_1', flag_id: 'kgf_three', event_type: 'review', outcome: 'completed', created_at: FLAG.created_at }
   // Two or more of everything that a page lists.
   const full = {
     ...EMPTY_MAP, '/api/flags': [FLAG, second, cleared, { ...cleared, id: 'kgf_four', text: 'How is shock treated?' }],
+    '/api/learning-events': [read, { ...read, id: 'evt_2', flag_id: 'kgf_four' }],
     '/api/pilot/gaps?page=0': { items: [{ flag: FLAG, bundle: 'none' }, { flag: second, bundle: 'none' }], more: false },
     '/api/learning-plan': { title: 'My plan', items: [goal, { ...goal, id: 'plan_2', title: 'Practice statistics' },
       { ...goal, id: 'plan_3', title: 'Lead a journal club', status: 'completed' }, { ...goal, id: 'plan_4', title: 'Present a case', status: 'completed' },
@@ -745,7 +857,7 @@ describe('names, focus and announcements', () => {
     '/api/learner-profile': { preferences: '', podcast_minutes: 5 },
     '/api/assistants': { address: 'https://desk.example/mcp', items: [
       { id: 'one', name: 'Claude', site: 'claude.ai', last_used: '2026-12-20T10:00:00Z' },
-      { id: 'two', name: 'Claude', site: 'claude.ai', last_used: '2026-11-02T10:00:00Z' }] }
+      { id: 'two', name: 'Claude', site: 'claude.ai', last_used: '2026-12-20T10:30:00Z' }] }
   }
 
   it('names the open page in the title of the tab, and nothing once the desk is closed', async () => {
@@ -763,7 +875,7 @@ describe('names, focus and announcements', () => {
     expect(document.title).toBe('Vademecum')
   })
 
-  it.each(['/', '/tutor', '/map', '/arxive', '/settings'])('gives every button on %s its own name', async (path) => {
+  it.each(['/', '/tutor', '/map', '/arxive', '/settings', '/sign-in'])('gives every button on %s its own name', async (path) => {
     watchMoves(path)
     const server = hostedServer(full, { literature: true, review_topics: true })
     const user = userEvent.setup()
@@ -771,7 +883,7 @@ describe('names, focus and announcements', () => {
     await screen.findByRole('navigation')
     await waitFor(() => expect(document.querySelector('main')).not.toHaveTextContent(/Loading|Reading…/))
     for (const details of document.querySelectorAll('main details')) details.setAttribute('open', '')
-    for (const first of screen.queryAllByRole('button', { name: /^(Remove|End): / })) await user.click(first)
+    for (const first of screen.queryAllByRole('button', { name: /^(Remove|Disconnect): / })) await user.click(first)
     const names = within(document.querySelector('main')!).getAllByRole('button').map(button => {
       const words = button.textContent!
       const name = button.getAttribute('aria-label') ?? words
@@ -779,6 +891,8 @@ describe('names, focus and announcements', () => {
       return name
     })
     expect(names.length).toBeGreaterThan(2)
+    // What opens a fold is a button too, for a screen reader.
+    for (const fold of document.querySelectorAll('main summary')) names.push(fold.getAttribute('aria-label') ?? fold.textContent!)
     expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([])
     expect(server.calls.filter(call => /^[A-Z]/.test(call))).toEqual([])
   })
@@ -956,24 +1070,42 @@ describe('who is not let in, and who has left', () => {
 
   it('leaves a resident whose access has ended the record controls and nothing else', async () => {
     const moves = watchMoves()
-    const server = hostedServer({ [access]: { ...welcome, ended: true }, '/api/workspace/export': { tables: {} }, 'DELETE /api/workspace': {} })
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:records'), revokeObjectURL: vi.fn() }))
-    const saved = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const server = hostedServer({
+      [access]: { ...welcome, ended: true }, 'DELETE /api/workspace': {},
+      '/api/workspace/export': { tables: {} }, '/api/workspace/export?format=page': 'the page as it was sent'
+    })
+    const files: Blob[] = []
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (file: Blob) => `blob:${files.push(file)}`, revokeObjectURL: vi.fn() }))
+    const saved: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download) })
     const user = userEvent.setup()
     render(<App />)
     expect(await screen.findByRole('alert')).toHaveTextContent(/^Your access has ended\. You can still download or delete your records\.$/)
     expect(screen.getByRole('banner')).toContainElement(screen.getByRole('button', { name: 'Sign out' }))
-    expect(screen.queryByRole('navigation')).toBeNull()
+    for (const [role, name] of [['navigation', undefined], ['button', 'Your sign-in']] as const) {
+      expect(screen.queryByRole(role, { name })).toBeNull()
+    }
     expect(screen.queryByText(/access lasts/)).toBeNull()
     expect(screen.getAllByText('Export or delete my records')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Download JSON' })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: 'Download JSON' }))
-    await waitFor(() => expect(saved).toHaveBeenCalled())
+    const toRead = screen.getByRole('button', { name: 'Download as a page' })
+    expect(toRead.parentElement).toHaveTextContent(/To read, print and keep\.$/)
+    await user.click(toRead)
+    const forPrograms = screen.getByRole('button', { name: 'Download as a data file' })
+    expect(forPrograms.parentElement).toHaveTextContent(/For use in another program\.$/)
+    await user.click(forPrograms)
+    await waitFor(() => expect(saved).toEqual(['vademecum.html', 'vademecum.json']))
+    const words = (file: Blob) => new Promise(done => {
+      const reader = Object.assign(new FileReader(), { onload: () => done(reader.result) })
+      reader.readAsText(file)
+    })
+    expect(await Promise.all(files.map(words))).toEqual(['"the page as it was sent"', '{\n  "tables": {}\n}'])
     await user.click(screen.getByText('Delete my workspace'))
     await user.type(screen.getByLabelText('Type “delete everything” to confirm'), 'delete everything')
     await user.click(screen.getByRole('button', { name: 'Permanently delete my records' }))
     await waitFor(() => expect(moves.replace).toHaveBeenCalledWith('/login'))
-    expect(new Set(server.calls)).toEqual(new Set(['/api/health', access, '/api/workspace/export', 'DELETE /api/workspace']))
+    expect(new Set(server.calls)).toEqual(new Set([
+      '/api/health', access, '/api/workspace/export?format=page', '/api/workspace/export', 'DELETE /api/workspace'
+    ]))
   })
 
   it('closes an open desk on the last day, and says before it to download the records', async () => {
@@ -1011,12 +1143,21 @@ describe('who is not let in, and who has left', () => {
   it('lets someone in a chat ask again, because no page looks by itself there', async () => {
     const server = hostedServer({ [access]: new Refusal(403, 'Your program has not let you in yet.', 'not_enrolled') })
     insideChat(server)
-    const user = userEvent.setup()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const looksOnlyWhenAsked = async () => {
+      const asked = server.calls.length
+      await later(60_000)
+      await comeBack()
+      expect(server.calls).toHaveLength(asked)
+    }
     render(<App />)
     const again = await screen.findByRole('button', { name: 'Check again' })
+    await looksOnlyWhenAsked()
     server.answers[access] = welcome
     await user.click(again)
     expect(await screen.findByRole('button', { name: FLAG.text })).toBeVisible()
+    await looksOnlyWhenAsked()
   })
 })
 

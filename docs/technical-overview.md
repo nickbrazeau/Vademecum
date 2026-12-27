@@ -98,7 +98,7 @@ operator from reading the files.
 | Shared database, one for all sites | For each site its library with rights and credits, its learning goals, notes about outdated texts, and what faculty found when they read a text, with the reader's name. Also who has access: a random account number, role, status and last day | The API. A director sees the library, goals, notes and readings of their own site in the browser | Until someone changes it. Older versions of a library text are kept |
 | One database for each resident | Questions, study bundles, learning notes, goals, learning history, lines from exam reports and exam scores | The API, for this resident's own sessions | Until the resident deletes it or the operator removes the person |
 | Recordings | The podcast of a finished bundle, as an MP3 file | The API. It is played only in the resident's browser | Until the question is cleared, changed or deleted, or a newer bundle has passed its check |
-| Sign-in store | Handle, hash of the passphrase, dates of registration and last sign-in, times of sign-ins and renewals for up to about a month, connected assistants, digests of sessions and invitation codes, the latest wrong tries for each handle | The gateway and the API. A command shows the operator each handle with its dates | Until the operator removes the person. Sessions and codes end as listed in [section 6](#6-assistants) |
+| Sign-in store | Handle, hash of the passphrase, dates of registration and last sign-in, times of sign-ins and renewals for up to about a month, connected assistants, digests of sessions, invitation codes and the handles tried last | The gateway and the API. A command shows the operator each handle with its dates | Until the operator removes the person. Sessions and codes end as listed in [section 6](#6-assistants) |
 | Marks of deletions | For each deletion a random account number, the time, and whether the person or only the records went | The API | They are not removed |
 | Nightly copies in the machine | Every database. No recordings | The API and the job that makes them | 14 days, and always the newest 3 |
 | Sealed copies on the Mac, and in a second place if the operator named one | The same, encrypted | Whoever has both the file and the key | At least 14 days, and until 3 newer ones exist. Old ones go when a new one arrives in the same place |
@@ -133,12 +133,15 @@ keeps one site and one role. When the operator suspends someone, every session o
 is refused.
 
 The passphrase is not stored. The sign-in store keeps a hash of it, made with scrypt (N 16384, r 8, p 1) and a random
-salt. Someone who has lost the passphrase gets a new code from the operator and chooses another. All their sessions then
-end.
+salt. Someone who has lost the passphrase gets a new code from the operator and chooses another. Someone who knows it can
+change it on the desk, where a wrong try counts like one at the sign-in page. Either way every other browser and every
+assistant has to sign in again.
 
 After 5 wrong tries a handle is locked for the network they came from. After 50 on one handle, the handle is locked
 everywhere. After 40 from one network, nobody there can sign in, and a hospital can be one network. Only tries of the last
-15 minutes count, so a lock ends by itself. There is no second factor, no passkey and no Duke sign-in yet.
+15 minutes count, so a lock ends by itself. What someone typed as a handle can be a passphrase in the wrong field. It is
+kept only as a digest that is as slow to guess as the hash of a passphrase. There is no second factor, no passkey and no
+Duke sign-in yet.
 
 A resident can download their records, as a file for programs or as a page to read, and can delete them. Both are done in
 the browser and still work after the last day, but not while the person is suspended. Deleting takes the database and the
@@ -166,10 +169,10 @@ Vademecum cannot see which model or which plan is behind a connection.
 | Invitation code | 7 days, and one use |
 | Lock after wrong tries | 15 minutes |
 
-A resident sees the connected assistants in Settings on the desk and can end each one. A connection also ends when the
-assistant signs out, when nobody uses it for 30 days, when the person is suspended or removed, and when an old refresh
-token is used again, because it may have been stolen. "Sign out of every browser" does not end the connections of
-assistants.
+Residents and directors see their connected assistants on the desk under "Your sign-in" and can disconnect each one. A
+connection also ends when the assistant signs out, when nobody uses it for 30 days, when the person changes the
+passphrase, is suspended or removed, and when an old refresh token is used again, because it may have been stolen. "Sign
+out of every browser" does not end the connections of assistants.
 
 These are all the tools. Every connection sees the whole list, and the API refuses the ones that do not belong to the
 person's role. The library and all other work of a director stay in the browser.
@@ -232,7 +235,8 @@ The API checks these things:
 - Each step is answered once, within 30 minutes, and only while the question and the texts are still the same. The same
   answer sent again changes nothing.
 - At each opening, every library text the bundle was built on is still in use and unchanged. If one was put on hold or
-  replaced, or the library accepted another bundle's correction to it, the bundle is no longer shown.
+  replaced, or the library accepted another bundle's correction to it, the bundle is no longer shown. A resident who had
+  already cleared the question reads that on the desk.
 
 Only the assistant judges these things. It is usually the same one that wrote the bundle:
 
@@ -384,7 +388,7 @@ this table with the code.
 | `VADEMECUM_MCP_REFRESH_TOKEN_TTL` | `2592000` | default | Seconds a refresh token lasts |
 | `VADEMECUM_MCP_DESK_SESSION_TTL` | `604800` | default | Seconds a session in a browser lasts |
 | `VADEMECUM_MCP_ASSISTANT_HOSTS` | `claude.ai,claude.com,chatgpt.com` | default | The sites an approval may be sent to |
-| `VADEMECUM_SUPPORT_CONTACT` | empty | default | Whom residents can ask. It is shown on the sign-in pages and on `/what-is-kept` |
+| `VADEMECUM_SUPPORT_CONTACT` | empty | default | Whom residents can ask. It is shown on the sign-in pages, on `/what-is-kept` and at the foot of the desk |
 | `VADEMECUM_TERMS_URL` | empty | default | The address of the program's own terms, shown in the same places |
 | `VADEMECUM_REVIEW_TOPICS_ENABLED` | `false` | default | The weekly list of topics that residents share |
 | `VADEMECUM_QUESTIONS_ENABLED` | `false` | default | Short practice questions on a finished bundle |

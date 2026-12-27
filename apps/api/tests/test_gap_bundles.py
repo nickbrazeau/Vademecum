@@ -1554,6 +1554,107 @@ def test_a_first_topic_keeps_the_bundle_and_no_other_change_does(pilot):
     assert change(another, topic="Anaphylaxis", text="What comes after epinephrine?") == 200 and shown(pilot, another) == {"status": "none"}
 
 
+def test_a_first_topic_keeps_what_was_read_in_the_archive_and_no_other_change_does(pilot):
+    source(pilot)
+    h, gap = auth("learner"), ready_bundle(pilot, topic=None)
+    change = lambda **fields: pilot.patch(f"/api/flags/{gap}", headers=h, json=fields)
+    archive = lambda: pilot.get("/api/arxive", headers=h).json()["entries"]
+    pilot.post(f"/api/flags/{gap}/clear", headers=h, json={})
+    before, = archive()
+    assert before["title"] == "How is anaphylaxis treated first?" and before["review_count"] == 1
+    assert change(topic="Anaphylaxis").status_code == 200
+    assert archive() == [before | {"topic": "Anaphylaxis", "title": "Anaphylaxis"}] and shown(pilot, gap)["status"] == "ready"
+    # Opened and cleared once more with the same bundle, it is still one review.
+    change(status="open")
+    assert archive() == [] and pilot.post(f"/api/flags/{gap}/clear", headers=h, json={}).json()["reviewed_at"] == before["reviewed_at"]
+    assert [entry["review_count"] for entry in archive()] == [1]
+    # Another topic or another question ends it, as before.
+    change(topic="Allergy")
+    assert archive() == []
+    change(topic="Anaphylaxis")
+    assert len(archive()) == 1
+    change(text="What comes after epinephrine?")
+    assert archive() == []
+    another = ready_bundle(pilot, topic=None)
+    pilot.post(f"/api/flags/{another}/clear", headers=h, json={})
+    assert len(archive()) == 1
+    assert pilot.patch(f"/api/flags/{another}", headers=h, json={"topic": "Anaphylaxis", "text": "What is given next?"}).status_code == 200
+    assert archive() == []
+
+
+def clear(pilot, gap, actor="learner"):
+    assert pilot.post(f"/api/flags/{gap}/clear", headers=auth(actor), json={}).status_code == 200
+
+
+def archived(pilot, actor="learner"):
+    """The question each topic in ArXive leads to, and whether something that was read for it no longer holds. In order."""
+    entries = pilot.get("/api/arxive", headers=auth(actor)).json()["entries"]
+    return {entry["title"]: (entry["id"], entry["changed"]) for entry in entries}
+
+
+@pytest.mark.parametrize("change", ["hold", "new version", "correction"])
+def test_someone_who_cleared_a_question_hears_that_its_source_no_longer_holds(pilot, change):
+    """The reader a hold matters most for: they understood a wrong dose and do not come back by themselves."""
+    doc = source(pilot)
+    source(pilot, title="Hyperkalemia", body="Calcium gluconate protects the heart muscle in hyperkalemia.")
+    gap, other = ready_bundle(pilot), flag(pilot, text="What does calcium gluconate protect?", topic="Hyperkalemia")
+    hosted.ready_bundle(pilot, f"/api/flags/{other}")
+    for one in (gap, other):
+        clear(pilot, one)
+    assert [*archived(pilot).items()] == [("Hyperkalemia", (other, False)), ("Anaphylaxis", (gap, False))]
+    if change == "hold":
+        visibility(pilot, doc, "held")
+    elif change == "new version":
+        source(pilot, body="Epinephrine comes first. Repeat it when symptoms persist.", replaces_id=doc["id"])
+    else:
+        peers = flag(pilot, "peer")
+        send(pilot, peers, "peer", outdated=[{"handle": "E1", "note": SECOND_DOSE}])
+        assert check(pilot, f"/api/flags/{peers}", "peer").json() == {"status": "ready"}
+        judge(pilot)
+        clear(pilot, peers, "peer")
+        assert archived(pilot, "peer") == {"Anaphylaxis": (peers, False)}  # This bundle said so itself.
+    assert [*archived(pilot).items()] == [("Anaphylaxis", (gap, True)), ("Hyperkalemia", (other, False))]
+
+
+def test_a_withdrawn_topic_waits_for_its_resident_and_holds_again_with_a_new_bundle(pilot):
+    doc = source(pilot)
+    gap, h = ready_bundle(pilot), auth("learner")
+    clear(pilot, gap)
+    visibility(pilot, doc, "held")
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        before = [*db.iterdump()]
+        assert archived(pilot) == {"Anaphylaxis": (gap, True)} and archived(pilot, "peer") == {}
+        assert [*db.iterdump()] == before  # No trace of who read it, for the director or anyone else.
+    assert pilot.get("/api/arxive", headers=auth("faculty")).status_code == 403
+    assert [f["status"] for f in pilot.get("/api/flags", headers=h).json()] == ["addressed"]
+    reopen = lambda: pilot.patch(f"/api/flags/{gap}", headers=h, json={"status": "open"})
+    assert reopen().status_code == 200 and archived(pilot) == {}
+    clear(pilot, gap)  # Nothing new was read.
+    assert archived(pilot) == {"Anaphylaxis": (gap, True)}
+    visibility(pilot, pilot.get(f"/api/director/sources/{doc['id']}", headers=auth("faculty")).json(), "active")
+    reopen()
+    assert send(pilot, gap).json()["status"] == "needs_check" and check(pilot, f"/api/flags/{gap}").json() == {"status": "ready"}
+    clear(pilot, gap)
+    assert archived(pilot) == {"Anaphylaxis": (gap, False)}
+
+
+def test_a_topic_with_several_questions_leads_to_the_one_whose_source_changed(pilot, monkeypatch):
+    doc = source(pilot)
+    older = ready_bundle(pilot)
+    clear(pilot, older)
+    newer = flag(pilot, text="What does calcium gluconate protect?")
+    source(pilot, title="Hyperkalemia", body="Calcium gluconate protects the heart muscle in hyperkalemia.")
+    started = start(pilot, newer, words=["calcium gluconate"]).json()
+    pilot.post(f"/api/flags/{newer}/bundle", headers=auth("learner"), json=hosted.answer(started))
+    assert check(pilot, f"/api/flags/{newer}").json() == {"status": "ready"}
+    clear(pilot, newer)
+    looked, added = [], gap_material._added
+    monkeypatch.setattr(gap_material, "_added", lambda *args: looked.append(args) or added(*args))
+    assert archived(pilot) == {"Anaphylaxis": (newer, False)} and len(looked) == 1  # Once, however much was read.
+    visibility(pilot, doc, "held")
+    assert archived(pilot) == {"Anaphylaxis": (older, True)}
+
+
 def test_bundles_profiles_and_turns_are_private_to_one_resident(pilot):
     source(pilot)
     gap = flag(pilot)
