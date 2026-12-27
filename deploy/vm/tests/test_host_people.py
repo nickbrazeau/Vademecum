@@ -116,14 +116,14 @@ def test_a_wrong_handle_is_named_and_the_others_go_through(vm, capsys):
         assert host.main([command, "reader", "nobody", "second"]) == 1
         assert "nobody: " in capsys.readouterr().err
         assert vm.standing() == {"chief": "active", "newcomer": "active", "third": "active", "reader": status, "second": status}
-        assert host.main([command, "reader", "second"]) == 0
+        assert host.main([command, " Reader ", "second"]) == 0
 
 
 def test_a_resident_needs_a_last_day(vm):
     with pytest.raises(host.Stop, match="Give a resident's last day"):
         host.main(["enroll", "resident", "newcomer"])
     assert "newcomer" not in vm.standing()
-    assert host.main(["enroll", "director", "newcomer"]) == 0 and vm.standing()["newcomer"] == "active"
+    assert host.main(["enroll", "director", "newcomer", "--yes"]) == 0 and vm.standing()["newcomer"] == "active"
 
 
 @pytest.mark.parametrize("command", ["suspend", "graduate"])

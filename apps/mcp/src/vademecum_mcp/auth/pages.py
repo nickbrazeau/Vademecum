@@ -143,8 +143,9 @@ that makes it. Deleting something here does not delete it there. On its own, Vad
 <p>The records are copied every night, in case something breaks. What you delete is gone from the desk at once, but it
 stays in older copies. On the server these are removed after about two weeks.</p>
 <p>The person who runs the server can also keep encrypted copies outside it, on another computer or a separate disk. Each
-stays there for at least two weeks, and until three newer ones are there. A backup of that computer can hold them longer.</p>
+stays there for at least two weeks, and until newer ones are there. A backup of that computer can hold them longer.</p>
 <p>If a copy has to be put back, something you deleted after it was made can return. You can delete it again.</p>
+<p>If someone's records are damaged, the last good copy of them is kept until that is settled, however old it is.</p>
 <h2>What never belongs here</h2>
 <p>Names or other details of patients. Vademecum is for general learning, not for the care of a patient.</p>
 <h2>Leaving</h2>

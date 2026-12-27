@@ -54,20 +54,27 @@ LEARNER_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 # What was deleted, kept outside every database, so that a restored copy cannot bring it back
 # (ADR 0047). Copies take only databases, so a mark never travels with one. Marks are not
-# cleared: a copy on another disk can be older than any limit chosen here.
+# cleared: a copy on another disk can be older than any limit chosen here. SINCE holds when
+# this folder began. A deletion from before that, on another machine, has no mark in it.
 DELETED_DIRNAME = "deleted"
+SINCE = ".since"
+
+
+def _mark(root: Path, name: str, what: str) -> None:
+    """The time and one word in a file. It is there whole or not at all, and on the disk when this returns."""
+    folder = root / DELETED_DIRNAME
+    folder.mkdir(exist_ok=True, mode=0o700)
+    part = folder / f"{name}.part"
+    with part.open("w", encoding="utf-8") as file:
+        file.write(f"{datetime.now(UTC):%Y%m%dT%H%M%SZ} {what}\n")
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(part, folder / name)
 
 
 def mark_deleted(root: Path, learner_id: str, *, person: bool) -> None:
     """A file named after the account id: when, and whether the person went or only the records. No name, no handle."""
-    folder = root / DELETED_DIRNAME
-    folder.mkdir(exist_ok=True, mode=0o700)
-    part = folder / f"{learner_id}.part"
-    with part.open("w", encoding="utf-8") as file:
-        file.write(f"{datetime.now(UTC):%Y%m%dT%H%M%SZ} {'person' if person else 'records'}\n")
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(part, folder / learner_id)
+    _mark(root, learner_id, "person" if person else "records")
 
 
 def deleted_since(root: Path, made: str) -> dict[str, bool]:
@@ -79,6 +86,14 @@ def deleted_since(root: Path, made: str) -> dict[str, bool]:
             if when >= made:
                 found[mark.name] = what == "person"
     return found
+
+
+def deletions_known(root: Path, made: str) -> bool:
+    """Whether every deletion since a copy was made has its mark here."""
+    try:
+        return (root / DELETED_DIRNAME / SINCE).read_text(encoding="utf-8").partition(" ")[0] <= made
+    except OSError:
+        return False
 
 
 class Unauthenticated(Exception):
@@ -297,6 +312,8 @@ class Workspaces:
         self._open_services = open_services
         self._open: dict[str, Workspace] = {}
         self._lock = asyncio.Lock()
+        if settings.tenancy == "multi" and not (self._root / DELETED_DIRNAME / SINCE).exists():
+            _mark(self._root, SINCE, "begun")
         self._clear_remains()
 
     def _clear_remains(self) -> None:
@@ -371,10 +388,11 @@ class Workspaces:
             if workspace is not None:
                 await workspace.aclose()
             count = sum(1 for path in directory.rglob("*") if path.is_file())
-            self._clear_remains()
+            remains = self._root / DELETED_DIRNAME / f"{learner_id}.remains"
+            if remains.exists():
+                shutil.rmtree(remains)          # From a deletion that was cut off. While this fails, it is not done.
             mark_deleted(self._root, learner_id, person=person)
             if directory.exists():
-                remains = self._root / DELETED_DIRNAME / f"{learner_id}.remains"
                 os.rename(directory, remains)
                 shutil.rmtree(remains)
         logger.info("workspace_deleted files=%d", count)

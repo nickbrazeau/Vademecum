@@ -27,6 +27,7 @@ from scripts import host
 
 SERVING = {"vademecum-api", "vademecum-gateway"}
 OLDEST = "20000101T000000Z"
+NEW = "a wholly different passphrase"
 
 
 def operator(*words: str) -> int:
@@ -36,6 +37,17 @@ def operator(*words: str) -> int:
 def owner_deletes(vm, handle: str) -> None:
     """What the desk does when residents delete their own records."""
     asyncio.run(Workspaces(Settings(), open_services=lambda _: None).delete(vm.accounts[handle]))
+
+
+def access(vm):
+    """The sign-ins, as the gateway has them open."""
+    return closing(AccessStore(vm.data / "mcp/access.sqlite3"))
+
+
+def add(db, title: str, staged: bool = False, replaces: str | None = None) -> str:
+    return knowledge.add_document(
+        db, site_id=host.SITE, title=title, source_kind="guideline", license="public_domain", attribution="Fictional source",
+        chunks=[("section 1", f"A text in place of {replaces}.")], staged=staged, replaces_id=replaces)
 
 
 def digest(path) -> str:
@@ -104,7 +116,7 @@ def test_a_removal_leaves_nothing_of_one_person_and_everything_of_the_others(vm,
     vm.typing = ["reader"]
     with closing(sqlite3.connect(vm.data / "mcp/access.sqlite3")) as another:      # Something else may have the file open.
         assert another.execute("SELECT count(*) FROM learners").fetchone()[0] == 4
-        assert host.main(["remove", "READER"]) == 0
+        assert host.main(["remove", " READER "]) == 0
         assert nothing_left(vm, "reader")
     assert vm.handles() == {"chief", "second", "newcomer"} and vm.words("second") == "the words of second"
     assert vm.standing() == {"chief": "active", "reader": "graduated", "second": "active"}
@@ -115,7 +127,9 @@ def test_a_removal_leaves_nothing_of_one_person_and_everything_of_the_others(vm,
     stop, step, start = [line for line in vm.ran if re.search(r"systemctl st|vademecum\.pilot", line)]
     assert " stop " in stop and " start " in start and vm.active == SERVING
     assert "flock --exclusive" in step          # A copy that began meanwhile would be newer than the mark.
-    assert f"until {date.today() + timedelta(days=22)}" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert f"Copies on this Mac may hold their records until {date.today() + timedelta(days=22)}" in said
+    assert f"A second disk keeps them until a backup reaches it after {date.today() + timedelta(days=15)}" in said
 
 
 @pytest.mark.parametrize("answers", [[], [""], ["second"], ["yes"]])
@@ -156,6 +170,34 @@ def test_a_removal_that_fails_says_how_to_go_on(vm):
     vm.active.clear()
     assert host.main(["remove", "reader"]) == 0
     assert nothing_left(vm, "reader") and not vm.active      # A desk that was off stays off.
+
+
+def test_a_removal_is_done_only_when_nothing_is_left(vm, capsys):
+    """Something in the folder cannot be deleted. Asked again, the command must not take that for done."""
+    (vm.data / "learners" / vm.accounts["reader"] / "podcasts").chmod(0o500)
+    vm.typing = ["reader"] * 3
+    for _ in range(2):
+        with pytest.raises(host.Stop, match="Run the same command again"):
+            host.main(["remove", "reader"])
+    assert "is removed" not in capsys.readouterr().out and "reader" in vm.handles()
+    next(vm.data.glob("deleted/*.remains/podcasts")).chmod(0o700)
+    assert host.main(["remove", "reader"]) == 0
+    assert nothing_left(vm, "reader") and "reader is removed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("step", ["systemctl stop", "vademecum.pilot"])
+def test_a_removal_left_with_ctrl_c_says_how_to_go_on(vm, monkeypatch, step):
+    def left(command, run=vm.run, **options):
+        done = run(command, **options)          # In the machine it is carried out all the same.
+        if step in " ".join(command):
+            raise KeyboardInterrupt
+        return done
+
+    monkeypatch.setattr(host.subprocess, "run", left)
+    vm.typing = ["reader"]
+    with pytest.raises(host.Stop, match=r"The removal may not be finished\.\nRun the same command again"):
+        host.main(["remove", "reader"])
+    assert vm.active == SERVING                 # The others go on working.
 
 
 def test_a_release_that_is_older_than_the_command_says_so(vm):
@@ -259,12 +301,13 @@ def test_a_restore_keeps_a_site_closed(vm):
 
 
 def new_mac(vm) -> None:
-    """The folder as a machine has it that was only just made."""
+    """The folder as a machine has it that was only just made, after its first start."""
     shutil.rmtree(vm.data)
     (vm.data / "mcp").mkdir(parents=True)
     (vm.data / ".hosted-pilot").touch()
     prepare_common_database(vm.data / COMMON_DATABASE_FILENAME)
     AccessStore(vm.data / "mcp/access.sqlite3").close()
+    Workspaces(Settings(), open_services=lambda _: None)
 
 
 def library(vm) -> dict[str, tuple[str, int]]:
@@ -274,11 +317,6 @@ def library(vm) -> dict[str, tuple[str, int]]:
 
 
 def test_a_restore_puts_no_source_back_into_use(vm, capsys):
-    def add(db, title: str, staged: bool = False, replaces: str | None = None) -> str:
-        return knowledge.add_document(
-            db, site_id=host.SITE, title=title, source_kind="guideline", license="public_domain", attribution="Fictional source",
-            chunks=[("section 1", f"A text in place of {replaces}.")], staged=staged, replaces_id=replaces)
-
     with closing(connect(vm.data / COMMON_DATABASE_FILENAME)) as db:
         add(db, "in use")
         add(db, "held all along", staged=True)
@@ -297,12 +335,140 @@ def test_a_restore_puts_no_source_back_into_use(vm, capsys):
     assert "Sources that were put on hold since then may be in use again" in capsys.readouterr().out
 
 
+def test_after_an_older_copy_the_newest_one_puts_no_held_source_back_unsaid(vm, capsys):
+    """The older one makes the machine forget the source, and that it was held."""
+    older = vm.copy(hours=-10)
+    with closing(connect(vm.data / COMMON_DATABASE_FILENAME)) as db:
+        source = add(db, "a dangerous dose")
+        newest = vm.copy(hours=-5)
+        curriculum.change_status(db, host.SITE, source, status="held", revision=1)
+    assert restored(vm, older) == 0 and library(vm) == {}
+    with pytest.raises(host.Stop, match="The desk stays off"):
+        restored(vm, newest)
+    assert "Sources that were put on hold since then may be in use again" in capsys.readouterr().out and not vm.active
+
+
+def test_a_restore_brings_back_no_sign_in_that_ended_since(vm, capsys):
+    """A passphrase that was replaced, the code it was replaced with, a passkey that was removed, and an account that was closed."""
+    def code_for(handle: str) -> str:
+        assert host.main(["invite", "--for", handle]) == 0
+        return re.search(r"Invite code: (\S+)", capsys.readouterr().out).group(1)
+
+    used, unused = code_for("reader"), code_for("second")
+    with access(vm) as store:
+        for key in ("the lost phone", "the laptop"):
+            store.add_passkey(credential_id=key, public_key=b"key", sign_count=0, transports=[], label=key, learner_id=vm.accounts["reader"])
+        name = vm.copy(hours=-1)
+        store.redeem_invite(code=used, handle="reader", passphrase=NEW)
+        store.remove_passkey("the lost phone", vm.accounts["reader"])
+        store.disable_learner("newcomer")
+    assert restored(vm, name) == 0 and vm.active == SERVING
+    assert "Everyone has to sign in again." in capsys.readouterr().out
+    with access(vm) as store:
+        assert store.authenticate(handle="reader", passphrase=PASSPHRASE) is None
+        assert store.authenticate(handle="reader", passphrase=NEW) == vm.accounts["reader"]
+        assert [row["credential_id"] for row in store.passkeys(vm.accounts["reader"])] == ["the laptop"]
+        with pytest.raises(ValueError, match="not valid"):
+            store.redeem_invite(code=used, handle="reader", passphrase=PASSPHRASE)
+        assert store.authenticate(handle="newcomer", passphrase=PASSPHRASE) is None
+        assert store.authenticate(handle="second", passphrase=PASSPHRASE) == vm.accounts["second"]
+        assert store.redeem_invite(code=unused, handle="second", passphrase=NEW) == vm.accounts["second"]       # Nothing ended it.
+
+
+def choose(vm, handle: str, passphrase: str, day: int) -> None:
+    """A new passphrase with a code from the operator, on a day of its own."""
+    with access(vm) as store:
+        code = store.create_invite(handle=handle)
+        store.redeem_invite(code=code, handle=handle, passphrase=passphrase)
+    with closing(sqlite3.connect(vm.data / "mcp/access.sqlite3")) as db, db:
+        db.execute("UPDATE invites SET used_at = ? WHERE code_hash = ?",
+                   (f"2030-01-0{day}T00:00:00+00:00", hashlib.sha256(code.encode()).hexdigest()))
+
+
+@pytest.mark.parametrize("elsewhere", [False, True])
+def test_the_passphrase_chosen_last_counts_after_a_wrong_copy_too(vm, elsewhere):
+    """The older copy by mistake, then the newest. On a new Mac the newest copy knows more than the machine, on this one less."""
+    older = vm.copy(hours=-10)
+    choose(vm, "reader", "the second passphrase", 1)
+    newest = vm.copy(hours=-5)
+    if elsewhere:
+        new_mac(vm)
+    else:
+        choose(vm, "reader", "the third passphrase", 2)
+    for name in (older, newest):
+        assert restored(vm, name, "start") == 0
+    with access(vm) as store:
+        works = [store.authenticate(handle="reader", passphrase=each) is not None
+                 for each in (PASSPHRASE, "the second passphrase", "the third passphrase")]
+    assert works == [False, elsewhere, not elsewhere]
+
+
+def test_a_code_that_may_have_been_used_since_is_void(vm, capsys):
+    host.main(["invite", "--for", "reader"])
+    code = re.search(r"Invite code: (\S+)", capsys.readouterr().out).group(1)
+    name = vm.copy(hours=-1)
+    sign_ins_lost(vm)
+    with pytest.raises(host.Stop, match="The desk stays off"):
+        restored(vm, name)
+    with access(vm) as store, pytest.raises(ValueError, match="not valid"):
+        store.redeem_invite(code=code, handle="reader", passphrase=NEW)
+
+
+@pytest.mark.parametrize(("since", "named"), [
+    ([("suspend", "newcomer")], ["newcomer"]), ([("graduate", "newcomer")], ["newcomer"]), ([], []),
+    ([("suspend", "newcomer"), ("remove", "newcomer")], []),                   # Nothing is left to be let in.
+    ([("suspend", "reader")], []),                                             # Let in before the copy, so it is shut out in there.
+])
+def test_whoever_was_let_in_after_the_copy_and_shut_out_since_is_named(vm, capsys, since, named):
+    """The copy has them as someone who waits. Not even an ended enrollment is added to it, because one keeps the library from being replaced."""
+    name = vm.copy(hours=-1)
+    assert host.main(["enroll", "resident", "newcomer", "--through", str(LAST_DAY)]) == 0
+    for words in since:
+        vm.typing = ["newcomer"]
+        assert host.main([*words]) == 0
+    capsys.readouterr()
+    assert restored(vm, name) == 0
+    assert re.findall(r"Let in after that copy and shut out since: (.*)\. They appear as waiting now", capsys.readouterr().out) == named
+    assert "newcomer" not in vm.standing() and vm.active == SERVING
+
+
+@pytest.mark.parametrize("leave", [lambda vm: owner_deletes(vm, "reader"), lambda vm: operator("remove", "--handle", "reader")])
+def test_a_new_machine_knows_no_deletion_from_before_its_first_start(vm, capsys, leave):
+    """The newest copy, and later an older one. Whoever left between the two is marked only on the old Mac."""
+    older = vm.copy(hours=-20)
+    leave(vm)
+    newest = vm.copy(hours=-10)
+    new_mac(vm)
+    assert restored(vm, newest, "start") == 0 and vm.words("reader") is None and vm.words("second")
+    capsys.readouterr()
+    for _ in range(2):
+        with pytest.raises(host.Stop, match="The desk stays off"):
+            restored(vm, older)
+        said = capsys.readouterr().out
+        assert "removed since then could come in again" in said and "Whoever deleted their records" in said
+    vm.typing = ["start"]
+    assert host.main(["start"]) == 0
+    assert restored(vm, vm.copy()) == 0         # A copy it made itself. It has marked everything since then.
+
+
+def test_a_copy_from_before_anyone_registered_asks_nothing(vm):
+    new_mac(vm)
+    name = vm.copy(hours=-1)                    # Older than the first mark could be, but it holds nobody who could have left.
+    with access(vm) as store:
+        store.redeem_invite(code=store.create_invite(), handle="first", passphrase=PASSPHRASE)
+    assert restored(vm, name) == 0 and vm.active == SERVING and not vm.handles()
+
+
 def damaged(vm) -> None:
     (vm.data / COMMON_DATABASE_FILENAME).write_bytes(b"this was a database once " * 200)
 
 
 def lost(vm) -> None:
     (vm.data / COMMON_DATABASE_FILENAME).unlink()
+
+
+def sign_ins_lost(vm) -> None:
+    (vm.data / "mcp/access.sqlite3").write_bytes(b"this was a database once " * 200)
 
 
 def one_unknown(vm) -> None:
@@ -314,7 +480,7 @@ def older_release(vm) -> None:
     vm.fails.add("vademecum.recovery")
 
 
-@pytest.mark.parametrize("state", [new_mac, damaged, lost, one_unknown, older_release])
+@pytest.mark.parametrize("state", [new_mac, damaged, lost, sign_ins_lost, one_unknown, older_release])
 def test_what_the_machine_cannot_know_keeps_the_desk_off_until_the_operator_has_seen_to_it(vm, capsys, state):
     name = vm.copy(hours=-1)
     state(vm)
@@ -322,10 +488,12 @@ def test_what_the_machine_cannot_know_keeps_the_desk_off_until_the_operator_has_
         with pytest.raises(host.Stop, match="The desk stays off"):
             restored(vm, name)
         said = capsys.readouterr().out
-        assert "could come in again" in said and "Whoever deleted their records since then has them back" in said
+        assert "could come in again" in said and "Whoever deleted their records or a passkey since then may have them back" in said
+        assert "Whoever got a new passphrase since then may have the old one again" in said
         assert not vm.active and vm.words("reader") == "the words of reader"
     assert host.main(["status"]) == 1 and "A restore is not finished" in capsys.readouterr().out
     assert host.main(["suspend", "second"]) == 0             # What the text asks for works while the desk is off.
+    assert host.main(["invite", "--for", "reader"]) == 0
     with pytest.raises(host.Stop, match="The desk stays off"):
         host.main(["start"])
     assert not vm.active
@@ -359,7 +527,7 @@ def test_a_restore_cut_off_anywhere_leaves_the_old_records_or_is_completed(vm, t
     owner_deletes(vm, "second")
     # Both work on the unpacked copy only. The tests above run them.
     monkeypatch.setattr(vm.backup, "end_sessions", lambda place: None)
-    monkeypatch.setattr(vm.backup, "ended_since", lambda place, made: {"deletions": 0, "endings": 0, "holds": 0, "known": True})
+    monkeypatch.setattr(vm.backup, "ended_since", lambda place, made: {"deletions": 0, "endings": 0, "holds": 0, "shut_out": [], "known": True})
     before, ready = everything(vm), 0
 
     def whole() -> None:
@@ -384,7 +552,7 @@ def test_a_restore_cut_off_anywhere_leaves_the_old_records_or_is_completed(vm, t
 
 
 def half_moved(vm, name: str) -> None:
-    """A restore that ended while the records were on their way out."""
+    """A restore that ended while the records were on their way out. The operator is told what completes it."""
     def rename(source, target):
         if source.name == "mcp":
             raise SystemExit("cut off")
@@ -392,9 +560,9 @@ def half_moved(vm, name: str) -> None:
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(vm.backup.os, "rename", rename)
-        with pytest.raises(SystemExit, match="cut off"):
-            vm.backup.main(["restore", name])
-    vm.active.clear()
+        with pytest.raises(host.Stop, match=r"cut off(?s:.*)Run \./scripts/host\.sh start\. It finishes that"):
+            restored(vm, name)
+    assert not vm.active
 
 
 def test_nothing_opens_or_copies_records_that_are_half_moved(vm):
@@ -418,6 +586,53 @@ def test_start_completes_a_restore_that_was_cut_off_and_a_deploy_waits_for_it(vm
     assert host.main(["start"]) == 0
     assert vm.words("reader") == "the words of reader" and vm.active == SERVING
     assert f"Restored {name}" in capsys.readouterr().out
+
+
+def test_a_restore_left_with_ctrl_c_says_what_completes_it(vm, monkeypatch):
+    def left(action: str, *_, **__) -> str:
+        if action == "restore":
+            raise KeyboardInterrupt
+        return "opened"
+
+    monkeypatch.setattr(host, "copies", left)
+    with pytest.raises(host.Stop, match=r"may still be moving the records\.\nRun \./scripts/host\.sh start"):
+        restored(vm, vm.copy())
+    assert not vm.active                        # In the machine it goes on.
+
+
+def test_whatever_moves_the_records_has_them_to_itself(vm):
+    """The nightly copy, an enrollment and a library change take the same lock."""
+    name = vm.copy(hours=-1)
+    new_mac(vm)
+    with pytest.raises(host.Stop, match="The desk stays off"):
+        restored(vm, name)
+    vm.typing = ["start"]
+    assert host.main(["start"]) == 0
+    steps = [line for line in vm.ran if "backup.py " in line and "backup.py test" not in line]
+    assert [line.partition("backup.py ")[2].split()[0] for line in steps] == ["restore", "finish", "settled"]
+    assert all(f" flock --exclusive --wait 180 {host.DATA} /usr/bin/python3 " in line for line in steps)
+
+
+def test_the_desk_stays_off_while_a_restore_is_still_at_work(vm, monkeypatch, capsys):
+    """It goes on when its window is closed or the connection is lost. What someone writes meanwhile would be moved aside."""
+    def connection_lost(_):
+        vm.locked = True
+        raise SystemExit("Connection to 127.0.0.1 closed.")
+
+    name = vm.copy(hours=-1)
+    with monkeypatch.context() as patch:
+        patch.setattr(vm.backup, "main", lambda words: connection_lost(words) if words[0] == "restore" else 0)
+        with pytest.raises(host.Stop, match=r"Connection to .* closed(?s:.*)Run \./scripts/host\.sh start"):
+            restored(vm, name)
+    assert not vm.active
+    with pytest.raises(host.Stop, match="may still be at work in the machine, so the desk was not started"):
+        host.main(["start"])
+    assert not vm.active and "The desk is on" not in capsys.readouterr().out
+    vm.locked = False
+    vm.ran.clear()
+    assert host.main(["start"]) == 0 and vm.active == SERVING
+    waited, looked = (next(n for n, line in enumerate(vm.ran) if part in line) for part in (f"{host.DATA} true", "/.restoring"))
+    assert waited < looked                      # What the restore left for the operator is there only when it has ended.
 
 
 def test_a_restore_that_fails_says_whether_anything_was_moved(vm, monkeypatch):

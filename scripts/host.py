@@ -7,6 +7,7 @@
   ./scripts/host.sh open                       use it from this Mac only, while it has no public address
   ./scripts/host.sh tunnel                     give it its public address, through Tailscale
   ./scripts/host.sh offline                    take the public address away at once
+  ./scripts/host.sh setting                    contact, terms and switches, and how to change them
   ./scripts/host.sh invite 5                   five messages to send, each with a code for one new person
   ./scripts/host.sh invite --for HANDLE        a code for someone who lost their passphrase
   ./scripts/host.sh people                     who waits to be let in, who is in, and until when
@@ -59,6 +60,7 @@ from tempfile import TemporaryDirectory
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
+from deploy.vm import backup as copier
 from deploy.vm import library as transfer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -122,11 +124,11 @@ def as_vademecum(*command: str, **options) -> subprocess.CompletedProcess:
         "-p", "IPAddressAllow=localhost", "-p", "InaccessiblePaths=-/run/dbus -/run/systemd/resolve", *command, **options)
 
 
-def own(*command: str) -> str:
+def own(*command: str, fine: int = 0) -> str:
     """A command of Vademecum's own. When it refuses, it says why, and that is the whole message."""
     done = as_vademecum(*command, quiet=True, check=False)
-    if done.returncode:
-        reason = done.stderr.decode(errors="replace").strip()
+    if done.returncode not in (0, fine):
+        reason = (done.stderr or done.stdout).decode(errors="replace").strip()
         if "invalid choice" in reason:
             reason = "The release in the machine is older than this command. Run ./scripts/host.sh deploy first."
         raise Stop(reason or "That did not work. If a copy or another change is at work in the machine, try again in a few minutes.")
@@ -141,11 +143,11 @@ def app(module: str, *arguments: str, lock: str = "--shared") -> str:
     return own(*command)
 
 
-def copies(*arguments: str) -> str:
+def copies(*arguments: str, fine: int = 0) -> str:
     step = ("/usr/bin/python3", "-I", "/opt/vademecum/bin/backup.py", *arguments)
     if arguments[0] != "test":                    # What moves records waits for a nightly copy or an enrollment to end.
         step = ("flock", "--exclusive", "--wait", "180", DATA, *step)
-    return own(*step).rstrip()
+    return own(*step, fine=fine).rstrip()
 
 
 def services(action: str) -> None:
@@ -154,6 +156,10 @@ def services(action: str) -> None:
     inside("systemctl", action, *names, quiet=True)
     if action == "start" and not answers():
         raise Stop("The desk did not start. Look with: limactl shell vademecum sudo journalctl -u vademecum-api -u vademecum-gateway -n 40")
+
+
+def active(unit: str = "vademecum-gateway") -> bool:
+    return told("systemctl", "is-active", unit, check=False) == "active"
 
 
 def answers() -> bool:
@@ -264,8 +270,9 @@ def boot() -> None:
 
 def start() -> None:
     boot()
-    # A restore goes on when its window is closed. The desk must not start on records that are being moved.
-    inside("flock", "--exclusive", "--wait", "180", DATA, "true", quiet=True, check=False)
+    if not at_rest():
+        raise Stop("A restore or another change may still be at work in the machine, so the desk was not started.\n"
+                   "Run ./scripts/host.sh start again in a few minutes.")
     if unfinished():
         say(copies("finish"))
         reopen()
@@ -338,8 +345,10 @@ def deploy(revision: str) -> None:
         (release / "RELEASE").write_text(f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{revision}\n")
         send(release, "/root/release")
     say("Installing it in the machine. The first time also downloads the podcast voices, about 360 MB.")
-    inside("bash", "/root/release/release.sh")
+    installed = inside("bash", "/root/release/release.sh", check=False).returncode == 0
     inside("rm", "-rf", "/root/release", quiet=True)
+    if not installed:
+        raise Stop("The installation did not finish. The lines above say why, and ./scripts/host.sh status shows which release runs.")
 
 
 def lock() -> None:
@@ -408,6 +417,7 @@ LIBRARY_TOTALS = (
     "SELECT count(*), coalesce(sum(status='active'),0), coalesce(sum(status='held'),0),"
     " (SELECT count(*) FROM context_passages) FROM knowledge_documents"
 )
+WAITING = "SELECT count(*) FROM source_proposals WHERE status = 'proposed'"
 ENROLLED = ("Someone is enrolled in the hosted copy. A newer copy would undo what they have done.\n"
             "Add sources in its browser desk instead.")
 RELEASED = ("import json; from vademecum.db import common_migrations_dir; from vademecum.db.migrate import discover; "
@@ -480,7 +490,7 @@ def library(replace: bool = False) -> None:
         raise Stop("The desk restarted but the hosted counts differ from the snapshot. Check the library before using it.")
     say(f"The hosted library has {library_summary(actual[0])}.")
     say("The library on this Mac was only read. From now on the hosted copy is the one residents' bundles come from.")
-    say("Next: ./scripts/host.sh open, then ./scripts/host.sh invite for your own director account.")
+    say("Next: ./scripts/host.sh backup, while nobody is enrolled. Then ./scripts/host.sh open, and invite for your own director account.")
 
 
 def library_summary(counts: list[int]) -> str:
@@ -602,14 +612,39 @@ def each(handles: list[str], step: Callable[[str], None]) -> int:
     return failed
 
 
-def enroll(role: str, handles: list[str], through: str | None) -> int:
+FIRST = ("Nobody is enrolled yet. The first enrollment, also your own, ends the chance to send a newer library from this Mac.\n"
+         "Finish the library first, send it, and run ./scripts/host.sh backup. See docs/hosting.md, Before the first enrollment.")
+
+
+def enroll(role: str, handles: list[str], through: str | None, yes: bool = False) -> int:
+    from vademecum.db import COMMON_DATABASE_FILENAME as FILENAME
+
     need_running()
     if role == "resident" and not through:
         raise Stop("Give a resident's last day, for example --through 2027-06-30")
+    known, doubts = {person.handle: person for person in everyone()}, []
+    if not asked(FILENAME, BUILT_ON)[0][0]:
+        doubts.append(FIRST)
+    directors = [handle for handle, person in known.items() if person.role == "director" and person.status != "graduated"]
+    new = [handle for handle in handles if handle not in directors]
+    if role == "director" and new and len(directors + new) > 1:
+        doubts.append(f"This makes {len(directors + new)} directors: {', '.join(directors + new)}. A director can change the library for "
+                      "everyone, and a role stays for good.")
+    if doubts and not yes:
+        say("\n".join(doubts))
+        if not typed("yes"):
+            raise Stop("Nobody was enrolled.")
 
     def let_in(handle: str) -> None:
-        app("vademecum.pilot", "--site", SITE, "enroll", "--role", role, "--handle", handle,
-            *(["--through", through] if through else []))
+        try:
+            app("vademecum.pilot", "--site", SITE, "enroll", "--role", role, "--handle", handle,
+                *(["--through", through] if through else []))
+        except Stop:
+            if handle not in known or known[handle].role in ("", role):
+                raise
+            raise Stop(f"This is a {known[handle].role} already, and a role stays for good. To change it, run ./scripts/host.sh remove "
+                       f"{handle} (deletes their records) or ./scripts/host.sh suspend {handle} (they choose a new handle), and send a "
+                       "new code with ./scripts/host.sh invite.") from None
         say(f"{handle} is in as a {role}{f', through {through}' if through else ''}. They can use the desk now.")
 
     return each(handles, let_in)
@@ -643,18 +678,23 @@ def remove(handle: str) -> None:
     say("They can save their own records first, in the desk. The desk is off for a few seconds meanwhile.")
     if not typed(handle):
         raise Stop("Nothing changed.")
-    serving = told("systemctl", "is-active", "vademecum-gateway", check=False) == "active"
-    services("stop")
+    serving = active()
     try:
+        services("stop")
         # No copy may begin meanwhile. It would be newer than the mark of this removal and still hold the sign-in.
         app("vademecum.pilot", "--site", SITE, "remove", "--handle", handle, lock="--exclusive")
-    except Stop as reason:
-        raise Stop(f"{reason}\nRun the same command again. It goes on where this one stopped.") from None
+    except (Stop, KeyboardInterrupt) as reason:
+        raise Stop(f"{str(reason) or 'The removal may not be finished.'}\n"
+                   "Run the same command again. It goes on where this one stopped.") from None
     finally:
         if serving:
             services("start")
-    say(f"{handle} is removed. Copies may still hold their records until {date.today() + timedelta(days=HELD)}, if this Mac makes")
-    say("one every week. A disk that is not plugged in keeps them until the next backup reaches it, and Time Machine for longer.")
+    today = date.today()
+    say(f"{handle} is removed. Copies on this Mac may hold their records until {today + timedelta(days=HELD)}, if it makes one every week.")
+    say(f"A second disk keeps them until a backup reaches it after {today + timedelta(days=KEEP_DAYS + 1)}, and Time Machine keeps")
+    say("encrypted ones for longer.")
+    if copier.without(newest_inside()):
+        say("While ./scripts/host.sh status says that someone's records are damaged, the last copy with those stays longer than that.")
 
 
 def typed(word: str) -> bool:
@@ -705,15 +745,29 @@ def tailscale() -> dict:
     return json.loads(told("tailscale", "status", "--json", "--peers=false", check=False) or "{}")
 
 
-def tunnel(name: str) -> None:
+def same_name(given: str, wanted: str) -> None:
+    """Tailscale gives a second machine of one name a number, and so an address that no link and no assistant knows."""
+    if given == wanted:
+        return
+    older = ""
+    if re.fullmatch(rf"{re.escape(wanted)}-\d+", given):
+        older = (f"Tailscale still lists an older machine named {wanted}. Remove it at https://login.tailscale.com/admin/machines,\n"
+                 f"give this one the name {wanted} there, and run ./scripts/host.sh tunnel again.\n")
+    raise Stop(f"Nothing was published. Tailscale calls this machine {given} and not {wanted}, so it would get another address.\n"
+               f"{older}To use the name {given} all the same, run ./scripts/host.sh tunnel --name {given}")
+
+
+def tunnel(name: str | None) -> None:
     need_running()
+    if unfinished():
+        raise Stop("A restore is not finished. Run ./scripts/host.sh start first.")
     if not asked("vademecum-common.sqlite3", "SELECT 1 FROM site_residents WHERE role = 'director' AND status = 'active'"):
         raise Stop("Make your own director account first, while only this Mac can reach the desk: ./scripts/host.sh open")
     inside("bash", "-s", input=(KIT / "tunnel.sh").read_bytes(), quiet=True)
     if tailscale().get("BackendState") != "Running":
         say(POLICY)
         say("Then open the link below, sign in to Tailscale and approve the machine. This waits for you.")
-        joined = inside("tailscale", "up", f"--advertise-tags={TAG}", f"--hostname={name}", "--ssh=false", "--accept-routes=false",
+        joined = inside("tailscale", "up", f"--advertise-tags={TAG}", f"--hostname={name or NAME}", "--ssh=false", "--accept-routes=false",
                         "--accept-dns=false", "--netfilter-mode=off", check=False)
         if joined.returncode:
             raise Stop("Tailscale did not let the machine in. Check step 1, then run ./scripts/host.sh tunnel again.")
@@ -721,6 +775,7 @@ def tunnel(name: str) -> None:
     host = (me.get("DNSName") or "").rstrip(".")
     if not host or not {"funnel", "https"} <= set(me.get("CapMap") or {}):
         raise Stop(f"{POLICY}\nTailscale does not allow the public address yet. Then run ./scripts/host.sh tunnel again.")
+    same_name(host.partition(".")[0], name or me.get("HostName") or NAME)     # The second is what it was called when it joined.
     address = f"https://{host}"
     publish_as(address)
     inside("tailscale", "funnel", "--bg", "--yes", "8766", quiet=True)
@@ -737,8 +792,8 @@ def tunnel(name: str) -> None:
 def publish_as(address: str) -> None:
     """The one address the desk answers to, signs people in at and tells assistants about."""
     inside("sed", "-i", f"s|^VADEMECUM_MCP_PUBLIC_URL=.*|VADEMECUM_MCP_PUBLIC_URL={address}|", SETTINGS, quiet=True)
-    inside("systemctl", "restart", "vademecum-gateway", quiet=True)
-    if not answers():
+    inside("systemctl", "try-restart", "vademecum-gateway", quiet=True)      # A desk that is off stays off. A restore may be at work.
+    if active() and not answers():
         raise Stop("The desk did not start with its new address.")
 
 
@@ -753,13 +808,21 @@ def reachable(host: str) -> bool:
 
 def offline() -> None:
     need_running()
-    inside("tailscale", "funnel", "--https=443", "off", quiet=True, check=False)
-    if "proxy" in told("tailscale", "funnel", "status", check=False):
-        raise Stop("The public address is still on. Stop the machine instead: ./scripts/host.sh stop")
+    known = answering()
+    if known:
+        inside("tailscale", "funnel", "--https=443", "off", quiet=True, check=False)
+        answer = inside("tailscale", "funnel", "status", quiet=True, check=False)
+        if b"proxy" in answer.stdout:
+            raise Stop("The public address is still on. Stop the machine instead: ./scripts/host.sh stop")
+        # Tailscale comes with the first public address. A machine that never had one cannot answer and need not.
+        known = not answer.returncode or f"PUBLIC_URL={LOCAL}" in told("cat", SETTINGS, check=False)
+    if not known:
+        raise Stop("The machine does not say whether the public address is off. Stop it instead: ./scripts/host.sh stop")
     say("The public address is off. Records and accounts are untouched. ./scripts/host.sh tunnel turns it on again.")
     if public_address() != LOCAL:
         publish_as(LOCAL)
-    say("You can still use the desk from this Mac: ./scripts/host.sh open")
+    say("You can still use the desk from this Mac: ./scripts/host.sh open" if active()
+        else "The desk is off too. ./scripts/host.sh start turns it on for this Mac.")
 
 
 def reached(host: str) -> bool:
@@ -798,7 +861,7 @@ def survey(row: Callable[[str, str], None]) -> dict[str, str]:
                            "Update them, run ./scripts/host.sh lock and then ./scripts/host.sh deploy")
     changes = changing()
     for unit, name in (("vademecum-api", "Records and library"), ("vademecum-gateway", "Desk and assistant")):
-        serving = told("systemctl", "is-active", unit, check=False) == "active"
+        serving = active(unit)
         row(name, "running" if serving else "NOT RUNNING")
         if not serving and not changes:             # A library change stops them for a moment.
             look[unit] = f"{name}: not running. Run ./scripts/host.sh start"
@@ -813,6 +876,9 @@ def survey(row: Callable[[str, str], None]) -> dict[str, str]:
     else:
         try:
             row("Library", library_summary(asked(transfer.LIBRARY.name, LIBRARY_TOTALS)[0]))
+            if waiting := asked(transfer.LIBRARY.name, WAITING)[0][0]:
+                row("New material", f"{waiting} note{'' if waiting == 1 else 's'} on library texts wait{'s' if waiting == 1 else ''} "
+                                    "for you or your assistant")
         except Stop:
             row("Library", "counts unavailable. Check the release and services.")
     address = public_address()
@@ -823,17 +889,21 @@ def survey(row: Callable[[str, str], None]) -> dict[str, str]:
         row("Public address", f"{address}  {'answers from outside' if on else 'DOES NOT ANSWER from outside'}")
         if not on:
             look["address"] = "The public address does not answer. If this Mac is online, run ./scripts/host.sh tunnel"
-    here, there = shutil.disk_usage(Path.home()).free, int(told("df", "-B1", "--output=avail", "/").split()[-1])
-    row("Free disk", f"{there / 1024**3:.1f}G in the machine, {here / 1024**3:.0f}G on this Mac")
+    here, there = shutil.disk_usage(Path.home()).free, re.search(r"\d+", told("df", "-B1", "--output=avail", "/", check=False))
+    inner = f"{int(there.group()) / 1024**3:.1f}G" if there else "unknown"
+    row("Free disk", f"{inner} in the machine, {here / 1024**3:.0f}G on this Mac")
     if here < LOW:
         look["mac disk"] = "This Mac's disk is nearly full. The machine fails when it is. Make room."
-    if there < 2 * 1024**3:
+    if there and int(there.group()) < 2 * 1024**3:
         look["disk"] = ("The machine's own disk is nearly full. Make it larger: ./scripts/host.sh stop, then "
                         "limactl edit --set '.disk=\"40GiB\"' vademecum, then ./scripts/host.sh start")
     nightly = newest_inside()
     row("Newest copy", f"in the machine {nightly or 'none'}")
     if age(nightly) > 2:
         look["nightly"] = "The machine has no copy from the last two days. Run ./scripts/host.sh backup"
+    if short := copier.without(nightly):          # Under the number, so that the watch also tells when it grows.
+        look[f"damaged {short}"] = (f"The newest copy is not complete.{copier.lacking(short)} "
+                                    f"Run ./scripts/host.sh backup to see whether that is still so. {DAMAGED}")
     sealed = newest_sealed()
     row("", f"on this Mac    {sealed.name if sealed else 'none'}")
     if sealed is None or age(sealed.name) > 8:
@@ -861,6 +931,107 @@ def status() -> int:
     for text in look.values():
         row("LOOK", text)
     return 1 if look else 0
+
+
+# --- settings -------------------------------------------------------------------------------
+
+
+class Choice(NamedTuple):
+    variable: str
+    about: str
+    first: str = ""                               # Only a switch has this: what comes before anyone turns it on.
+
+
+# Nothing else in the settings file can be changed from here.
+CHOICES = {
+    "contact": Choice("VADEMECUM_SUPPORT_CONTACT", "Whom residents can ask: an email address, a phone number or a web address. "
+                      "Shown on the sign-in pages and the desk."),
+    "terms": Choice("VADEMECUM_TERMS_URL", "The https address of the program's own terms. Shown in the same places."),
+    "topics": Choice("VADEMECUM_REVIEW_TOPICS_ENABLED", "The weekly list of topics that residents share.",
+                     "The director has to approve the list of topics before residents see it. See docs/hosted-pilot.md."),
+    "questions": Choice("VADEMECUM_QUESTIONS_ENABLED", "Short practice questions on a finished bundle.",
+                        "They need a trial with real assistants before residents get them. See docs/hosted-pilot.md."),
+}
+
+
+def choices() -> dict[str, Choice]:
+    """Those that the settings file of this version names."""
+    named = (KIT / "vademecum.env").read_text()
+    return {name: choice for name, choice in CHOICES.items() if choice.variable in named}
+
+
+def fitting(name: str, text: str) -> str:
+    """What to write for this value. Whatever the services would ignore or read differently is refused."""
+    from vademecum.config import web_address
+
+    value = text.strip()
+    if CHOICES[name].first:
+        if value not in ("on", "off", ""):
+            raise Stop("Write on or off. Nothing changed.")
+        return "true" if value == "on" else ""
+    if not value.isprintable() or len(value) > 300 or re.search(r"[<>\"'\\]", value):
+        raise Stop("This is too long, or it has a line break, a quotation mark or another sign that does not belong there. "
+                   "Nothing changed.")
+    if value and (name == "terms" or "://" in value) and not web_address(value):
+        raise Stop("Write only the web address, with https:// at its beginning. Nothing changed.")
+    return value
+
+
+def shown(name: str, value: str) -> str:
+    if CHOICES[name].first:
+        return "on" if value.lower() in ("true", "1", "on", "yes") else "off"
+    return value or "not set"
+
+
+def written(text: str, variable: str) -> str:
+    """The value in the settings file as the services read it: the last of several, and without quotes around it."""
+    return (re.findall(rf"^[ \t]*{variable}[ \t]*=(.*)", text, re.MULTILINE) or [""])[-1].strip().strip("\"'")
+
+
+def write(variable: str, value: str) -> None:
+    """This one setting and no other. When the connection is lost on the way, the file stays as it was."""
+    text = re.sub(rf"^[ \t]*{variable}[ \t]*=.*\n?", "", told("cat", SETTINGS) + "\n", flags=re.MULTILINE)
+    data, new = (text + (f"{variable}={value}\n" if value else "")).encode(), f"{SETTINGS}.new"
+    step = f"cat > {new} && [ $(wc -c < {new}) -eq {len(data)} ] && chmod 0644 {new} && mv {new} {SETTINGS}"
+    inside("bash", "-c", step, input=data, quiet=True)
+
+
+def restarted() -> bool:
+    """Whether the desk answers with the settings as they are now. The API and the gateway read them when they start."""
+    inside("systemctl", "restart", "vademecum-api", "vademecum-gateway", quiet=True, check=False)
+    return answers()
+
+
+def setting(name: str | None, value: str | None) -> None:
+    from vademecum_mcp.auth.pages import contact_link
+
+    need_running()
+    text = told("cat", SETTINGS)
+    if name is None or value is None:
+        for one, choice in choices().items():
+            say(f"{one:<10} {shown(one, written(text, choice.variable))}\n{'':<10} {choice.about}")
+        say('\nTo change one: ./scripts/host.sh setting contact "name@example.org". Empty quotes "" remove it. A switch takes on or off.')
+        return
+    choice, value = CHOICES[name], fitting(name, value)
+    old = written(text, choice.variable)
+    if value == old:
+        say("It is set like that already. Nothing changed.")
+        return
+    # Both stop the desk and start it again themselves. A restart meanwhile would open records that are being moved.
+    if inside("flock", "--shared", "--wait", "180", DATA, "true", quiet=True, check=False).returncode or unfinished():
+        raise Stop("A restore or a change of the library is not finished. Nothing changed. Run ./scripts/host.sh status")
+    if value and choice.first:
+        say(choice.first)
+    say("Restarting the desk. It is off for a few seconds.")
+    write(choice.variable, value)
+    if not restarted():
+        write(choice.variable, old)
+        back = restarted()
+        raise Stop("The desk did not start with it, so the old value is back."
+                   + ("" if back else " It does not start with that one either. Run ./scripts/host.sh status"))
+    say(f"Done. {name}: {shown(name, value)}")
+    if name == "contact" and value and "<a " not in contact_link(value):
+        say("Residents see it as plain words and not as a link, because it is no email address, phone number or https address.")
 
 
 # --- the watch --------------------------------------------------------------------------------
@@ -928,18 +1099,22 @@ def watch_now() -> None:
     signal.signal(signal.SIGALRM, out_of_time)
     signal.setitimer(signal.ITIMER_REAL, 20 * 60, 60)  # Then every minute, because what follows a copy that hangs can hang too.
     with alone(wait=False) as free:
+        last = last_round()
+        before, at = last["look"], f"{datetime.now():%Y-%m-%d %H:%M}"
         try:
-            if not free or (answering() and changing()):
+            if free and not (answering() and changing()):
+                look = round_of_checks()
+            elif late := overdue():
+                look, at = dict.fromkeys(before, "") | late, last["at"]         # Nothing was looked at.
+            else:
                 return
-            look = round_of_checks()
         except Exception as fault:  # Whatever it is, nobody else would hear of it.
             look = {"watch": f"The watch could not finish its round. {fault}"}
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
-        before = last_round()["look"]
         if set(look) != set(before):
             notify(news(look, before))
-        remember("watch.json", {"at": f"{datetime.now():%Y-%m-%d %H:%M}", "look": sorted(look)})
+        remember("watch.json", {"at": at, "look": sorted(look)})
 
 
 def news(look: dict[str, str], before: list[str]) -> str:
@@ -956,7 +1131,7 @@ def round_of_checks() -> dict[str, str]:
     newest, failed = newest_sealed(), {}
     if newest and age(newest.name) > 7 and answering():
         try:
-            backup()
+            backup(fresh=False)                   # What fails is tried again every 15 minutes. New ones would fill the machine.
         except (Stop, OSError) as reason:
             failed = {"copy": f"The weekly copy did not work: {reason}"}
     look = survey(lambda *_: None)
@@ -970,6 +1145,17 @@ def out_of_time(*_) -> None:
     raise Stop("The hosted machine did not answer for 20 minutes. Run ./scripts/host.sh stop, then ./scripts/host.sh start")
 
 
+def overdue() -> dict[str, str]:
+    """A watch that is set up but has not looked for a day. It keeps away from a command that only waits for an answer, too."""
+    if not AGENT.exists():
+        return {}
+    at = last_round()["at"] or f"{datetime.fromtimestamp(AGENT.stat().st_mtime):%Y-%m-%d %H:%M}"
+    if datetime.now() - datetime.fromisoformat(at) < timedelta(days=1):
+        return {}
+    return {"late": f"The watch has not looked since {at}. If this Mac was off or asleep, wait a few minutes. Otherwise close the window "
+                    "in which a ./scripts/host.sh command still waits for an answer."}
+
+
 def watching(row: Callable[[str, str], None]) -> dict[str, str]:
     """Whether the watch is on. It may have been set up from another folder than this one."""
     if not AGENT.exists():
@@ -981,7 +1167,7 @@ def watching(row: Callable[[str, str], None]) -> dict[str, str]:
         return {"watch": f"The watch belongs to a folder that is gone: {folder}. Run ./scripts/host.sh watch --on here"}
     if not launchctl("print", f"gui/{os.getuid()}/{AGENT.stem}"):
         return {"watch": "The watch is set up, but macOS does not run it. Run ./scripts/host.sh watch --on"}
-    return {}
+    return overdue()
 
 
 @contextmanager
@@ -1071,7 +1257,7 @@ def unseal(key: bytes, name: str, sealed: bytes) -> bytes:
         if not sealed.startswith(SEAL):
             raise InvalidTag
         return AESGCM(key).decrypt(sealed[start:start + 12], sealed[start + 12:], name.encode())
-    except InvalidTag:
+    except (InvalidTag, ValueError):              # The second when only a few bytes are left of it.
         raise Stop("That copy was changed, renamed, or sealed with another key.") from None
 
 
@@ -1083,6 +1269,26 @@ def newest_sealed() -> Path | None:
     return max(BACKUPS.glob("vademecum-*.sealed"), default=None)
 
 
+def copy_inside() -> str:
+    """Have the machine make a copy now, and return its name. One that lacks someone's damaged records counts, and says so in its name."""
+    before = newest_inside()
+    if inside("systemctl", "start", "vademecum-backup", quiet=True, check=False).returncode:
+        ended = told("systemctl", "show", "--property=ExecMainStatus", "--value", "vademecum-backup")
+        # The code is that of an earlier copy when this one did not even begin. Then there is no new one.
+        if ended != str(copier.LEFT_OUT) or newest_inside() == before:
+            raise Stop("The machine could not make a copy. Look with: limactl shell vademecum sudo journalctl -u vademecum-backup -n 20")
+    return newest_inside()
+
+
+def complete(name: str) -> bool:
+    """Whether a copy holds everyone's records. One that does not is never handed over without a word."""
+    short = copier.lacking(copier.without(name))
+    if short:
+        row("LOOK", f"That copy is not complete.{short} {DAMAGED}")
+    return not short
+
+
+DAMAGED = "What to do is in docs/hosting.md under Someone's records are damaged."
 ALSO = "also.json"  # Beside the copies: the folder for a second one, and the last that arrived there.
 
 
@@ -1093,10 +1299,11 @@ def second() -> dict | None:
         return None
 
 
-def backup(also: Path | None = None, only_here: bool = False) -> int:
+def backup(also: Path | None = None, only_here: bool = False, fresh: bool = True) -> int:
     need_running()
-    inside("systemctl", "start", "vademecum-backup", quiet=True)
-    name, key = newest_inside(), seal_key(make=True)
+    key, name = seal_key(make=True), newest_inside()  # The key first. Without it a new copy would only take up room.
+    if fresh or age(name) > 1:
+        name = copy_inside()
     sealed = seal(key, name, inside("cat", f"{COPIES}/{name}", quiet=True).stdout)
     BACKUPS.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
@@ -1104,16 +1311,17 @@ def backup(also: Path | None = None, only_here: bool = False) -> int:
     except OSError as fault:
         raise Stop(f"The copy could not be written to this Mac: {fault.strerror or fault}. The one in the machine is there.") from None
     say(f"An encrypted copy is in {BACKUPS / name}.sealed ({len(sealed) / 1e6:.1f} MB). Its key is in this Mac's Keychain.")
-    before = second()
+    fault, before = 0 if complete(name) else 1, second()
     if only_here:
         (BACKUPS / ALSO).unlink(missing_ok=True)
-        say("From now on that is the only place." + (f" The copies in {before['folder']} stay there." if before else ""))
+        kept = f" The copies in {before['folder']} stay there until you delete them." if before else ""
+        say(f"From now on that is the only place.{kept}")
     elif also or before:
-        return put_second(also or Path(before["folder"]), name, sealed, key)
-    return 0
+        return put_second(also or Path(before["folder"]), name, sealed, key) or fault
+    return fault
 
 
-def put(folder: Path, name: str, sealed: bytes, key: bytes) -> None:
+def put(folder: Path, name: str, sealed: bytes, key: bytes, keep: int = KEEP_AT_LEAST) -> None:
     """One copy in a folder. It counts once it was read back and opened. Old ones go after that."""
     part = folder / "arriving.part"               # Always the same, so the next one replaces what a power cut left.
     try:
@@ -1126,7 +1334,7 @@ def put(folder: Path, name: str, sealed: bytes, key: bytes) -> None:
         os.replace(part, folder / f"{name}.sealed")
     finally:
         part.unlink(missing_ok=True)
-    prune(folder)
+    prune(folder, key, keep)
 
 
 def put_second(folder: Path, name: str, sealed: bytes, key: bytes) -> int:
@@ -1134,26 +1342,32 @@ def put_second(folder: Path, name: str, sealed: bytes, key: bytes) -> int:
     try:
         if not folder.is_dir():
             raise Stop("There is no such folder. Is the disk plugged in?")
-        put(folder, name, sealed, key)
+        if folder.samefile(BACKUPS):              # macOS takes other capitals for the same folder.
+            raise Stop("The first one is in that folder.")
+        put(folder, name, sealed, key, keep=1)    # It is seldom there, and a deleted record must not stay for months.
+        own = folder.stat().st_dev == BACKUPS.stat().st_dev
     except (OSError, Stop) as fault:
-        row("LOOK", f"No second copy went to {folder}. {fault}")
+        row("LOOK", f"No second copy went to {folder}. {getattr(fault, 'strerror', None) or fault}")
         return 1
     remember(ALSO, {"folder": str(folder), "newest": f"{name}.sealed"})
     say(f"The same copy is in {folder}. Every backup puts one there from now on. --only-here stops that.")
+    if own:
+        say("It is on this Mac's own disk and is lost with it, unless something takes it elsewhere, like iCloud Drive.")
     return 0
 
 
 def test_copies() -> int:
     need_running()
-    inside("systemctl", "start", "vademecum-backup", quiet=True)
+    copy_inside()
     say(copies("test"))
     newest = newest_sealed()
     if newest is None:
         say("There is no copy on this Mac yet. Run ./scripts/host.sh backup")
         return 1
     count = compared(unseal(seal_key(make=False), newest.name.removesuffix(".sealed"), newest.read_bytes()))
-    say(f"{newest.name} on this Mac: opened with its key, and all {count} databases are as they were when it was made.")
-    return 0
+    say(f"{newest.name} on this Mac: opened with its key, and all {count} databases are as they were when it was made."
+        f"{copier.lacking(copier.without(newest.name))}")
+    return 1 if copier.without(newest.name) or copier.without(newest_inside()) else 0
 
 
 def compared(packed: bytes) -> int:
@@ -1170,10 +1384,17 @@ def compared(packed: bytes) -> int:
     return len(found)
 
 
-def prune(folder: Path) -> None:
-    limit = time.time() - KEEP_DAYS * 86400
-    for old in sorted(folder.glob("vademecum-*.sealed"))[:-KEEP_AT_LEAST]:
-        if old.stat().st_mtime < limit:
+def prune(folder: Path, key: bytes, keep: int = KEEP_AT_LEAST) -> None:
+    def opened(file: Path) -> io.BytesIO:
+        try:
+            return io.BytesIO(unseal(key, file.name.removesuffix(".sealed"), file.read_bytes()))
+        except Stop:
+            return io.BytesIO()                   # Changed, or from another key. Nobody can count on it.
+
+    limit, kept = time.time() - KEEP_DAYS * 86400, sorted(folder.glob("vademecum-*.sealed"))
+    needed = copier.last_sound(kept, opened)
+    for old in kept[:-keep]:
+        if old.stat().st_mtime < limit and old not in needed:
             old.unlink()
 
 
@@ -1190,9 +1411,10 @@ def restore(name: str) -> None:
         name = source.name.removesuffix(".sealed")
         data = unseal(seal_key(make=False), name, source.read_bytes())
         as_vademecum("bash", "-c", f"cat > '{COPIES}/{Path(name).name}'", input=data, quiet=True)
-    if not re.fullmatch(r"vademecum-\w+\.tar\.gz", name):
+    if not re.fullmatch(r"vademecum-[\w-]+\.tar\.gz", name):
         raise Stop("Choose a file from ./scripts/host.sh status, or a .sealed file on this Mac.")
-    say(copies("test", name))                     # Proven to open before anything is stopped or replaced.
+    # Proven to open before anything is stopped or replaced. If only one resident's database does not, this says so and still asks.
+    say(copies("test", name, fine=copier.UNOPENED))
     say("\nRestoring it replaces every account, record and library change made since.")
     if not typed("restore"):
         raise Stop("Nothing changed.")
@@ -1203,11 +1425,17 @@ def restore(name: str) -> None:
         raise Stop("The machine may still be moving the records.\n"
                    "Run ./scripts/host.sh start. It finishes that and starts the desk.") from None
     except Stop as reason:
-        if unfinished():
-            raise Stop(f"{reason}\nThe restore was cut off. Run ./scripts/host.sh start. It finishes that and starts the desk.") from None
+        if not at_rest() or unfinished():
+            raise Stop(f"{reason}\nThe restore was cut off, or it is still at work in the machine.\n"
+                       "Run ./scripts/host.sh start. It finishes that and starts the desk.") from None
         services("start")                         # Nothing was replaced, so the desk goes on as before.
         raise
     reopen()
+
+
+def at_rest() -> bool:
+    """Waits until nothing moves the records. A restore goes on in there when its window is closed or the connection is lost."""
+    return inside("flock", "--exclusive", "--wait", "180", DATA, "true", quiet=True, check=False).returncode == 0
 
 
 def unfinished() -> bool:
@@ -1220,7 +1448,9 @@ This machine does not know everything that happened after that copy was made. Th
 until you have seen to it.
  - Whoever was suspended, graduated or removed since then could come in again.
    Look with ./scripts/host.sh people, then suspend, graduate or remove them once more.
- - Whoever deleted their records since then has them back. Tell them, so that they can do it again.
+ - Whoever got a new passphrase since then may have the old one again.
+   Make them a new code with ./scripts/host.sh invite --for HANDLE
+ - Whoever deleted their records or a passkey since then may have them back. Tell everyone, so that they can do it again.
  - Sources that were put on hold since then may be in use again. Look in the desk as soon as it is on.
 Press Return to do that first. Type start if there is nothing to do."""
 
@@ -1233,15 +1463,15 @@ def reopen() -> None:
             raise Stop("The desk stays off. When you are done, run ./scripts/host.sh start")
         copies("settled")
     services("start")
-    say("The desk is on. Everyone has to sign in again, with the passphrase they had when the copy was made.")
-    say("Repeat what was added or changed since: people let in or renewed, and sources added or activated.")
+    say("The desk is on. Everyone has to sign in again.")
+    say("Repeat what was added since: people let in or renewed, passkeys, and sources added or activated.")
 
 
 # --- the command line -------------------------------------------------------------------------
 
 
 # These change the machine or its records, one at a time. The watch keeps out of their way.
-ALONE = ("create", "library", "tunnel", "deploy", "start", "backup", "restore", "remove")
+ALONE = ("create", "library", "tunnel", "deploy", "start", "backup", "restore", "remove", "setting")
 
 
 def main(arguments: list[str]) -> int:
@@ -1253,17 +1483,18 @@ def main(arguments: list[str]) -> int:
     for name in ("create", "deploy"):
         commands.add_parser(name).add_argument("--anyway", action="store_true")
     commands.add_parser("library").add_argument("--replace", action="store_true")
-    commands.add_parser("tunnel").add_argument("--name", default=NAME, type=host_name)
+    commands.add_parser("tunnel").add_argument("--name", type=host_name)
     inviting = commands.add_parser("invite").add_mutually_exclusive_group()
     inviting.add_argument("number", nargs="?", default=1, type=how_many)
-    inviting.add_argument("--for", dest="handle", metavar="HANDLE", type=str.lower)
+    inviting.add_argument("--for", dest="handle", metavar="HANDLE", type=as_handle)
     joining = commands.add_parser("enroll")
     joining.add_argument("role", choices=("director", "resident"))
-    joining.add_argument("handles", nargs="+", metavar="HANDLE", type=str.lower)
+    joining.add_argument("handles", nargs="+", metavar="HANDLE", type=as_handle)
     joining.add_argument("--through", type=last_day)
+    joining.add_argument("--yes", action="store_true")     # For scripts. It answers what is asked otherwise.
     for name in ("suspend", "resume", "graduate"):
-        commands.add_parser(name).add_argument("handles", nargs="+", metavar="HANDLE", type=str.lower)
-    commands.add_parser("remove").add_argument("handle", metavar="HANDLE", type=str.lower)
+        commands.add_parser(name).add_argument("handles", nargs="+", metavar="HANDLE", type=as_handle)
+    commands.add_parser("remove").add_argument("handle", metavar="HANDLE", type=as_handle)
     switch = commands.add_parser("watch").add_mutually_exclusive_group(required=True)
     for name in ("--on", "--off", "--now"):
         switch.add_argument(name, action="store_true")
@@ -1272,6 +1503,9 @@ def main(arguments: list[str]) -> int:
     copying.add_argument("--only-here", action="store_true")
     copying.add_argument("--test", action="store_true")
     commands.add_parser("restore").add_argument("file")
+    changing = commands.add_parser("setting")
+    changing.add_argument("name", nargs="?", choices=tuple(choices()))
+    changing.add_argument("value", nargs="?")
     chosen = parser.parse_args(arguments)
     if chosen.command is None:
         parser.print_help()
@@ -1296,7 +1530,7 @@ def act(chosen: argparse.Namespace) -> int | None:
         case "invite":
             return invite(chosen.number, chosen.handle)
         case "enroll":
-            return enroll(chosen.role, chosen.handles, chosen.through)
+            return enroll(chosen.role, chosen.handles, chosen.through, chosen.yes)
         case "suspend" | "resume" | "graduate" as name:
             return member(chosen.handles, {"suspend": "suspended", "resume": "active", "graduate": "graduated"}[name])
         case "remove":
@@ -1307,9 +1541,16 @@ def act(chosen: argparse.Namespace) -> int | None:
             return test_copies() if chosen.test else backup(chosen.also, chosen.only_here)
         case "restore":
             return restore(chosen.file)
+        case "setting":
+            return setting(chosen.name, chosen.value)
         case name:
             return {"check": check, "offline": offline, "people": people, "status": status, "key": key,
                     "lock": lock, "start": start, "stop": stop}[name]()
+
+
+def as_handle(text: str) -> str:
+    """The way Vademecum itself reads one."""
+    return text.strip().lower()
 
 
 def how_many(text: str) -> int:

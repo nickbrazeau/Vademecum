@@ -1,9 +1,12 @@
 #!/bin/bash
 # Installs one release inside the virtual machine (ADR 0047). Runs as root, from the unpacked
-# release. If the new one does not start, the one before it goes back in place.
+# release. One that cannot open everyone's records is not put in use. If the new one does not
+# start, the one before it goes back in place.
 set -euo pipefail
 cd "$(dirname "$0")"
-root=/opt/vademecum
+machine="${VADEMECUM_MACHINE:-}"  # Empty. Only the test that runs this file has a folder in place of the whole machine.
+root="$machine/opt/vademecum"
+copies="$machine/var/backups/vademecum"
 new="$root/releases/$(cat RELEASE)"
 before="$(readlink "$root/current" || true)"
 
@@ -15,10 +18,19 @@ healthy() {
   return 1
 }
 
+newest() { ls -1 "$copies" | grep ^vademecum- | tail -1 || true; }
+
+# Until the switch nothing has changed for anyone.
+stay() {
+  echo "The new release was not put in use, because $1. ${before##*/} stays as it was." >&2
+  exit 1
+}
+
 bash provision.sh
 
 echo "Installing ${new##*/}…"
 rm -rf "$new"
+trap '[ "$(readlink "$root/current" || true)" = "$new" ] || rm -rf "$new"' EXIT  # What is not in use leaves nothing behind.
 install -d "$new"
 python3 -m venv "$new/venv"
 pip() { "$new/venv/bin/python" -m pip --quiet --disable-pip-version-check "$@"; }
@@ -33,7 +45,26 @@ VADEMECUM_PYTHON="$new/venv/bin/python" VADEMECUM_VOICES_DIR="$root/voices" bash
 chmod -R go-w,a+rX "$root/voices"
 
 # The database changes with a release and does not change back, so keep a copy from before.
-[ -z "$before" ] || systemctl start vademecum-backup
+if [ -n "$before" ]; then
+  last="$(newest)"
+  if ! systemctl start vademecum-backup 2>/dev/null; then
+    # 50: someone's damaged records are not in the copy, see backup.py. That must not keep a repair from everyone else.
+    # The code is that of an earlier copy when this one did not even begin. Then there is no new one.
+    if [ "$(systemctl show --property=ExecMainStatus --value vademecum-backup)" != 50 ] || [ "$(newest)" = "$last" ]; then
+      journalctl -u vademecum-backup -n 8 --no-pager -o cat >&2
+      stay "the records could not be copied"
+    fi
+    echo "The copy made just now is not complete. The installation goes on. ./scripts/host.sh status says what to do about it."
+  fi
+  copy="$(newest)"
+  # Each resident's database is brought up to date at their first request, and the health check opens none. So the new release
+  # does it now, in that copy: as Vademecum's own account, which reaches no network and, here, not even the live records.
+  echo "Opening everyone's records in that copy with the new release…"
+  systemd-run --quiet --pipe --wait --collect --uid=vademecum -p "EnvironmentFile=$machine/etc/vademecum/vademecum.env" \
+    -p UMask=0077 -p PrivateTmp=yes -p NoNewPrivileges=yes -p IPAddressDeny=any -p IPAddressAllow=localhost \
+    -p "InaccessiblePaths=-/run/dbus -/run/systemd/resolve $machine/var/lib/vademecum" \
+    /usr/bin/python3 -I "$root/bin/backup.py" test "$copy" "$new/venv/bin/python" || stay "it did not open everyone's records in that copy"
+fi
 ln -sfn "$new" "$root/current"
 systemctl restart vademecum-api vademecum-gateway || true
 if ! healthy; then
@@ -42,7 +73,7 @@ if ! healthy; then
     ln -sfn "$before" "$root/current"
     systemctl restart vademecum-api vademecum-gateway || true
     if healthy; then echo "The new release did not start. ${before##*/} is running again." >&2
-    else echo "Neither release starts. Restore the copy made just now." >&2; fi
+    else echo "Neither release starts. Restore the copy made just now: ./scripts/host.sh restore $copy" >&2; fi
   fi
   exit 1
 fi

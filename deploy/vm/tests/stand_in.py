@@ -3,6 +3,7 @@ computer that runs them, so whatever a test forgets to replace fails here and do
 
 import importlib.util
 import io
+import json
 import os
 import re
 import shutil
@@ -81,7 +82,8 @@ def nothing_real(tmp_path, monkeypatch):
 def founded(tmp_path_factory):
     """A director, two residents with records of their own, and someone who waits to be let in."""
     data, accounts = tmp_path_factory.mktemp("founded") / "records", {}
-    data.mkdir()
+    (data / "deleted").mkdir(parents=True)
+    (data / "deleted/.since").write_text("20260101T000000Z begun\n")         # Long before any copy that a test makes.
     (data / ".hosted-pilot").touch()
     prepare_common_database(data / COMMON_DATABASE_FILENAME)
     with closing(AccessStore(data / "mcp/access.sqlite3")) as store, closing(connect(data / COMMON_DATABASE_FILENAME)) as common:
@@ -134,10 +136,13 @@ class Vm:
         self.settings.write_text(kit("vademecum.env"))
         self.state, self.active = "Running", {"vademecum-api", "vademecum-gateway"}
         self.stuck = False                          # On, and whoever asks it anything waits forever.
+        self.locked = False                         # Something else holds the records, and flock waits in vain. It says nothing then.
         self.ran: list[str] = []
         self.sent: list[bytes] = []                 # What ``says`` answered for and what went in with it.
         self.typing: list[str] = []                 # What the operator answers, in order.
         self.fails: set[str] = set()
+        self.ended = 0                              # How the last copy ended.
+        self.unopened: dict[str, str] = {}          # Whose database the release in the machine cannot open, and why.
         self.says = {
             "limactl list": "", "current/RELEASE": f"{stamp(days=-1)}-abc1234", "list-units": "",
             "/run/reboot-required": "", "journalctl -k": "0", "df -B1": f"Avail\n{15 * 1024**3}", "tailscale funnel": "",
@@ -151,7 +156,7 @@ class Vm:
         monkeypatch.setattr(gateway, "configure_logging", lambda: None)
         for name, value in (
             ("DATA", data), ("COPIES", self.copies), ("subprocess", SimpleNamespace(run=self.app, DEVNULL=subprocess.DEVNULL)),
-            ("test", lambda copy: print(f"{copy.name}: passed its checks and opened")), ("os", _os(sync=lambda: None)),
+            ("serves", lambda *_: True), ("os", _os(sync=lambda: None)),
         ):
             monkeypatch.setattr(self.backup, name, value)
         monkeypatch.setattr(host, "subprocess", processes(self.run))
@@ -206,6 +211,8 @@ class Vm:
             words = words[words.index("InaccessiblePaths=-/run/dbus -/run/systemd/resolve") + 1:]
         if words[0] == "flock":
             assert words[1] in ("--shared", "--exclusive") and words[4] == host.DATA
+            if self.locked:
+                return 1, "", ""
             words = words[5:]
         match words:
             case [_, "-m", "vademecum.pilot", *rest]:
@@ -219,8 +226,11 @@ class Vm:
                 with pytest.MonkeyPatch.context() as patch:
                     patch.setattr(sys, "argv", ["-c", *rest])
                     return program(exec, code.replace(host.DATA, str(self.data)), {})
-            case ["systemctl", "start", "vademecum-backup"]:
-                return program(self.backup.main, ["make"])
+            case ["systemctl", "start", "vademecum-backup"]:       # It only says that a program failed, not how.
+                self.ended, _, said = program(self.backup.main, ["make"])
+                return min(self.ended, 1), "", said
+            case ["systemctl", "show", "--property=ExecMainStatus", "--value", "vademecum-backup"]:
+                return 0, f"{self.ended}\n", ""
             case ["systemctl", action, *units]:
                 return self.systemctl(action, set(units))
             case ["curl", "-fsS", *_]:
@@ -244,6 +254,8 @@ class Vm:
     def systemctl(self, action: str, units: set[str]):
         if action == "is-active":
             return (0, "active\n", "") if units <= self.active else (3, "inactive\n", "")
+        if action == "try-restart":                 # What is off stays off.
+            action = "restart" if units <= self.active else "nothing"
         if action in ("stop", "restart"):
             self.active -= units
         if action in ("start", "restart"):
@@ -258,6 +270,8 @@ class Vm:
             patch.setenv("VADEMECUM_DATA_DIR", env["VADEMECUM_DATA_DIR"])
             if any(part in command for part in self.fails):
                 code, out = 1, ""
+            elif command[1] == "-c":
+                code, out = 0, json.dumps(self.unopened)
             elif command[2] == "vademecum.recovery":
                 code, out, _ = program(recovery.main, *command[3:])
             else:

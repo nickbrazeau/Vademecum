@@ -100,8 +100,8 @@ operator from reading the files.
 | Recordings | The podcast of a finished bundle, as an MP3 file | The API. It is played only in the resident's browser | Until the question is cleared, changed or deleted, or a newer bundle has passed its check |
 | Sign-in store | Handle, hash of the passphrase, dates of registration and last sign-in, times of sign-ins and renewals for up to about a month, connected assistants, digests of sessions, invitation codes and the handles tried last | The gateway and the API. A command shows the operator each handle with its dates | Until the operator removes the person. Sessions and codes end as listed in [section 6](#6-assistants) |
 | Marks of deletions | For each deletion a random account number, the time, and whether the person or only the records went | The API | They are not removed |
-| Nightly copies in the machine | Every database. No recordings | The API and the job that makes them | 14 days, and always the newest 3 |
-| Sealed copies on the Mac, and in a second place if the operator named one | The same, encrypted | Whoever has both the file and the key | At least 14 days, and until 3 newer ones exist. Old ones go when a new one arrives in the same place |
+| Nightly copies in the machine | Every database. No recordings | The API and the jobs that make and test them | 14 days, and always the newest 3 |
+| Sealed copies on the Mac, and in a second place if the operator named one | The same, encrypted | Whoever has both the file and the key | At least 14 days, and until 3 newer ones exist, or 1 newer one in the second place. Old ones go when a new one arrives in the same place |
 | Logs | Described in [section 10](#10-logs) | The operator | At most 30 days and 200 MB |
 
 Residents find a short form of this table on the page `/what-is-kept` of the service. Anyone can read it without signing
@@ -115,7 +115,8 @@ of the person who asks.
 A question that is deleted is removed from the database, and its words are overwritten in the file. Copies made before
 that still hold it. With one sealed copy a week they are gone after 22 days. A second disk that is not plugged in keeps
 them longer, and so can a backup of the whole Mac, for example with Time Machine. Time Machine leaves out the disk of the
-machine.
+machine. While someone's records are damaged, the last copies that hold them in good order stay everywhere until that is
+settled, whatever their age.
 
 A resident can add one broad topic from a fixed list to a weekly overview for their site. This is off unless the operator
 switches it on. It names no one and leaves out small groups. It is kept in memory and never written to a file
@@ -211,7 +212,8 @@ assistant gets the text and its title, without its credits, its place in the ori
 
 Vademecum sends nothing on its own. It reports no statistics and no errors, and its pages load nothing from other sites.
 Searches in PubMed and in series of teaching cases belong to the personal product. They are switched off here, and the
-firewall would refuse them. Tailscale's program may report on its own work to Tailscale. The setup does not turn that off.
+firewall would refuse them. By default Tailscale's program would send its own log to Tailscale, with the start and end of
+connections between machines. The setup [turns that off](https://tailscale.com/docs/features/logging).
 
 ## 8. How a study bundle is made and checked
 
@@ -310,21 +312,28 @@ Debian and Tailscale's program update themselves every day. If an update needs a
 The Python packages do not update themselves. The operator installs new versions, runs the tests, records the digests and
 installs a new release. The status command says so when a release is more than 60 days old.
 
-A release first makes a copy of the records. If it does not start, the one before it is started again. Changes to the
-databases go one way only, so an older release may not be able to open them. The copy is for that case.
+A release first makes a copy of the records and opens every resident's database in it, beside the running service. If it
+cannot open one, it is not put in use. Nothing a resident wrote is shown or logged. The message says only how many
+databases there are and how many did not open. If the release then does not start, the one before it is started again.
+Changes to the databases go one way only, so an older release may not be able to open them. The copy is for that case.
 
 ## 12. Copies, restoring and moving
 
 Every night at 03:30 the machine copies all databases, checks each copy and packs them. These copies stay in the machine
 and are not encrypted. The operator's command `backup` makes a new one, encrypts it and keeps it on the Mac. With `--also`
-it puts the same file in a second place, such as a disk that is kept elsewhere. With `--test` it opens the newest copies
-to see whether they are whole.
+it puts the same file in a second place, such as a disk that is kept elsewhere. With `--test` it unpacks the newest copy in
+the machine, starts the API on it and opens every resident's database, and it compares the newest copy on the Mac with the
+list inside it.
+
+A resident's database that is damaged or cannot be read is left out, so that everyone else's is still copied. The name of
+the copy and every message about it say how many are missing and not whose. The status command and the watch report it. If
+the shared database or the store of sign-ins is damaged, no copy is made, and that is reported as well.
 
 The operator can also switch on a watch. It looks at the service every 15 minutes and makes a sealed copy once a week, as
 long as the Mac is awake and the operator is signed in to it. The [hosting guide](hosting.md#keep-it-healthy) has the
 commands.
 
-A restore first opens the copy beside the records and starts the API on it. Only then does it put the copy in place of the
+A restore first tests the copy in the same way, beside the records. Only then does it put the copy in place of the
 present records, which stay in the machine for another 14 days. All sessions end. If someone deleted all their records,
 was removed or was suspended after the copy was made, that is applied again, as far as the machine still knows it. If it
 cannot know, the desk stays off until the operator has looked. A single question that was deleted since then can return.
@@ -366,8 +375,10 @@ from their scripts, and no settings, which have to be set again. Moving to a dif
 
 The settings are in the file `/etc/vademecum/vademecum.env` in the machine. It starts as a copy of
 [`vademecum.env`](../deploy/vm/vademecum.env) and holds no secret. A later release does not change it. The commands
-`tunnel` and `offline` change the public address in it. "Default" means that the file does not set it. A test compares
-this table with the code.
+`tunnel` and `offline` change the public address in it. The command `setting` changes the contact, the address of the
+terms and the switches for residents that are off by default, and nothing else. It accepts only values that the services
+can read, and puts the old one back when the desk does not start with the new one. "Default" means that the file does not
+set it. A test compares this table with the code.
 
 | Setting | Default | In the machine | Meaning |
 | --- | --- | --- | --- |

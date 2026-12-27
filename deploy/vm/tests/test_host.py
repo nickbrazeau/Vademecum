@@ -160,6 +160,7 @@ def test_the_check_on_linux_is_started_by_hand_and_names_what_exists():
     ["invite", "0"], ["invite", "201"], ["invite", "reader"], ["invite", "2", "--for", "reader"], ["suspend"], ["graduate"],
     ["remove"], ["remove", "reader", "second"], ["watch"], ["watch", "--on", "--off"],
     ["backup", "--test", "--only-here"], ["backup", "--also"], ["backup", "--also", "../copies"],
+    ["setting", "VADEMECUM_DATA_DIR", "/"], ["setting", "address"], ["setting", "contact", "ask", "me"],
 ])
 def test_a_wrong_word_stops_before_the_machine_is_asked(words, monkeypatch, capsys):
     monkeypatch.setattr(host, "run", lambda *_, **__: pytest.fail("nothing may run"))
@@ -484,6 +485,7 @@ def backup(tmp_path, monkeypatch):
     settings = Settings()
     monkeypatch.setattr(pilot, "get_settings", lambda: settings)
     assert pilot.run(["--site", "east", "create-site", "--name", "East"]) == 0
+    pilot.Workspaces(settings, open_services=lambda _: None)      # As at the first start of the API, long before any copy.
     with closing(AccessStore(data / "mcp" / "access.sqlite3")) as store:
         module.learner = store.redeem_invite(code=store.create_invite(), handle="reader", passphrase=PASSPHRASE)
         module.token = store.issue_tokens(client_id="assistant", scopes=["vademecum"], resource="https://desk.example/mcp", access_ttl=600,
@@ -563,6 +565,17 @@ def test_a_changed_or_incomplete_copy_is_refused_and_the_records_stay(backup, tm
     assert (backup.DATA / COMMON_DATABASE_FILENAME).exists() and not list(backup.COPIES.glob("replaced-*"))
 
 
+@pytest.mark.parametrize(("days", "stays"), ((15, False), (13, True)))
+def test_what_a_power_cut_left_beside_the_copies_goes_after_two_weeks(backup, days, stays):
+    """Each of these can be an unpacked copy of everyone's records."""
+    left = [backup.COPIES / name for name in (".making-a", ".testing-b", ".preparing-c", ".swap", "replaced-20261201T031500Z")]
+    for folder in left:
+        (folder / "learners").mkdir(parents=True)
+        os.utime(folder, (time.time() - days * 86400,) * 2)
+    assert backup.make().is_file()                         # As every night.
+    assert [folder.exists() for folder in left] == [stays] * len(left)
+
+
 def test_old_copies_go_but_never_the_last_three(backup, tmp_path):
     ages = (40, 30, 20, 16, 15)
     for folder, name in ((backup.COPIES, "vademecum-{}.tar.gz"), (tmp_path / "mac", "vademecum-{}.tar.gz.sealed")):
@@ -572,7 +585,7 @@ def test_old_copies_go_but_never_the_last_three(backup, tmp_path):
             file.touch()
             os.utime(file, (time.time() - days * 86400,) * 2)
     backup.prune()
-    host.prune(tmp_path / "mac")
+    host.prune(tmp_path / "mac", os.urandom(32))
     for folder in (backup.COPIES, tmp_path / "mac"):
         assert [file.name.split("-")[1][0] for file in sorted(folder.iterdir())] == ["2", "3", "4"]
 

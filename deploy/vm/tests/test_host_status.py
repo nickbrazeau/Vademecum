@@ -1,11 +1,18 @@
 """What needs the operator is said, once for each fault, with the command that helps. The watch says it when it changes."""
 
+import itertools
 import json
+import os
 import plistlib
 import signal
 import subprocess
+from base64 import b64encode
+from contextlib import closing
+from datetime import datetime, timedelta
 
 import pytest
+from vademecum.db import COMMON_DATABASE_FILENAME, connect
+from vademecum.storage import knowledge, proposals
 
 from deploy.vm import library as transfer
 from deploy.vm.tests.stand_in import founded, nothing_real, stamp, vm  # noqa: F401
@@ -76,11 +83,33 @@ def test_every_fault_gets_one_line_with_the_command_that_helps(healthy, capsys, 
     assert what in line and (f"./scripts/host.sh {command}" if command else "journalctl -u 'vademecum-library-*'") in line
 
 
+def test_notes_on_library_texts_are_counted_while_they_wait_and_are_no_fault(healthy, capsys):
+    def status() -> str:
+        assert host.main(["status"]) == 0
+        return capsys.readouterr().out
+
+    assert "New material" not in status()
+    with closing(connect(healthy.data / COMMON_DATABASE_FILENAME)) as db:
+        source = knowledge.add_document(db, site_id=host.SITE, title="Fictional topic", source_kind="guideline", license="public_domain",
+                                        attribution="Fictional source", chunks=[("section 1", "A text.")])
+        for number, expected in enumerate(("1 note on library texts waits for you", "2 notes on library texts wait for you"), 1):
+            proposals.record(db, host.SITE, [{"kind": "correction", "body": f"Out of date for reason {number}.", "document_id": source}])
+            assert expected in (said := status()) and "Out of date" not in said and "LOOK" not in said
+        for item in proposals.listing(db, host.SITE)["waiting"]:
+            proposals.decide(db, host.SITE, item["id"], "dismiss")
+    assert "New material" not in status()
+
+
 def test_a_full_mac_is_a_fault_of_the_hosted_copy_too(healthy, capsys, monkeypatch):
     monkeypatch.setattr(host.shutil, "disk_usage", lambda _: type("", (), {"free": host.LOW - 1}))
     assert host.main(["status"]) == 1
     line, = look(capsys)
     assert "This Mac's disk is nearly full" in line
+
+
+def test_a_machine_that_does_not_say_how_much_disk_is_free_stops_nothing(healthy, capsys):
+    healthy.fails.add("df -B1")
+    assert host.main(["status"]) == 0 and "Free disk            unknown in the machine, 100G on this Mac" in capsys.readouterr().out
 
 
 def test_the_address_is_asked_twice_before_anything_is_said(healthy, capsys, monkeypatch):
@@ -187,12 +216,39 @@ def test_the_watch_makes_the_weekly_copy_but_never_the_first(healthy, nothing_re
     assert len(list(host.BACKUPS.glob("*.sealed"))) == 2 and not notices(healthy)
 
 
-def test_a_weekly_copy_that_fails_is_told(healthy, nothing_real):
+FAILING = {
+    "no key": "The weekly copy did not work: The key to the copies made so far is not in this Mac's Keychain",
+    "full Mac": "The weekly copy did not work: The copy could not be written to this Mac: No space left on device.",
+}
+
+
+@pytest.mark.parametrize("fault", FAILING)
+def test_a_weekly_copy_that_keeps_failing_is_told_once_and_does_not_fill_the_machine(healthy, nothing_real, monkeypatch, fault):
+    key, minutes = b64encode(os.urandom(32)).decode(), itertools.count(1)
     older(healthy, host.BACKUPS, "*.sealed", days=-8)
-    host.main(["watch", "--now"])                             # There is no key in this Keychain.
-    notice, = notices(healthy)
-    assert notice.startswith("The weekly copy did not work: The key to the copies made so far is not in this Mac's Keychain")
-    assert not nothing_real                                   # And none was made.
+    healthy.backup.now = lambda: stamp(minutes=next(minutes))
+    before = sorted(healthy.copies.iterdir())
+    with monkeypatch.context() as spoiled:
+        if fault == "full Mac":
+            nothing_real[(host.KEY, host.MACHINE)] = key
+            spoiled.setattr(host.os, "fsync", lambda _: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+        for _ in range(3):                                    # It tries again every 15 minutes.
+            host.main(["watch", "--now"])
+        notice, = notices(healthy)
+        assert notice.startswith(FAILING[fault]) and sorted(healthy.copies.iterdir()) == before
+        assert len(nothing_real) == (fault == "full Mac")     # No key was made.
+    nothing_real[(host.KEY, host.MACHINE)] = key
+    host.main(["watch", "--now"])
+    assert host.newest_sealed().name == f"{before[0].name}.sealed" and sorted(healthy.copies.iterdir()) == before
+    assert notices(healthy) == ["Everything about the hosted copy is as it should be again."]
+
+
+def test_the_weekly_copy_is_made_anew_when_the_machine_has_none_from_the_last_day(healthy, nothing_real):
+    nothing_real[(host.KEY, host.MACHINE)] = b64encode(os.urandom(32)).decode()
+    older(healthy, host.BACKUPS, "*.sealed", days=-8)
+    older(healthy, healthy.copies, "*.tar.gz", hours=-30)
+    host.main(["watch", "--now"])
+    assert len(list(healthy.copies.iterdir())) == 2 and host.age(host.newest_sealed().name) < 1
 
 
 def test_a_machine_that_is_stopped_or_stuck_gets_no_weekly_copy_and_one_notice(healthy):
@@ -214,7 +270,8 @@ def test_the_watch_holds_off_while_another_command_or_a_library_change_is_at_wor
     assert not notices(healthy) and host.last_round() == {"at": "", "look": []}
 
 
-@pytest.mark.parametrize("command", ["restore FILE", "library", "deploy", "create", "backup", "remove reader", "tunnel", "start"])
+@pytest.mark.parametrize("command", ["restore FILE", "library", "deploy", "create", "backup", "remove reader", "tunnel", "start",
+                                     "setting topics on"])
 def test_whatever_moves_records_or_the_release_keeps_the_watch_away(healthy, monkeypatch, command):
     def busy(_):
         with host.alone(wait=False) as free:
@@ -238,7 +295,7 @@ def test_a_round_that_fails_or_hangs_is_told_once(healthy, monkeypatch):
 
 def test_a_weekly_copy_that_hangs_ends_and_so_do_the_checks_after_it(healthy, monkeypatch):
     older(healthy, host.BACKUPS, "*.sealed", days=-8)
-    monkeypatch.setattr(host, "backup", lambda: signal.raise_signal(signal.SIGALRM))
+    monkeypatch.setattr(host, "backup", lambda **_: signal.raise_signal(signal.SIGALRM))
     left = []
     monkeypatch.setattr(host, "survey", lambda _: left.append(signal.getitimer(signal.ITIMER_REAL)) or {})
     host.main(["watch", "--now"])
@@ -260,6 +317,45 @@ def test_status_says_when_the_watch_does_not_work(healthy, capsys, monkeypatch, 
     host.main(["watch", "--on"])
     capsys.readouterr()
     assert host.main(["status"]) == 1 and f"a folder that is gone: {moved}. Run ./scripts/host.sh watch --on" in look(capsys)[0]
+
+
+LONG_AGO = f"{datetime.now() - timedelta(days=2):%Y-%m-%d %H:%M}"
+
+
+def test_status_says_when_the_watch_has_not_looked_for_a_day(healthy, capsys):
+    """Set up is not enough. macOS may never start it, or something keeps it away."""
+    host.main(["watch", "--on"])
+    capsys.readouterr()
+    assert host.main(["status"]) == 0                         # It has only just been turned on.
+    os.utime(host.AGENT, (datetime.fromisoformat(LONG_AGO).timestamp(),) * 2)
+    capsys.readouterr()
+    assert host.main(["status"]) == 1 and f"The watch has not looked since {LONG_AGO}" in look(capsys)[0]
+    host.main(["watch", "--now"])
+    assert host.main(["status"]) == 0
+    host.remember("watch.json", {"at": LONG_AGO, "look": []})
+    capsys.readouterr()
+    assert host.main(["status"]) == 1 and f"The watch has not looked since {LONG_AGO}" in look(capsys)[0]
+    host.main(["watch", "--off"])
+    assert host.main(["status"]) == 0
+
+
+def test_a_question_that_is_forgotten_in_another_window_is_told_once(healthy):
+    """It keeps the watch away until someone answers it."""
+    host.main(["watch", "--on"])
+    healthy.fails.add("curl --silent")
+    host.main(["watch", "--now"])
+    notices(healthy)
+    with host.alone():
+        host.main(["watch", "--now"])
+        assert not notices(healthy) and host.last_round()["look"] == ["address"]
+        host.remember("watch.json", {"at": LONG_AGO, "look": ["address"]})
+        for _ in range(2):
+            host.main(["watch", "--now"])
+        notice, = notices(healthy)
+        assert notice.startswith(f"The watch has not looked since {LONG_AGO}") and "close the window" in notice
+        assert host.last_round()["at"] == LONG_AGO            # It still has not.
+    host.main(["watch", "--now"])                             # What was told before that is not told again.
+    assert notices(healthy) == ["Part of what was wrong with the hosted copy is over, 1 left. Run ./scripts/host.sh status"]
 
 
 def test_the_watch_tells_once_that_its_folder_is_gone(healthy, tmp_path):

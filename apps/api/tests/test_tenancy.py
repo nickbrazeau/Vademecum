@@ -19,7 +19,7 @@ from fake_model import FakeArticle, FakeProvider
 from test_end_to_end import ABSTRACT, LECTURE, SYNTHESIS
 from vademecum.app import create_app
 from vademecum.config import ConfigError, Settings
-from vademecum.tenancy import DELETED_DIRNAME, LEARNERS_DIRNAME, TOKEN_HEADER, StaticResolver
+from vademecum.tenancy import DELETED_DIRNAME, LEARNERS_DIRNAME, TOKEN_HEADER, StaticResolver, deleted_since, deletions_known
 
 TOKENS = {"token-for-a": "lrn_a", "token-for-b": "lrn_b"}
 
@@ -248,9 +248,9 @@ def test_deleting_a_workspace_removes_it_and_signs_the_assistant_out(
     assert multi.get("/api/piles", headers=A).status_code == 401, "A's token is gone"
     assert multi.get("/api/flags", headers=B).json()[0]["text"] == "B's own gap"
     # What stays is a mark, so that a restored copy cannot bring the records back (ADR 0047).
-    marks = list((multi_settings.resolve_data_dir() / DELETED_DIRNAME).iterdir())
-    assert [mark.name for mark in marks] == ["lrn_a"]
-    assert re.fullmatch(r"\d{8}T\d{6}Z records\n", marks[0].read_text())
+    since, mark = sorted((multi_settings.resolve_data_dir() / DELETED_DIRNAME).iterdir())
+    assert (since.name, mark.name) == (".since", "lrn_a")
+    assert re.fullmatch(r"\d{8}T\d{6}Z records\n", mark.read_text())
 
 
 def test_the_next_start_clears_a_deletion_that_was_cut_off(multi_settings: Settings, resolver: StaticResolver) -> None:
@@ -261,7 +261,20 @@ def test_the_next_start_clears_a_deletion_that_was_cut_off(multi_settings: Setti
     app = create_app(multi_settings, transport_factory=refusing_factory(), token_resolver=resolver)
     with TestClient(app, base_url=LOCAL_ORIGIN) as client:
         assert client.get("/api/flags", headers=A).json() == []
-    assert [mark.name for mark in marks.iterdir()] == ["lrn_a"]
+    assert sorted(mark.name for mark in marks.iterdir()) == [".since", "lrn_a"]
+
+
+def test_the_folder_of_marks_says_since_when_it_is_complete(multi_settings: Settings, resolver: StaticResolver) -> None:
+    """The first start writes that down, and no later one changes it. For a copy made before that, the marks cannot tell what was deleted since."""
+    root = multi_settings.resolve_data_dir()
+    since = root / DELETED_DIRNAME / ".since"
+    assert not deletions_known(root, "29990101T000000Z")
+    for written in (r"\d{8}T\d{6}Z begun\n", "20260601T000000Z begun\n"):
+        with TestClient(create_app(multi_settings, transport_factory=refusing_factory(), token_resolver=resolver), base_url=LOCAL_ORIGIN):
+            assert re.fullmatch(written, since.read_text())
+        since.write_text("20260601T000000Z begun\n")
+    assert [deletions_known(root, made) for made in ("20260531T235959Z", "20260601T000000Z", "20260601T000001Z")] == [False, True, True]
+    assert deleted_since(root, "20000101T000000Z") == {}
 
 
 def test_a_single_owner_workspace_is_not_deleted_through_the_api(client: TestClient) -> None:
@@ -269,6 +282,7 @@ def test_a_single_owner_workspace_is_not_deleted_through_the_api(client: TestCli
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "not_in_this_mode"
     assert client.get("/api/workspace").json()["deletable"] is False
+    assert not (client.app.state.settings.resolve_data_dir() / DELETED_DIRNAME).exists()
 
 
 def test_every_learner_shares_one_pubmed_throttle(multi_settings: Settings, resolver: StaticResolver) -> None:

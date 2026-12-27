@@ -54,13 +54,13 @@ def test_a_new_key_is_never_made_while_older_copies_need_the_first(vm, nothing_r
     if left == "copies on the disk":
         sealed(host.BACKUPS)[0].unlink()
     key = nothing_real.pop(ITEM)
-    before = {path: path.read_bytes() for path in (*sealed(host.BACKUPS), *sealed(disk))}
+    before = {path: path.read_bytes() for path in (*sealed(host.BACKUPS), *sealed(disk), *vm.copies.iterdir())}
     next_day(vm)
     for command in (["backup"], ["backup", "--also", str(disk)], ["backup", "--only-here"]):
         with pytest.raises(host.Stop, match=r"a new one could not open them.*\n.*host\.sh key") as reason:
             host.main(command)
         assert key not in str(reason.value) and str(host.BACKUPS) in str(reason.value)
-    assert not nothing_real and {path: path.read_bytes() for path in (*sealed(host.BACKUPS), *sealed(disk))} == before
+    assert not nothing_real and {path: path.read_bytes() for path in (*sealed(host.BACKUPS), *sealed(disk), *vm.copies.iterdir())} == before
     host.BACKUPS.rename(host.BACKUPS.with_name("put away"))          # As the text says, for a key that is lost for good.
     assert host.main(["backup"]) == 0 and nothing_real[ITEM] != key
 
@@ -128,7 +128,7 @@ def test_a_second_folder_gets_every_copy_until_that_is_stopped(vm, disk, capsys)
     assert f"in {disk}  {sealed(disk)[-1].name}" in capsys.readouterr().out
     next_day(vm, 2)
     assert host.main(["backup", "--only-here"]) == 0
-    assert f"The copies in {disk} stay there" in capsys.readouterr().out
+    assert f"The copies in {disk} stay there until you delete them" in capsys.readouterr().out
     next_day(vm, 3)
     assert host.main(["backup"]) == 0
     assert len(sealed(host.BACKUPS)) == 4 and len(sealed(disk)) == 2
@@ -176,20 +176,62 @@ def test_a_full_mac_is_told_in_plain_words(vm, monkeypatch):
     assert not sealed(host.BACKUPS)
 
 
-def test_old_copies_go_from_both_places_by_the_same_rule(vm, disk):
+def test_a_full_second_disk_is_told_in_plain_words(vm, disk, monkeypatch, capsys):
+    faults = iter([None, OSError(28, "No space left on device")])
+
+    def fsync(_) -> None:
+        if fault := next(faults):
+            raise fault
+
+    monkeypatch.setattr(host.os, "fsync", fsync)
+    assert host.main(["backup", "--also", str(disk)]) == 1
+    assert f"No second copy went to {disk}. No space left on device\n" in capsys.readouterr().out
+    assert len(sealed(host.BACKUPS)) == 1 and not list(disk.iterdir())
+
+
+def test_old_copies_go_from_both_places_and_only_this_mac_always_keeps_three(vm, disk):
+    """The disk is seldom there. With the same rule it would keep a deleted record until the third backup that reaches it."""
     assert host.main(["backup", "--also", str(disk)]) == 0
     (disk / "holiday.jpg").touch()
     os.utime(disk / "holiday.jpg", (0, 0))
     for folder in (host.BACKUPS, disk):
-        for days in (40, 30, 20, 16, 1):
+        for days in (40, 30, 20, 16):
             file = folder / f"vademecum-{stamp(days=-days)}.tar.gz.sealed"
             file.touch()
             os.utime(file, (time.time() - days * 86400,) * 2)
     next_day(vm)
     assert host.main(["backup"]) == 0
-    for folder in (host.BACKUPS, disk):
-        assert len(sealed(folder)) == 3 and all(host.age(file.name) < 2 for file in sealed(folder))
+    assert [round(host.age(file.name)) for file in sealed(host.BACKUPS)] == [16, 0, -1]
+    assert [round(host.age(file.name)) for file in sealed(disk)] == [0, -1]
+    for file in sealed(disk):
+        os.utime(file, (time.time() - 15 * 86400,) * 2)
+    next_day(vm, 2)
+    assert host.main(["backup"]) == 0
+    assert [round(host.age(file.name)) for file in sealed(disk)] == [-2]      # The one that just arrived is there to stay.
     assert (disk / "holiday.jpg").exists()
+
+
+def test_a_second_folder_on_this_macs_own_disk_is_said(vm, disk, monkeypatch, capsys):
+    own = "It is on this Mac's own disk and is lost with it"
+    assert host.main(["backup", "--also", str(disk)]) == 0 and own in capsys.readouterr().out
+    stat = Path.stat
+
+    def another_disk(path, **options):
+        found = stat(path, **options)
+        return os.stat_result((*found[:2], found.st_dev + 1, *found[3:10])) if path == disk else found
+
+    monkeypatch.setattr(Path, "stat", another_disk)
+    next_day(vm)
+    assert host.main(["backup"]) == 0 and own not in capsys.readouterr().out and len(sealed(disk)) == 2
+
+
+def test_another_name_for_the_first_folder_is_no_second_place(vm, tmp_path, capsys):
+    """macOS takes other capitals for the same folder. Old copies would go from it by the rule for the second."""
+    name = tmp_path / "the same"
+    name.symlink_to(host.BACKUPS)
+    assert host.backup(also=name) == 1
+    assert f"No second copy went to {name}. The first one is in that folder" in capsys.readouterr().out
+    assert host.second() is None and len(sealed(host.BACKUPS)) == 1
 
 
 @pytest.mark.parametrize("place", ["here", "checkout"])
@@ -220,7 +262,7 @@ def test_the_newest_copy_here_is_opened_and_compared_in_memory_only(vm, tmp_path
     before = sorted(path for path in tmp_path.rglob("*") if path.is_relative_to(tmp_path / "mac"))
     assert host.main(["backup", "--test"]) == 0
     said, copy = capsys.readouterr().out, sealed(host.BACKUPS)[0].name
-    assert "passed its checks and opened" in said and f"{copy} on this Mac: opened with its key, and all 4 databases" in said
+    assert "The live records were not touched" in said and f"{copy} on this Mac: opened with its key, and all 4 databases" in said
     assert sorted(path for path in tmp_path.rglob("*") if path.is_relative_to(tmp_path / "mac")) == before
 
 
@@ -263,6 +305,10 @@ def test_a_changed_copy_or_another_key_is_told(vm, nothing_real):
     copy.write_bytes(whole[:-1] + bytes([whole[-1] ^ 1]))
     with pytest.raises(host.Stop, match="changed, renamed, or sealed with another key"):
         host.main(["backup", "--test"])
+    for size in (0, 4, 5, 9, 17, 18, len(whole) // 2):        # Cut short, down to a part of its first few bytes.
+        copy.write_bytes(whole[:size])
+        with pytest.raises(host.Stop, match="changed, renamed, or sealed with another key"):
+            host.main(["backup", "--test"])
     copy.write_bytes(whole)
     nothing_real[ITEM] = b64encode(os.urandom(32)).decode()
     with pytest.raises(host.Stop, match="changed, renamed, or sealed with another key"):

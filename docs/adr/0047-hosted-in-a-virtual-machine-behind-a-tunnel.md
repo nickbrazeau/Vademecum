@@ -33,6 +33,10 @@ Each layer assumes that the one in front of it has failed.
 
 Tailscale Funnel carries the public address to the gateway, inside the machine. The router is not touched, and the home address is not in the public name. Encryption ends inside the machine, so the relay passes on traffic it cannot read. The machine joins as a tagged device with no way to the director's other devices.
 
+A machine that is made again, for example on another Mac, would get a number after its name while Tailscale still lists the old one, and with it an address that nobody knows. The command notices this and stops before it publishes anything or changes a setting.
+
+By default Tailscale's program sends its own log to its maker, with [the start and end of every connection between machines](https://tailscale.com/docs/features/logging). Here it does not. The price is that Tailscale may not be able to help when something fails. The relay still sees which network connects and when.
+
 ### 3. Vademecum cannot send anything out
 
 The account that runs Vademecum may not open a connection to any network and may not look up a name. The firewall enforces this and so does each service's own confinement. A blocked attempt is recorded and `host.sh status` reports it. The hosted profile has no reason to make one: PubMed and the case series are off.
@@ -61,13 +65,15 @@ Making the gateway public needed changes that a private one could do without. Ea
 
 ### 6. The same software that was tested
 
-Each release installs the versions the tests ran with, and only files that match the recorded digests. If the new release fails its health check, the installer tries the previous release. A forward-only database migration can make the previous release incompatible. Keep the pre-deployment backup. Debian's security updates and Tailscale's own install every day, and the machine restarts at 04:30 when one needs it.
+Each release installs the versions the tests ran with, and only files that match the recorded digests. A resident's database is brought up to date at their first request, which no health check shows. So the new release first opens every one of them in a copy made just before the switch: as Vademecum's own account, without a network, and without the live files in its reach. If it cannot open one, it is not put in use. If it fails its health check after the switch, the installer tries the previous release. A forward-only database migration can make the previous release incompatible. Keep the pre-deployment backup. Debian's security updates and Tailscale's own install every day, and the machine restarts at 04:30 when one needs it.
 
 ### 7. Copies
 
-A copy of every database is made at 03:30, checked, and kept for 14 days inside the machine. `host.sh backup` brings one to the Mac, encrypted, with its key in the Keychain. `host.sh backup --test` unpacks the newest copy, checks every file and starts the API on it. A restore does the same before it replaces anything, moves the old records aside and ends every session. Time Machine skips the machine's disk, because a backup disk may not be encrypted.
+A copy of every database is made at 03:30, checked, and kept for 14 days inside the machine. `host.sh backup` brings one to the Mac, encrypted, with its key in the Keychain. `host.sh backup --test` unpacks the newest copy, checks every file, starts the API on it and opens every resident's database with the release in use. A restore does the same before it replaces anything, moves the old records aside and ends every session. Time Machine skips the machine's disk, because a backup disk may not be encrypted.
 
-A first library copy and any pre-enrollment refresh send only a checked snapshot without the local sign-ins, and its migration checksums have to match the release. The machine checks the bytes and enrollment again after both services stop. A local worker holds a lock against enrollment and backup across the swap and health check. It tries to return to the previous file on a failed start. A surviving recovery file blocks another change. Once any enrollment exists, including an ended one, only the hosted desk may change the serving library. The Mac preparation copy never syncs into it.
+One resident's damaged database does not stop the copy for everyone else. It is left out, the copy's name says how many are missing, and the last copy that still holds a sound version stays in every place until that is settled. If the library or the sign-in store is damaged, no copy is made, because nobody could use the rest.
+
+A first library copy and any pre-enrollment refresh send only a checked snapshot without the local sign-ins, and its migration checksums have to match the release. The machine checks the bytes and enrollment again after both services stop. A local worker holds a lock against enrollment and backup across the swap and health check. It tries to return to the previous file on a failed start. A surviving recovery file blocks another change. Once any enrollment exists, including an ended one, only the hosted desk may change the serving library. The command asks before the very first one, because only a copy made before it leads back. The Mac preparation copy never syncs into it.
 
 ### 8. People
 
@@ -106,6 +112,14 @@ The full workflow ran over HTTP against the machine with invented people: invita
 | Lookup in the real library | 7 milliseconds at the median, 0.2 seconds for the broadest questions |
 | Twelve people asking broad questions at once | 1 second at worst |
 | New release | 40 to 70 seconds |
+
+The copy and its proof were also timed with 150 invented residents of 40 bundles each. That is 476 MB of records, 119 MB of them the shared library. It ran on the Mac itself, which was busy, and not in the machine.
+
+| Step | Result |
+| --- | --- |
+| The copy | 29 seconds and 142 MB |
+| Its proof before a release, which rewrote the bundles of all 150 | 39 seconds, and 0.7 GB of the disk until it ended |
+| The next copy when one file is damaged, with 17 older ones to look through | 52 seconds |
 
 ## Limits
 
