@@ -1,4 +1,5 @@
 import type { ApiError } from '../lib/api'
+import { inChat } from '../lib/host'
 
 /**
  * An honest failure. It names what could not be reached and offers to try
@@ -9,7 +10,7 @@ export function Unavailable({ error, onRetry }: { error: ApiError; onRetry?: () 
     <div className="unavailable" role="alert">
       <h2>Not available</h2>
       <p>{error.message}</p>
-      {error.kind === 'unreachable' ? (
+      {error.kind === 'unreachable' && !inChat() ? (
         <p className="muted">
           This page is showing from the offline shell. Your saved work is on Source and is
           untouched.

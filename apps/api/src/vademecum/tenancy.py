@@ -155,6 +155,8 @@ class SharedStoreResolver:
             cursor = connection.execute(
                 "UPDATE tokens SET revoked = 1 WHERE learner_id = ? AND revoked = 0", (learner_id,)
             )
+            # An assistant that was approved a moment ago must not still collect its tokens.
+            connection.execute("DELETE FROM authorization_codes WHERE learner_id = ?", (learner_id,))
             connection.commit()
             return cursor.rowcount
         except sqlite3.Error:

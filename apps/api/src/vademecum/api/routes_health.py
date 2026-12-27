@@ -7,12 +7,13 @@ no health check: it is what lets a broken deployment look fine.
 from __future__ import annotations
 
 import os
+from contextlib import closing
 
 from fastapi import APIRouter, Depends, Request
 
 from .. import __version__
 from ..config import Settings, is_loopback
-from ..db import connect, migrations_dir
+from ..db import connect, connect_reader, migrations_dir
 from ..db.migrate import MIGRATION_NAME
 from ..tenancy import LEARNERS_DIRNAME
 from . import schemas
@@ -49,12 +50,15 @@ async def health(
             connection.close()
         schema_version = int(row["version"])
     else:
-        # No learner is implied by a health check, so no database is opened.
-        # What can be checked is that workspaces can be created at all.
+        # No learner is implied by a health check, so nobody's database is opened.
+        # What can be checked is that workspaces can be created at all, and that
+        # the common database, which belongs to no one person, can be read.
         learners = settings.resolve_data_dir() / LEARNERS_DIRNAME
         learners.mkdir(parents=True, exist_ok=True, mode=0o700)
         if not os.access(learners, os.W_OK):
             raise RuntimeError("the learners directory is not writable")
+        with closing(connect_reader(request.app.state.common_database_path)) as common:
+            common.execute("SELECT 1 FROM sites").fetchone()
         schema_version = _latest_migration_version()
     return schemas.Health(
         status="ok",

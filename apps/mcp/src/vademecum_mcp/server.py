@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import urlsplit
 
+from anyio import fail_after
 from mcp.server import MCPServer
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
@@ -36,6 +37,7 @@ from .guard import Guard
 from .tools._shared import refusal
 
 HEALTH_SECONDS = 10
+HEALTH_PATIENCE = 5
 
 # What the host model reads before it uses any tool. The first sentences carry
 # the boundaries; everything after is how the tools fit together.
@@ -209,15 +211,16 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
     @mcp.custom_route("/health", methods=["GET"], include_in_schema=False)
     async def health(request: Request) -> Response:
         # Not the version: nothing about this copy is said to someone not signed in (ADR 0036).
-        # A hosted copy is only well when the records can be opened. However often a stranger
-        # asks here, the records service is asked once in ten seconds.
+        # A hosted copy is only well when the records service says so, and does not take long. However
+        # often a stranger asks here, that service is asked once in ten seconds.
         nonlocal asked, answered
         if settings.pilot_enabled and time.monotonic() - asked > HEALTH_SECONDS:
             asked = time.monotonic()
             try:
-                await api.get("/api/health")
+                with fail_after(HEALTH_PATIENCE):
+                    await api.get("/api/health")
                 answered = True
-            except ApiError:
+            except (ApiError, TimeoutError):
                 answered = False
         status, code = ("ok", 200) if answered else ("unavailable", 503)
         return JSONResponse({"status": status}, status_code=code, headers={"Cache-Control": "no-store"})
@@ -249,6 +252,8 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
 
     inner = mcp.streamable_http_app(
         streamable_http_path=MCP_PATH,
+        # No tool needs a session. With one, an open chat would stop working after a restart or a quiet half hour.
+        stateless_http=True,
         transport_security=transport_security(
             public_url, settings.mcp_port, settings.assistant_hosts() if settings.pilot_enabled else frozenset()),
         host="127.0.0.1",

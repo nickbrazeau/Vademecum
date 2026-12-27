@@ -31,7 +31,7 @@ from starlette.responses import RedirectResponse, Response
 
 from ..config import CONSENT_PATH
 from . import pages
-from .store import HANDLE_ATTEMPTS, INVALID_INVITE, AccessStore, InviteError
+from .store import HANDLE_ATTEMPTS, INVALID_INVITE, WRONG_HANDLE, AccessStore, InviteError, plain_name
 
 logger = logging.getLogger("vademecum_mcp.consent")
 
@@ -74,24 +74,24 @@ async def identify(store: AccessStore, request: Request, form: dict[str, str]) -
     registering = form.get("action") == "register"
     handle = "" if registering else form.get("handle", "").strip().lower()[:64]
     address = request.client.host if request.client else ""
-    remaining = max(store.address_lockout(address, handle), store.lockout_remaining(f"handle:{handle}", attempts=HANDLE_ATTEMPTS))
-    if remaining:
-        logger.warning("sign_in_locked_out")
-        return None, locked(remaining), 429
-    if registering:
-        outcome = await to_thread.run_sync(register_learner, store, form, limiter=HASHING)
-        if not isinstance(outcome, InviteError):
-            logger.info("learner_registered")
-            return outcome, "", 200
-        refusal = outcome.message
-    else:
-        found = await to_thread.run_sync(
-            lambda: store.authenticate(handle=handle, passphrase=form.get("passphrase", "")), limiter=HASHING)
-        if found is not None:
-            return found, "", 200
-        refusal = WRONG_LEARNER
-    if refusal in {WRONG_LEARNER, INVALID_INVITE}:  # A guess at a secret. A whole hospital's typing mistakes are none.
-        store.record_address_failure(address, handle)
+    async with HASHING:                             # The lock as well, or guesses sent all at once would pass it together.
+        remaining = max(store.address_lockout(address, handle), store.lockout_remaining(f"handle:{handle}", attempts=HANDLE_ATTEMPTS))
+        if remaining:
+            logger.warning("sign_in_locked_out")
+            return None, locked(remaining), 429
+        if registering:
+            outcome = await to_thread.run_sync(register_learner, store, form)
+            if not isinstance(outcome, InviteError):
+                logger.info("learner_registered")
+                return outcome, "", 200
+            refusal = outcome.message
+        else:
+            found = await to_thread.run_sync(lambda: store.authenticate(handle=handle, passphrase=form.get("passphrase", "")))
+            if found is not None:
+                return found, "", 200
+            refusal = WRONG_LEARNER
+        if refusal in {WRONG_LEARNER, INVALID_INVITE, WRONG_HANDLE}:  # A guess at a secret. A whole hospital's typing mistakes are none.
+            store.record_address_failure(address, handle)
     logger.info("registration_refused" if registering else "sign_in_refused")
     return None, refusal, 200
 
@@ -139,7 +139,7 @@ def register(
             remaining = store.lockout_remaining()
             if remaining:
                 logger.warning("consent_locked_out")
-                return pages.page(locked(remaining), status=429)
+                return again(locked(remaining), status=429)
             import json as _json
 
             try:
@@ -155,14 +155,14 @@ def register(
             remaining = store.lockout_remaining()
             if remaining:
                 logger.warning("consent_locked_out")
-                return pages.page(locked(remaining), status=429)
+                return again(locked(remaining), status=429)
             if not store.verify_passphrase(form.get("passphrase", "")):
                 logger.info("consent_refused")
                 return again(WRONG)
         else:
             learner_id, refusal, status = await identify(store, request, form)
             if learner_id is None:
-                return pages.page(refusal, status=status) if status == 429 else again(refusal)
+                return again(refusal, status=status)
 
         consumed = store.consume_pending(request_id)
         if consumed is None:
@@ -192,7 +192,7 @@ def _form(
     typed: dict[str, str] | None = None,
 ) -> Response:
     client = store.get_client(client_id)
-    name = html.escape((client.client_name if client and client.client_name else "").strip() or "An assistant")
+    name = html.escape(plain_name(client.client_name if client else ""))
     where = html.escape(urlsplit(str(redirect_uri)).netloc or "its own site")
     hidden_fields = pages.hidden("request", request_id)
     headers = pages.CONSENT_HEADERS

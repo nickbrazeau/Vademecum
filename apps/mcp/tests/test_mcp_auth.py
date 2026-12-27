@@ -201,6 +201,7 @@ async def test_the_consent_page_names_the_client_and_sets_safe_headers(web: http
     assert page.status_code == 200
     assert "Claude &lt;script&gt;" in page.text
     assert "<script>" not in page.text
+    assert "h1, p { overflow-wrap: anywhere; }" in page.text         # A long name must not widen the page on a phone.
     assert "chatgpt.com" in page.text
     assert page.headers["cache-control"] == "no-store"
     csp = page.headers["content-security-policy"]
@@ -226,7 +227,7 @@ async def test_a_wrong_passphrase_is_refused_and_then_locked_out(web: httpx.Asyn
         assert "code=" not in refused.headers.get("location", "")
     locked = await approve(web, request_id, PASSPHRASE)
     assert locked.status_code == 429
-    assert "Too many" in locked.text
+    assert "Too many" in locked.text and "Decline" in locked.text
 
 
 async def test_declining_sends_access_denied_and_spends_the_request(web: httpx.AsyncClient) -> None:

@@ -25,10 +25,7 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from ..config import CONSENT_PATH, OFFLINE, SCOPE
 from .store import AccessStore
 
-REUSED_REFRESH = (
-    "That refresh token was already used. Every connection from this client has "
-    "been signed out; connect again from the assistant."
-)
+ENDED = "This connection has ended. Connect again from the assistant."
 
 
 def canonical(url: str) -> str:
@@ -37,6 +34,13 @@ def canonical(url: str) -> str:
     netloc = parts.netloc.lower()
     path = parts.path.rstrip("/")
     return f"{parts.scheme.lower()}://{netloc}{path}"
+
+
+class App(OAuthClientInformationFull):
+    """A registered app. There is one permission here, so none is refused over the words it asks for it with."""
+
+    def validate_scope(self, requested_scope: str | None) -> list[str] | None:
+        return (requested_scope or "").split()          # What is granted is decided when the tokens are issued.
 
 
 class OwnerAuthorizationServer:
@@ -63,7 +67,8 @@ class OwnerAuthorizationServer:
     # --- clients --------------------------------------------------------
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
-        return self.store.get_client(client_id)
+        client = self.store.get_client(client_id)
+        return App(**client.model_dump()) if client else None
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         for uri in client_info.redirect_uris or []:
@@ -141,8 +146,10 @@ class OwnerAuthorizationServer:
         if record is None:
             raise TokenError("invalid_grant", "refresh token does not exist")
         if not self.store.renew(refresh_token.token):
-            raise TokenError("invalid_grant", REUSED_REFRESH)
-        return self._issue(client.client_id, scopes, family_id=record.family_id, learner_id=record.learner_id)
+            raise TokenError("invalid_grant", ENDED)
+        issued = self._issue(client.client_id, record.scopes, family_id=record.family_id, learner_id=record.learner_id)
+        issued.scope = " ".join(scopes)         # Asking for less once does not give the rest up (RFC 6749, section 6).
+        return issued
 
     # --- verification ---------------------------------------------------
 

@@ -7,6 +7,9 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App, isQuickFlagShortcut } from '../src/App'
+import { Unavailable } from '../src/components/Unavailable'
+import { ApiError } from '../src/lib/api'
+import { markInChat, resetHost } from '../src/lib/host'
 
 const EMPTY_SHEET = {
   curated: {
@@ -45,7 +48,10 @@ function stubApi() {
   return fetchMock
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  resetHost()
+})
 
 describe('the quick-flag shortcut', () => {
   it('is Cmd-K or Ctrl-K and nothing else', () => {
@@ -132,6 +138,13 @@ describe('unavailable states', () => {
     )
     render(<App />)
     expect(await screen.findByRole('button', { name: /try again/i })).toBeVisible()
+  })
+
+  it('speaks of an offline copy of the page only where there is one', () => {
+    const page = () => render(<Unavailable error={new ApiError('unreachable', 'No answer.')} />).container
+    expect(page()).not.toHaveTextContent(/No answer\.$/)
+    markInChat()
+    expect(page()).toHaveTextContent(/No answer\.$/)
   })
 
   it('shows an offline notice when the device is offline', async () => {

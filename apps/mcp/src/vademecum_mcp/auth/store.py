@@ -45,7 +45,8 @@ from mcp.shared.auth import OAuthClientInformationFull
 
 from . import passphrase as pp
 
-PENDING_TTL_SECONDS = 600
+# Longer than wrong passphrases can lock someone out, so that the same page works after the wait.
+PENDING_TTL_SECONDS = 1800
 CODE_TTL_SECONDS = 300
 INVITE_TTL_SECONDS = 7 * 86400
 
@@ -71,14 +72,15 @@ MAX_ADDRESSES = 10_000
 RENEW_AGAIN_SECONDS = 60
 
 # An assistant registers itself before anyone signs in, so anybody can register one. Of those
-# nobody has signed in through, only the newest are kept: a flood can neither fill the disk nor
-# keep a resident's assistant out. One that has been used is never dropped.
+# nobody has signed in through, only the newest are kept and the ones with a sign-in page open, so
+# a flood cannot fill the disk. It can hold up new connections while it lasts. Used ones all stay.
 MAX_UNUSED_CLIENTS = 200
 MAX_PENDING = 1000
 OWNER_SUBJECT = "owner"
 
 # A handle is typed by a person and shown back to them; it is never a path.
 HANDLE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
+HANDLE_RULE = "3 to 32 characters: small letters, digits, dots, dashes or underscores, starting with a letter or digit."
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS app_state (
@@ -220,6 +222,7 @@ class LearnerRecord:
 
 
 INVALID_INVITE = "That invite code is not valid, has been used, or has expired."
+WRONG_HANDLE = "That code goes with the handle you already have. Type that handle."
 
 
 class InviteError(ValueError):
@@ -230,17 +233,24 @@ class InviteError(ValueError):
         self.message = message
 
 
+def plain_name(name: str | None) -> str:
+    """The name an app gave itself, as one short line. Anybody can register one, and a terminal would obey odd characters."""
+    printable = "".join(letter if letter.isprintable() else " " for letter in name or "")
+    return " ".join(printable.split())[:80] or "An assistant"
+
+
 def _hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _network(address: str) -> str:
-    """One household or hospital: an IPv4 address, or the /64 an IPv6 one can roam in."""
+    """One household or hospital: an IPv4 address, or the /48 that is the most one IPv6 line gets."""
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
         return address[:64]
-    return str(ip) if ip.version == 4 else str(ipaddress.ip_network((ip, 64), strict=False))
+    ip = getattr(ip, "ipv4_mapped", None) or ip         # The same address in its longer spelling.
+    return str(ip) if ip.version == 4 else str(ipaddress.ip_network((ip, 48), strict=False))
 
 
 def _now_iso() -> str:
@@ -456,10 +466,7 @@ class AccessStore:
         """Turn a live invite into a learner, or a new passphrase for the one it names. Returns the learner id."""
         handle = handle.strip().lower()
         if not HANDLE.match(handle):
-            raise InviteError(
-                "Choose a handle of 3 to 32 characters: lowercase letters, digits, "
-                "dots, dashes or underscores, starting with a letter or digit."
-            )
+            raise InviteError(f"Choose a handle of {HANDLE_RULE}")
         invitation = _hash(code.strip().lower())
         with self._lock:
             row = self._conn.execute(
@@ -489,12 +496,12 @@ class AccessStore:
             # the passphrase they will sign in with from now on.
             if row["learner_id"] is not None:
                 if known is None or known["id"] != row["learner_id"] or known["disabled"]:
-                    raise InviteError("That code goes with the handle you already have. Type that handle.")
+                    raise InviteError(WRONG_HANDLE)
                 learner_id = str(known["id"])
                 self._conn.execute(
                     "UPDATE learners SET passphrase = ?, last_sign_in = ? WHERE id = ?", (record, _now_iso(), learner_id)
                 )
-                self._conn.execute("UPDATE tokens SET revoked = 1 WHERE learner_id = ? AND revoked = 0", (learner_id,))
+                self._sign_out(learner_id)
                 self._forgive(handle)
             elif known is not None:
                 raise InviteError("That handle is already taken. Choose another.")
@@ -560,12 +567,10 @@ class AccessStore:
             self._conn.execute(
                 "UPDATE learners SET passphrase = ?, disabled = 0 WHERE id = ?", (record, row["id"])
             )
-            cursor = self._conn.execute(
-                "UPDATE tokens SET revoked = 1 WHERE learner_id = ? AND revoked = 0", (row["id"],)
-            )
+            ended = self._sign_out(row["id"])
             self._forgive(handle)
             self._conn.commit()
-            return int(cursor.rowcount)
+            return ended
 
     def disable_learner(self, handle: str) -> int:
         """Stop a learner signing in and revoke every token they hold.
@@ -579,19 +584,14 @@ class AccessStore:
             if row is None:
                 raise InviteError("No learner has that handle.")
             self._conn.execute("UPDATE learners SET disabled = 1 WHERE id = ?", (row["id"],))
-            cursor = self._conn.execute(
-                "UPDATE tokens SET revoked = 1 WHERE learner_id = ? AND revoked = 0", (row["id"],)
-            )
+            ended = self._sign_out(row["id"])
             self._conn.commit()
-            return int(cursor.rowcount)
+            return ended
 
-    def revoke_all_for(self, learner_id: str) -> int:
-        with self._lock:
-            cursor = self._conn.execute(
-                "UPDATE tokens SET revoked = 1 WHERE learner_id = ? AND revoked = 0", (learner_id,)
-            )
-            self._conn.commit()
-            return int(cursor.rowcount)
+    def _sign_out(self, learner_id: str) -> int:
+        """End every connection of one person, and any approval that was not collected yet. Holds the lock."""
+        self._conn.execute("DELETE FROM authorization_codes WHERE learner_id = ?", (learner_id,))
+        return self._conn.execute("UPDATE tokens SET revoked = 1 WHERE learner_id = ? AND revoked = 0", (learner_id,)).rowcount
 
     # --- clients --------------------------------------------------------
 
@@ -604,7 +604,8 @@ class AccessStore:
             )
             self._conn.execute(
                 "DELETE FROM oauth_clients WHERE used = 0 AND rowid NOT IN"
-                " (SELECT rowid FROM oauth_clients WHERE used = 0 ORDER BY rowid DESC LIMIT ?)",
+                " (SELECT rowid FROM oauth_clients WHERE used = 0 ORDER BY rowid DESC LIMIT ?)"
+                " AND client_id NOT IN (SELECT client_id FROM pending_authorizations)",
                 (MAX_UNUSED_CLIENTS,),
             )
             self._conn.commit()
@@ -621,11 +622,7 @@ class AccessStore:
     def client_names(self) -> list[str]:
         with self._lock:
             rows = self._conn.execute("SELECT info FROM oauth_clients ORDER BY created_at").fetchall()
-        names = []
-        for row in rows:
-            info = json.loads(row["info"])
-            names.append(str(info.get("client_name") or "(unnamed client)"))
-        return names
+        return [plain_name(json.loads(row["info"]).get("client_name")) for row in rows]
 
     # --- pending consent ------------------------------------------------
 
@@ -835,8 +832,9 @@ class AccessStore:
         found = []
         for row in rows:
             info = json.loads(row["info"])
-            site = urlsplit(str((info.get("redirect_uris") or [""])[0])).hostname or ""
-            found.append(Connection(row["family_id"], str(info.get("client_name") or "An assistant")[:80], site, row["last_used"]))
+            # Every site it may be sent back to, not only the first one it chose to mention.
+            sites = dict.fromkeys(urlsplit(str(address)).hostname or "" for address in info.get("redirect_uris") or [])
+            found.append(Connection(row["family_id"], plain_name(info.get("client_name")), ", ".join(sites), row["last_used"]))
         return found
 
     def end_connection(self, learner_id: str, connection_id: str) -> bool:

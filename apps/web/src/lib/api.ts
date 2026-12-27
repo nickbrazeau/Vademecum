@@ -98,6 +98,8 @@ export function asApiError(error: unknown): ApiError {
 
 export const UNREACHABLE_MESSAGE =
   'Vademecum is not answering on Source. The request’s outcome could not be confirmed. Reconnect and check its status before trying again.'
+/** The same inside a conversation, in the gateway's words. Whoever reads it there may have no Source. */
+export const NO_ANSWER = 'Vademecum is not answering right now. Check what was saved, then try again in a few minutes.'
 
 interface ErrorBody {
   error?: { code?: string; message?: string; fields?: FieldProblem[] }
@@ -148,17 +150,17 @@ async function requestThroughHost<T>(path: string, init: RequestInit): Promise<T
       ...(typeof init.body === 'string' ? { body: JSON.parse(init.body) as unknown } : {})
     })
   } catch {
-    throw new ApiError('unreachable', UNREACHABLE_MESSAGE)
+    throw new ApiError('unreachable', NO_ANSWER)
   }
   const reply = result.structuredContent as HostReply | undefined
   if (reply === undefined || typeof reply.ok !== 'boolean') {
     const text = result.content?.find((block) => block.type === 'text')?.text
-    throw new ApiError(result.isError ? 'invalid' : 'server', text ?? 'The host returned nothing usable.')
+    throw new ApiError(result.isError ? 'invalid' : 'server', text ?? NO_ANSWER)
   }
   if (!reply.ok) {
     throw new ApiError(
       reply.status === 0 ? 'unreachable' : kindFor(reply.status),
-      reply.error?.message ?? UNREACHABLE_MESSAGE,
+      reply.error?.message ?? NO_ANSWER,
       reply.status,
       reply.error?.fields ?? [],
       reply.error?.code ?? ''

@@ -74,6 +74,8 @@ export function resetHost(): void {
 
 function deliverResult(result: unknown): void {
   if (result === undefined || result === null) return
+  // A host hands over the same result again with every change it announces. Only a new one turns the page.
+  if (JSON.stringify(result) === JSON.stringify(lastResult)) return
   lastResult = result
   for (const listener of resultListeners) listener(result)
 }
@@ -166,11 +168,12 @@ export function detectHost(): Promise<HostKind> {
     if (window.parent === window) return (kind = 'none')
     if (greeting === null) {
       window.addEventListener('message', onMessage)
+      const refused = () => (greeting = null) // Refused, or answered with nothing. Then it has to be greeted again.
       greeting = request('ui/initialize', {
         protocolVersion: PROTOCOL_VERSION,
         appInfo: { name: 'Vademecum', version: '1' },
         appCapabilities: {}
-      })
+      }).then((answer) => answer ?? refused(), refused)
     }
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), INITIALIZE_TIMEOUT_MS))
     const answer = (await Promise.race([greeting, timeout])) as { hostContext?: { theme?: unknown } } | null

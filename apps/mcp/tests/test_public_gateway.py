@@ -1,5 +1,8 @@
 """ADR 0047: what a stranger on the internet can and cannot do to the gateway."""
 
+from contextlib import aclosing
+
+import anyio
 import httpx
 import pytest
 from vademecum_mcp.auth import passphrase
@@ -65,6 +68,28 @@ async def test_a_request_bigger_than_its_route_needs_is_refused(hosted):  # noqa
     await reader.aclose()
 
 
+async def test_an_odd_address_or_half_a_form_is_no_error_of_ours(gateway):  # noqa: F811
+    web, store = gateway
+    async with aclosing(await sign_up(web, store, "reader")) as reader:
+        for path in ("/%00", "/assets/%00", "/" + "a" * 300):                    # No file can have such a name.
+            assert (await web.get(path)).headers["location"] == "/login" and (await reader.get(path)).status_code == 200
+        assert (await reader.get("/api/%00")).status_code == 404
+
+    async def answer(message):
+        assert message.get("status", 500) == 500             # Half a form is never taken for a whole one.
+
+    for path in ("/login", "/consent", "/register", "/token", "/revoke"):
+        arriving = iter(({"type": "http.request", "body": b"passphrase=ha", "more_body": True}, {"type": "http.disconnect"}))
+
+        async def half():
+            return next(arriving)
+
+        headers = {"host": "127.0.0.1:8766", "origin": MCP_ORIGIN, "content-type": "application/x-www-form-urlencoded"}
+        scope = {"type": "http", "method": "POST", "path": path, "query_string": b"", "client": ("203.0.113.9", 1),
+                 "headers": [(name.encode(), value.encode()) for name, value in headers.items()]}
+        await web._transport.app(scope, half, answer)        # What is raised here would be a page in the log each time.
+
+
 def test_only_a_directors_document_may_be_large():
     pilot = Guard(None, hosts=frozenset(), public_url="https://desk.example.ts.net", pilot=True)
     assert pilot.largest(UPLOAD_PATH) == UPLOAD_BYTES > 10 * 1024 * 1024
@@ -119,9 +144,11 @@ async def test_a_flood_of_registrations_neither_fills_the_disk_nor_shuts_residen
         "new_passphrase": PASSPHRASE, "new_passphrase_again": PASSPHRASE,
     })
     assert approved.status_code == 302
+    resident = await register(web, name="Waiting for an approval")
+    await start_authorization(web, resident["client_id"], pkce()[1])
     for number in range(8):
         latest = await register(web, name=f"Flood {number}")
-    assert store.client_names() == ["Used", "Flood 5", "Flood 6", "Flood 7"]
+    assert store.client_names() == ["Used", "Waiting for an approval", "Flood 5", "Flood 6", "Flood 7"]
     waiting = [await start_authorization(web, latest["client_id"], pkce()[1]) for _ in range(4)]
     assert [store.get_pending(item) is not None for item in waiting] == [False, False, True, True]
 
@@ -164,12 +191,19 @@ async def test_wrong_attempts_are_counted_by_address_and_the_address_is_never_wr
         request_id = await start_authorization(web, (await register(web))["client_id"], pkce()[1])
         consent = await stranger.post("/consent", data={"request": request_id, "handle": "reader", "passphrase": PASSPHRASE})
         assert consent.status_code == 429
+    # A new passphrase code does not say whose it is, so trying handles with a found one is guessing as well.
+    form = {"action": "register", "invite": store.create_invite(handle="reader"), "new_passphrase": PASSPHRASE,
+            "new_passphrase_again": PASSPHRASE}
+    async with at("203.0.113.10") as finder:
+        tried = [await attempt(finder, "", new_handle=handle, **form) for handle in ("someone", "another", "third", "reader")]
+        assert [reply.status_code for reply in tried] == [200, 200, 200, 429]
     assert all(b"203.0.113" not in file.read_bytes() for file in store.path.parent.iterdir())
 
 
 def test_addresses_are_grouped_by_network_and_forgotten_when_there_are_too_many(tmp_path, monkeypatch):
-    assert access._network("2001:db8:1:2:aaaa::1") == access._network("2001:db8:1:2:bbbb::2") != access._network("2001:db8:1:3::1")
-    assert access._network("203.0.113.9") == "203.0.113.9" and access._network("") == ""
+    # Every address one line can use is one network, or it could lock a handle everywhere on its own.
+    assert access._network("2001:db8:1:2:aaaa::1") == access._network("2001:db8:1:ff03::1") != access._network("2001:db8:2:2::1")
+    assert access._network("203.0.113.9") == access._network("::ffff:203.0.113.9") == "203.0.113.9" and access._network("") == ""
     monkeypatch.setattr(access, "MAX_ADDRESSES", 2)
     store = AccessStore(tmp_path / "access.sqlite3")
     for address in ("10.0.0.1", "10.0.0.2", "10.0.0.1", "10.0.0.3"):
@@ -192,7 +226,7 @@ async def test_the_wait_does_not_tell_a_stranger_which_handles_exist(gateway, mo
                  {"action": "register", "invite": "0000-0000-0000-0000", "new_handle": "newcomer",
                   "new_passphrase": PASSPHRASE, "new_passphrase_again": PASSPHRASE}):
         assert (await web.post("/login", data=form, headers=ORIGIN)).status_code == 200
-    assert len(hashed) == 2
+    assert len(hashed) == 2 and max(map(len, store._failures)) < 100
 
 
 async def test_someone_who_lost_their_passphrase_chooses_the_new_one_themselves(gateway):  # noqa: F811
@@ -239,7 +273,7 @@ async def test_signing_out_everywhere_ends_only_ones_own_sessions(gateway):  # n
         await client.aclose()
 
 
-async def test_the_health_address_knows_when_the_records_cannot_be_reached(hosted, monkeypatch):  # noqa: F811
+async def test_the_health_address_knows_when_the_records_cannot_be_reached(hosted, gateway, monkeypatch):  # noqa: F811
     from vademecum_mcp import server
     from vademecum_mcp.api_client import ApiClient, ApiError
 
@@ -248,6 +282,8 @@ async def test_the_health_address_knows_when_the_records_cannot_be_reached(hoste
 
     async def answer(self, path, **more):
         asked.append(path)
+        if down == "silent":
+            await anyio.sleep_forever()
         if down:
             raise ApiError("unreachable", "x", 503)
         return await get(self, path, **more)
@@ -257,8 +293,11 @@ async def test_the_health_address_knows_when_the_records_cannot_be_reached(hoste
         assert (await web.get("/health")).json() == {"status": "ok"}
     assert len(asked) <= 1                                       # However often a stranger asks.
     monkeypatch.setattr(server, "HEALTH_SECONDS", 0)
-    down = True
-    reply = await web.get("/health")
-    assert reply.status_code == 503 and reply.json() == {"status": "unavailable"}
-    down = False
-    assert (await web.get("/health")).status_code == 200
+    monkeypatch.setattr(server, "HEALTH_PATIENCE", 0.05)
+    for down in (True, "silent"):
+        with anyio.fail_after(10):                               # A service that says nothing must not keep the caller waiting.
+            reply = await web.get("/health")
+        assert reply.status_code == 503 and reply.json() == {"status": "unavailable"}
+        assert (await gateway[0].get("/health")).status_code == 200   # A personal copy speaks for itself only.
+        down = False
+        assert (await web.get("/health")).status_code == 200

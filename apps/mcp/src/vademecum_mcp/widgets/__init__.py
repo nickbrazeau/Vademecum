@@ -93,9 +93,8 @@ def tool_meta(uri: str, *, invoking: str, invoked: str, callable_from_card: bool
 def register(mcp: MCPServer, *, domain: str | None = None, pilot: bool = False) -> None:
     if pilot:
         description = "Resident desk with Today, Tutor, Improvement Map, ArXive and Settings."
-        meta = _resource_meta(domain, description)
         # Claude and ChatGPT each give a card a web address in a form of their own. Naming ours could stop the card.
-        meta["ui"].pop("domain", None)
+        meta = _resource_meta(None, description)
 
         @mcp.resource(APP_URI, name="Vademecum", description=description, mime_type=MIME_TYPE, meta=meta)
         def resident_desk() -> str:

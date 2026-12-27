@@ -45,12 +45,12 @@ They share one account because they share the sign-in store. Isolation between t
 
 ### 5. What the gateway refuses
 
-Making the gateway public needed changes that a private one could do without. Each has a test in `test_public_gateway.py`.
+Making the gateway public needed changes that a private one could do without. Each has a test in `test_public_gateway.py` or `test_assistant_sign_in.py`.
 
 | Before | Now |
 | --- | --- |
 | Any resident could sign everyone out | Signing out everywhere ends one's own sessions only |
-| Registering fifty invented assistants locked real ones out | Unused registrations expire oldest first, and used ones stay |
+| Registering fifty invented assistants locked real ones out | Unused registrations expire oldest first. One that is used or waits for an approval stays |
 | An invented "Claude" could collect approvals at its own address | Approvals go only to Claude's and ChatGPT's own addresses, or to an app on the person's computer |
 | A request could be any size | Each address accepts what it needs and no more, also when the size is not declared |
 | Checking passphrases could hold up the whole server | Two at a time, beside the server's other work |
@@ -111,7 +111,8 @@ The full workflow ran over HTTP against the machine with invented people: invita
 
 - **A laptop is not a server.** Closing the lid puts it to sleep. After an unplanned restart the disk stays locked until someone signs in to the Mac, and the desk stays down until then. This suits a first tester or two. It does not suit 150 residents.
 - [Funnel](https://tailscale.com/docs/features/tailscale-funnel) has bandwidth limits that the operator cannot change. The public name appears in public certificate lists.
-- Someone who guesses at one handle from ten networks at once can keep it from signing in for 15 minutes at a time. People already signed in are not affected.
+- Someone who guesses at one handle from ten networks at once can keep it from signing in for 15 minutes at a time. Forty wrong attempts from one network do the same to everyone there, and a hospital can be one network. People already signed in are not affected.
+- A flood of invented assistants and sign-in requests can hold up new connections while it lasts. Assistants that are already connected go on.
 - The director can open anything in the machine, records included. No interface offers it, but nothing technical prevents it. Residents should know that.
 - One person operates this. Nobody is alerted when it stops.
 - No institution has approved it. Duke's network, sign-in and records policies have not been applied.

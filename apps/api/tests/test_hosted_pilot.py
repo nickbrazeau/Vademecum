@@ -1,5 +1,6 @@
 """Real isolated databases, no model, external calls, or live identities."""
 
+import sqlite3
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 
@@ -43,6 +44,13 @@ def test_fail_closed_and_no_implicit_workspace(pilot):
     for path in ("/api/knowledge/search?q=renal", "/api/piles", "/api/encyclopedia", "/api/flashcards", "/api/tutor/board", "/api/socratic", "/api/model/status"):
         assert pilot.get(path, headers=auth("learner")).status_code == 404
     assert pilot.app.state.workspaces.known() == []
+
+
+def test_the_health_check_reads_the_common_database_and_nobodys_own(pilot, tmp_path):
+    assert pilot.get("/api/health").json()["database"] == "ok" and pilot.app.state.workspaces.known() == []
+    pilot.app.state.common_database_path = tmp_path / "empty.sqlite3"
+    with pytest.raises(sqlite3.OperationalError):
+        pilot.get("/api/health")
 
 
 def test_resident_preferences_never_enable_a_personal_feed_or_legacy_suggestions(pilot):

@@ -208,7 +208,7 @@ def _disable(settings: McpSettings, handle: str) -> int:
 
 
 def _reset(settings: McpSettings, handle: str) -> int:
-    from .auth.store import InviteError
+    from .auth.store import LOCKOUT_WINDOW_SECONDS, InviteError
 
     if not sys.stdin.isatty():
         print("Set the passphrase from a terminal; it is not read from a pipe.", file=sys.stderr)
@@ -230,6 +230,8 @@ def _reset(settings: McpSettings, handle: str) -> int:
         f"Passphrase reset for {handle.strip().lower()}; {revoked} token(s) revoked. Every assistant "
         "and desk session has to sign in again. The workspace is untouched."
     )
+    # Attempts are counted by network in the gateway's own memory, which this command cannot reach.
+    print(f"After wrong attempts, the network they came from can stay locked for up to {LOCKOUT_WINDOW_SECONDS // 60} minutes.")
     return 0
 
 

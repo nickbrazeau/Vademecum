@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import os
 from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -139,10 +140,11 @@ def register(
 
         The browser holds the session back on such a visit, so a signed-in resident would be asked to
         sign in. This page opens the same address again, and that second visit comes from this site.
+        Only once: a tab may keep the sandbox of the frame it came from, and there no visit ever does.
         """
-        if request.headers.get("sec-fetch-site", "").lower() != "cross-site":
+        if request.headers.get("sec-fetch-site", "").lower() != "cross-site" or "again" in request.query_params:
             return None
-        again = "/" + quote(request.url.path.lstrip("/"))
+        again = "/" + quote(request.url.path.lstrip("/")) + "?again"
         return pages.page(
             f'<h1>Vademecum</h1><p><a href="{again}">Open Vademecum</a></p>', raw=True, headers={"Refresh": f"0; url={again}"})
 
@@ -404,26 +406,31 @@ def register(
         return token
 
     # --- the assistants someone has let in. The sign-ins are here, not in the API ----------
+    #
+    # They say nothing of the program, so someone whose access was paused or has ended may still
+    # end them. The owner of a personal copy has no list: tokens there carry no name.
 
-    @mcp.custom_route("/api/assistants", methods=["GET"], include_in_schema=False)
-    async def assistants(request: Request) -> Response:
-        token = admitted(request)
-        if isinstance(token, Response):
-            return token
-        learner_id = session_learner(request) or ""
-        return JSONResponse(
-            {"address": public_url.rstrip("/") + MCP_PATH, "items": [asdict(one) for one in store.connections(learner_id)]},
-            headers={"Cache-Control": "no-store"})
+    if not single:
 
-    @mcp.custom_route("/api/assistants/{connection}", methods=["DELETE"], include_in_schema=False)
-    async def end_assistant(request: Request) -> Response:
-        token = admitted(request)
-        if isinstance(token, Response):
-            return token
-        if not store.end_connection(session_learner(request) or "", request.path_params["connection"]):
-            return JSONResponse(GONE, status_code=404, headers={"Cache-Control": "no-store"})
-        logger.info("assistant_signed_out")
-        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+        @mcp.custom_route("/api/assistants", methods=["GET"], include_in_schema=False)
+        async def assistants(request: Request) -> Response:
+            token = admitted(request)
+            if isinstance(token, Response):
+                return token
+            learner_id = session_learner(request) or ""
+            return JSONResponse(
+                {"address": public_url.rstrip("/") + MCP_PATH, "items": [asdict(one) for one in store.connections(learner_id)]},
+                headers={"Cache-Control": "no-store"})
+
+        @mcp.custom_route("/api/assistants/{connection}", methods=["DELETE"], include_in_schema=False)
+        async def end_assistant(request: Request) -> Response:
+            token = admitted(request)
+            if isinstance(token, Response):
+                return token
+            if not store.end_connection(session_learner(request) or "", request.path_params["connection"]):
+                return JSONResponse(GONE, status_code=404, headers={"Cache-Control": "no-store"})
+            logger.info("assistant_signed_out")
+            return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     # --- the API, proxied ----------------------------------------------------------
 
@@ -438,7 +445,7 @@ def register(
         try:
             upstream = await api.forward(
                 request.method,
-                f"/api/{path}",
+                f"/api/{quote(path)}",
                 params=request.query_params,
                 headers=headers,
                 content=request.stream() if request.method in MUTATING else None,
@@ -469,8 +476,11 @@ def register(
     @mcp.custom_route("/{path:path}", methods=["GET"], include_in_schema=False)
     async def desk(request: Request) -> Response:
         path = request.path_params["path"]
-        candidate = (root / path).resolve() if path else root
-        if path and root in candidate.parents and candidate.is_file():
+        if path.startswith(".well-known/"):             # An assistant looks for its metadata in several places. It is not here.
+            return Response(status_code=404)
+        named = root / path
+        candidate = named.resolve() if os.path.isfile(named) else root      # This check takes any name, also one no file can have.
+        if root in candidate.parents:
             headers = (
                 {"Cache-Control": "public, max-age=31536000, immutable"}
                 if path.startswith(IMMUTABLE_PREFIX)

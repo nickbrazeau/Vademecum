@@ -138,7 +138,7 @@ async def test_a_wrong_sign_in_is_refused_and_a_signed_in_browser_skips_the_page
     assert (await browser.get("/login")).status_code == 303
 
 
-async def test_the_desk_is_served_at_the_root_only_to_a_session(gateway) -> None:
+async def test_the_desk_is_served_at_the_root_only_to_a_session(gateway, tmp_path) -> None:
     web, store = gateway
     anonymous = await web.get("/")
     assert anonymous.status_code == 303 and anonymous.headers["location"] == "/login"
@@ -152,8 +152,8 @@ async def test_the_desk_is_served_at_the_root_only_to_a_session(gateway) -> None
     assert asset.status_code == 200 and "immutable" in asset.headers["cache-control"]
     worker = await web.get("/sw.js")
     assert worker.status_code == 200 and worker.headers["cache-control"] == "no-cache"
-    escape = await browser.get("/../../etc/passwd")
-    assert escape.status_code in {200, 303, 404} and "root:" not in escape.text
+    (tmp_path / "private").write_text("not for the desk", encoding="utf-8")            # Beside the served folder.
+    assert "Vademecum desk" in (await browser.get("/..%2Fprivate")).text
 
 
 # --- the proxied API -------------------------------------------------------------
@@ -302,6 +302,8 @@ async def test_the_owner_signs_in_with_the_passphrase_alone(seat) -> None:
     assert desk.status_code == 200 and "Vademecum desk" in desk.text
     today = await web.get("/api/today", cookies={"vademecum_desk": cookie})
     assert today.status_code == 200 and "recall" in today.json()
+    # The owner's assistants carry no name, so a list by person would say that nobody is connected.
+    assert (await web.get("/api/assistants", cookies={"vademecum_desk": cookie})).status_code == 404
 
 
 async def test_sync_passes_through_the_gateway_on_the_peer_token_alone(seat) -> None:

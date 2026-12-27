@@ -12,6 +12,9 @@ import html
 
 from starlette.responses import HTMLResponse, Response
 
+from .store import HANDLE_RULE
+
+
 def _csp(form_action: str, *, script: bool = False) -> str:
     # A script only where a passkey is asked for (ADR 0036), and only from this address.
     scripts = "script-src 'self'; connect-src 'self'; " if script else ""
@@ -115,7 +118,7 @@ def learner_forms(
   <label for="new_handle">Choose a handle</label>
   <input id="new_handle" name="new_handle" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"
    aria-describedby="handle-rule"{kept("new_handle")}>
-  <p class="muted" id="handle-rule">3 to 32 small letters or digits. It is a name for signing in. Nobody else on the desk sees it.</p>
+  <p class="muted" id="handle-rule">{HANDLE_RULE} It is a name for signing in. Nobody else on the desk sees it.</p>
   <label for="new_passphrase">Choose a passphrase (at least 12 characters)</label>
   <input id="new_passphrase" name="new_passphrase" type="password" autocomplete="new-password">
   <label for="new_passphrase_again">The same passphrase again</label>
@@ -167,6 +170,7 @@ main {{ max-width: 34rem; margin: 0 auto; }}
 h1 {{ font-size: 1.4rem; line-height: 1.25; margin: 0 0 1rem; }}
 h2 {{ font-size: 1.1rem; margin: 2rem 0 .25rem; }}
 p {{ margin: 0 0 1rem; }}
+h1, p {{ overflow-wrap: anywhere; }}
 .muted {{ color: var(--muted); }}
 form + form {{ border-top: 1px solid var(--line); margin-top: 1.5rem; }}
 label {{ display: block; font-weight: 600; margin: 1.25rem 0 .4rem; }}

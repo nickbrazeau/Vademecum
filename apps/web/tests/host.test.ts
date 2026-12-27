@@ -4,7 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, IN_CHAT_FILES_MESSAGE, IN_CHAT_REMOVAL_MESSAGE, api } from '../src/lib/api'
+import { ApiError, IN_CHAT_FILES_MESSAGE, IN_CHAT_REMOVAL_MESSAGE, NO_ANSWER, api } from '../src/lib/api'
 import { callTool, detectHost, markInChat, onToolResult, resetHost } from '../src/lib/host'
 
 interface Sent {
@@ -87,12 +87,26 @@ describe('inside an MCP Apps host', () => {
     markInChat()
     const sent: Sent[] = []
     vi.spyOn(window, 'parent', 'get').mockReturnValue({ postMessage: (message: Sent) => { sent.push(message) } } as unknown as Window)
+    const found = vi.fn()
     const early = detectHost()
-    await vi.advanceTimersByTimeAsync(10_000)
+    void early.then(found)
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(found).not.toHaveBeenCalled() // A slow phone needs its time.
+    await vi.advanceTimersByTimeAsync(1_000)
     expect(await early).toBe('none')
     window.dispatchEvent(new MessageEvent('message', { data: { jsonrpc: '2.0', id: sent[0]?.id, result: {} }, source: window.parent }))
     expect(await detectHost()).toBe('mcp-app')
     expect(sent.map((m) => m.method)).toEqual(['ui/initialize', 'ui/notifications/initialized'])
+  })
+
+  it('asks a host again that refused the first time, or answered with nothing', async () => {
+    markInChat()
+    const answers = [{ error: { message: 'Not yet' } }, { result: null }, {}, { result: {} }]
+    const post = ({ id }: Sent) =>
+      window.dispatchEvent(new MessageEvent('message', { data: { jsonrpc: '2.0', id, ...answers.shift() }, source: window.parent }))
+    vi.spyOn(window, 'parent', 'get').mockReturnValue({ postMessage: post } as unknown as Window)
+    const found = [await detectHost(), await detectHost(), await detectHost(), await detectHost()]
+    expect(found).toEqual(['none', 'none', 'none', 'mcp-app'])
   })
 
   it("turns the API's refusal into the same ApiError the browser would see", async () => {
@@ -164,10 +178,30 @@ describe("inside ChatGPT's bridge", () => {
     expect(callToolMock).toHaveBeenCalledWith('app_request', { method: 'GET', path: '/api/health' })
   })
 
+  it('turns the page only for a new result, whatever else ChatGPT announces', async () => {
+    markInChat()
+    const announce = (change: object) => {
+      vi.stubGlobal('openai', { callTool: vi.fn(), ...change })
+      window.dispatchEvent(new Event('openai:set_globals'))
+    }
+    announce({ theme: 'light', toolOutput: { view: 'map' } })
+    const opened: unknown[] = []
+    onToolResult((result) => opened.push(result))
+    await detectHost()
+    announce({ theme: 'dark', toolOutput: { view: 'map' } })
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+    expect(opened).toEqual([{ view: 'map' }])
+    announce({ theme: 'dark', toolOutput: { view: 'tutor' } })
+    expect(opened).toEqual([{ view: 'map' }, { view: 'tutor' }])
+  })
+
   it('reports a host that stops answering as unreachable', async () => {
     markInChat()
+    vi.stubGlobal('openai', { callTool: vi.fn(async () => ({})) })
+    await expect(api.health()).rejects.toMatchObject({ message: NO_ANSWER })
     vi.stubGlobal('openai', { callTool: vi.fn(async () => { throw new Error('gone') }) })
     await expect(api.health()).rejects.toBeInstanceOf(ApiError)
-    await expect(api.health()).rejects.toMatchObject({ kind: 'unreachable' })
+    await expect(api.health()).rejects.toMatchObject({ kind: 'unreachable', message: NO_ANSWER })
+    expect(NO_ANSWER).not.toMatch(/Source|connect/) // A resident has neither a Source nor a connection to mend here.
   })
 })
