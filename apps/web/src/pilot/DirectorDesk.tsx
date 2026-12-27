@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { pilot, type Access, type DocumentDetail, type Objective, type Publication } from '../lib/pilot'
+import { pilot, plainTitle, type Access, type DocumentDetail, type Objective } from '../lib/pilot'
 import { useLoad } from '../lib/useLoad'
 import { Curriculum } from './Curriculum'
+import { Entries } from './Entries'
 import { HeldSearch } from './HeldSearch'
+import { HoldList } from './HoldList'
 import { NewMaterial } from './NewMaterial'
+import { RandomSample, ReadBy, ReadingForm } from './Readings'
 import { TopicPreview } from './TopicPreview'
 import { SourceEditor } from './SourceEditor'
 import { StudyReferences } from './StudyReferences'
-import { Masthead, Pending, useAction } from './shared'
-
-const states = { active: 'Active', held: 'On hold', superseded: 'Replaced' }
+import { Masthead, Pending, Visibility, states, useAction } from './shared'
 
 const pageSize = 25
 const emptyFilters = { title: '', area: '', state: '', page: 0 }
@@ -40,6 +41,7 @@ function Library({ open, add, filters, setFilters }: {
       </div>
     </div>
     <p className="pilot-lead">Only directors can open sources. A resident’s assistant searches active sources with its own words and receives up to 20 matching sections to build a study bundle for a flagged gap. You never see who asked.</p>
+    {result.value.length > 0 && <RandomSample open={open} />}
     {result.value.length === 0 ? <div className="card">
       <h3>Your library is empty</h3>
       <p>Add a teaching note or import a document you have permission to share.</p>
@@ -53,6 +55,7 @@ function Library({ open, add, filters, setFilters }: {
       </div>
       <TopicPreview open={open} />
       {held > 0 && <HeldSearch open={open} />}
+      <HoldList held={reload} />
       <div className={'pilot-filters' + (areas.length ? ' with-areas' : '')}>
         <label className="field"><span>Filter by title</span>
           <input type="search" value={title} onChange={e => change({ title: e.target.value })}
@@ -83,7 +86,7 @@ function Library({ open, add, filters, setFilters }: {
       <ul className="list">
         {docs.slice(start, stop).map(doc => <li key={doc.id} className="pilot-heading">
           <div>
-            <button className="pilot-link" onClick={() => open(doc.id)}>{doc.title}</button>
+            <button className="pilot-link" onClick={() => open(doc.id)}>{plainTitle(doc.title)}</button>
             <p className="muted small">Version {doc.version} · {doc.passage_count} passage{doc.passage_count === 1 ? '' : 's'} · {doc.attribution}</p>
           </div>
           <Visibility doc={doc} />
@@ -93,12 +96,9 @@ function Library({ open, add, filters, setFilters }: {
   </section>
 }
 
-function Visibility({ doc }: { doc: Publication }) {
-  return <span className={'pilot-tag ' + doc.status}>{states[doc.status]}</span>
-}
-
-function SourceReview({ id, index: match, replace, back }: {
-  id: string; index?: number; replace: (doc: DocumentDetail) => void; back: () => void
+function SourceReview({ id, index: match, note, reader, setReader, replace, back }: {
+  id: string; index?: number; note?: boolean; reader: string; setReader: (name: string) => void
+  replace: (doc: DocumentDetail) => void; back: () => void
 }) {
   const { result, reload } = useLoad(() => pilot.source(id), [id])
   const action = useAction()
@@ -113,12 +113,13 @@ function SourceReview({ id, index: match, replace, back }: {
   const visible = doc.status === 'active'
   return <div className="stack">
     <div className="pilot-heading">
-      <h2>{doc.title}</h2>
+      <h2>{plainTitle(doc.title)}</h2>
       <Visibility doc={doc} />
     </div>
     <div className="card">
       <p>Version {doc.version} · {doc.source_kind} · {doc.study_area && 'Declared rights · '}{doc.license.replaceAll('_', ' ')}</p>
       <p className="muted">{doc.attribution}</p>
+      <ReadBy reading={doc.reading} />
       {doc.study_area && <>
         <p className="small">Historical citations remain here for source review. Check the teaching text and permission against the original. The library excludes slides and figures.</p>
         {latest && !visible && <label className="pilot-consent">
@@ -139,15 +140,15 @@ function SourceReview({ id, index: match, replace, back }: {
               reload()
             })}>{visible ? 'Put on hold' : 'Activate source'}</button>}
         {latest && <button className="button" disabled={action.busy} onClick={() => replace(doc)}>New version</button>}
-        <button className="button ghost" onClick={back}>Back to library</button>
+        <button className="button ghost" onClick={back}>Back to {note ? 'new material' : 'library'}</button>
       </div>
       {action.alert}
     </div>
     {doc.chunks.map((chunk, index) => <article className="card pilot-passage" key={index}
       ref={index === match ? target : null} tabIndex={index === match ? -1 : undefined}>
       {index === match && <div className="pilot-heading">
-        <span className="pilot-tag active">Search match</span>
-        <button className="button small ghost" onClick={back}>Return to sources</button>
+        <span className="pilot-tag active">{note ? 'Disputed section' : 'Search match'}</span>
+        <button className="button small ghost" onClick={back}>Return to {note ? 'new material' : 'sources'}</button>
       </div>}
       <h3>{chunk.locator}</h3>
       <blockquote>{chunk.body}</blockquote>
@@ -156,17 +157,21 @@ function SourceReview({ id, index: match, replace, back }: {
         Excluded from matching. Check the original text references for this section or the whole note.
       </p>}
     </article>)}
+    <ReadingForm doc={doc} reader={reader} setReader={setReader} saved={reload} />
   </div>
 }
 
-type Page = { name: 'library' | 'coverage' | 'material' } | { name: 'review'; id: string; index?: number; topic?: string } |
-  { name: 'edit'; doc?: DocumentDetail; goal?: Objective }
+type Page = { name: 'library' | 'coverage' | 'material' } |
+  { name: 'review'; id: string; index?: number; topic?: string; note?: boolean } |  // `note` opened it from New material.
+  { name: 'edit'; doc?: DocumentDetail; goal?: Objective } | { name: 'entries'; docs: DocumentDetail[] }
 
 export function DirectorDesk({ access }: { access: Access }) {
   const [page, show] = useState<Page>({ name: 'library' })
   const [filters, setFilters] = useState(emptyFilters)
+  const [reader, setReader] = useState('')
   const library = () => show({ name: 'library' })
   const coverage = () => show({ name: 'coverage' })
+  const material = () => show({ name: 'material' })
   const open = (id: string, index?: number, topic?: string) => show({ name: 'review', id, index, topic })
   return <>
     <header className="header">
@@ -174,18 +179,20 @@ export function DirectorDesk({ access }: { access: Access }) {
       <nav className="nav" aria-label="Program">
         <button aria-current={page.name !== 'coverage' && page.name !== 'material' ? 'page' : undefined} onClick={library}>Sources</button>
         <button aria-current={page.name === 'coverage' ? 'page' : undefined} onClick={coverage}>Curriculum coverage</button>
-        <button aria-current={page.name === 'material' ? 'page' : undefined} onClick={() => show({ name: 'material' })}>New material</button>
+        <button aria-current={page.name === 'material' ? 'page' : undefined} onClick={material}>New material</button>
       </nav>
     </header>
     <main id="main">
       {page.name === 'library' && <Library open={open} add={() => show({ name: 'edit' })}
         filters={filters} setFilters={setFilters} />}
-      {page.name === 'material' && <NewMaterial open={open} />}
+      {page.name === 'material' && <NewMaterial open={(id, index) => show({ name: 'review', id, index, note: true })} />}
       {page.name === 'coverage' && <Curriculum add={goal => show({ name: 'edit', goal })} />}
-      {page.name === 'review' && <SourceReview id={page.id} index={page.index} back={library}
-        replace={doc => show({ name: 'edit', doc })} />}
+      {page.name === 'review' && <SourceReview id={page.id} index={page.index} note={page.note}
+        reader={reader} setReader={setReader} back={page.note ? material : library} replace={doc => show({ name: 'edit', doc })} />}
       {page.name === 'edit' && <SourceEditor previous={page.doc} goal={page.goal}
-        cancel={() => page.doc ? open(page.doc.id) : page.goal ? coverage() : library()} saved={doc => open(doc.id)} />}
+        cancel={() => page.doc ? open(page.doc.id) : page.goal ? coverage() : library()}
+        saved={doc => open(doc.id)} savedEntries={docs => show({ name: 'entries', docs })} />}
+      {page.name === 'entries' && <Entries saved={page.docs} back={library} />}
     </main>
   </>
 }

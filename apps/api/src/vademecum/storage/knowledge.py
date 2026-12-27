@@ -8,15 +8,38 @@ atomically replaces the previous version. Resident data never belongs here.
 from __future__ import annotations
 
 import sqlite3
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from typing import Any
 
 from ..db import transaction
+from ..ingest.collection import resident_text
 from .common import content_hash, new_id, utc_now
 from .sources import ConflictError
 
 ALLOWED_LICENSES = frozenset({"public_domain", "open_license", "institution_owned"})
 ALLOWED_SOURCE_KINDS = frozenset({"guideline", "lecture", "review", "note", "other"})
+# How this program does something, which may differ from national guidance on purpose. The title says so,
+# because the title is all an assistant gets beside the text. Like every " · " label it is no search word.
+LOCAL_PRACTICE = " · Local practice"
+MAX_TITLE = 200
+MAX_ENTRY = 3000
+# The location of an entry's only passage. A search skips this word, so it never finds an entry by it.
+ENTRY = "Overview"
+
+
+def is_local(title: str) -> bool:
+    return title.casefold().endswith(LOCAL_PRACTICE.casefold())
+
+
+def local_title(title: str) -> str:
+    """The title with the label, once."""
+    return title if is_local(title) else title + LOCAL_PRACTICE
+
+
+def kept_title(source_kind: str, title: str) -> str:
+    """The title a source of this kind is stored under."""
+    return local_title(title) if source_kind == "local" else title
 
 
 @dataclass(frozen=True)
@@ -109,7 +132,8 @@ def add_document(
     replaces_id: str | None = None,
     staged: bool = False,
 ) -> str:
-    """Add a licensed document and its chunks, indexing each chunk once."""
+    """Add a licensed document and its chunks, indexing each chunk once. A "local" one is a note with the label in its title."""
+    title, source_kind = kept_title(source_kind, title), "note" if source_kind == "local" else source_kind
     if license not in ALLOWED_LICENSES:
         raise ValueError("the common repository accepts only approved material licenses")
     if source_kind not in ALLOWED_SOURCE_KINDS:
@@ -162,6 +186,48 @@ def add_document(
         if previous and previous["study_area"]:
             _carry_credits(tx, previous["id"], document_id, chunks)
     return document_id
+
+
+def _rows(numbers: list[int]) -> str:
+    more = f" and {len(numbers) - 10} more" if len(numbers) > 10 else ""
+    return f"Row{'s' if len(numbers) > 1 else ''} {', '.join(map(str, numbers[:10]))}{more}"
+
+
+def add_entries(
+    connection: sqlite3.Connection, *, site_id: str, entries: list[tuple[str, str]], source_kind: str, license: str, attribution: str,
+) -> list[str]:
+    """Each title and text as a held source of its own, all or none.
+
+    A refusal names rows by number and never repeats their text. A title that is in the library already is
+    refused as well, because a list must not quietly turn into new versions.
+    """
+    names = [kept_title(source_kind, title).casefold() for title, _ in entries]
+    listed, limit = Counter(names), MAX_TITLE - len(kept_title(source_kind, ""))
+    refused: dict[str, list[int]] = defaultdict(list)
+    with transaction(connection, immediate=True) as tx:
+        known = {row["title"].casefold() for row in tx.execute("SELECT title FROM knowledge_documents WHERE site_id = ?", (site_id,))}
+        for number, (name, (title, text)) in enumerate(zip(names, entries), 1):
+            if not title or not text:
+                refused["add a topic and a text"].append(number)
+            elif len(title.splitlines()) > 1:
+                refused["put the topic on one line"].append(number)
+            elif len(kept_title(source_kind, title)) > MAX_TITLE or len(text) > MAX_ENTRY:
+                refused[f"shorten the topic to {limit} characters or the text to {MAX_ENTRY:,}"].append(number)
+            elif not resident_text(title, text):
+                refused["remove the link, slide or picture"].append(number)
+            elif listed[name] > 1:
+                refused["list each topic once"].append(number)
+            elif name in known:
+                refused["this topic is in the library already"].append(number)
+        if refused:
+            raise ConflictError("rows_refused", " ".join(
+                ["Nothing was saved.", *(f"{_rows(numbers)}: {what}." for what, numbers in refused.items())]))
+        return [
+            add_document(
+                tx, site_id=site_id, title=title, source_kind=source_kind, license=license, attribution=attribution,
+                chunks=[(ENTRY, text)], staged=True,
+            ) for title, text in entries
+        ]
 
 
 def search(

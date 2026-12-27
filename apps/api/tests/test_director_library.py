@@ -7,10 +7,11 @@ import pytest
 from vademecum.db import COMMON_DATABASE_FILENAME, connect
 from vademecum.ingest.collection import Entry, Unavailable, entries
 from vademecum.ingest.study_notes import parse
-from vademecum.storage import coverage, curriculum, library_imports
+from vademecum.storage import coverage, curriculum, library_imports, readings
 from vademecum.storage.sources import ConflictError
 
 from scripts import director_library as library
+from scripts import host
 
 
 @pytest.fixture
@@ -213,3 +214,18 @@ def test_director_verification_rejects_metadata_drift_and_legacy_media(local):
     assert library.verify(db, root) == 1
     with pytest.raises(ValueError, match="sanitized"), library.desk(root):
         pytest.fail("Started a director desk with legacy media")
+
+
+def test_what_faculty_read_goes_along_when_the_library_is_sent_to_the_hosted_machine(local, tmp_path):
+    inbox, root, db = local
+    (inbox / "Example.txt").write_text("A complete, original, synthetic paragraph.")
+    assert stage(inbox) == 0
+    doc, = curriculum.documents(db, library.SITE)
+    curriculum.change_status(db, library.SITE, doc["id"], status="active", revision=doc["revision"])
+    readings.draw(db, library.SITE, 20)
+    readings.record(db, library.SITE, doc["id"], reader="Dr. Quill", verdict="sound", note="")
+    copy = tmp_path / COMMON_DATABASE_FILENAME
+    assert host.hosted_library(root / COMMON_DATABASE_FILENAME, copy)["active"] == 1
+    with closing(connect(copy)) as hosted:
+        assert readings.latest(hosted, library.SITE, doc["id"])["reader"] == "Dr. Quill"
+        assert readings.summary(hosted, library.SITE) == readings.summary(db, library.SITE) != []

@@ -1,10 +1,23 @@
-import { pilot, type Proposals } from '../lib/pilot'
+import { pilot, plainTitle, type Proposal, type Proposals } from '../lib/pilot'
 import { useLoad } from '../lib/useLoad'
-import { Pending, useAction } from './shared'
+import { LocalTag, Pending, states, useAction } from './shared'
 
+type Open = (id: string, index?: number) => void
 const kinds = { addition: 'New statement', correction: 'Possible correction' }
+const chosen = { accepted: 'accepted by the second assistant', staged: 'staged by a director' }
 
-function Waiting({ item, reload }: { item: Proposals['waiting'][number]; reload: () => void }) {
+/** When a text came and the source it is about. The title opens that source at the section in question. */
+function Origin({ words, beside, open }: { words: string; beside: Proposal['beside']; open: Open }) {
+  return <>
+    <span className="small muted">{words}{beside && ' · beside'}</span>
+    {beside && <>
+      <button className="pilot-link" onClick={() => open(beside.document_id, beside.chunk_index ?? undefined)}>{plainTitle(beside.title)}</button>
+      <LocalTag title={beside.title} />
+    </>}
+  </>
+}
+
+function Waiting({ item, open, reload }: { item: Proposals['waiting'][number]; open: Open; reload: () => void }) {
   const action = useAction()
   const decide = (choice: 'stage' | 'dismiss') => void action.run(async () => {
     await pilot.decideProposal(item.id, choice)
@@ -13,8 +26,8 @@ function Waiting({ item, reload }: { item: Proposals['waiting'][number]; reload:
   return <li>
     <div className="pilot-row">
       <span className="pilot-tag">{kinds[item.kind]}</span>
-      {item.unsure ? <span className="pilot-tag held">Reviewer was unsure</span> : null}
-      <span className="small muted">{item.created_on}{item.beside && ' · beside ' + item.beside}</span>
+      {item.unsure ? <span className="pilot-tag held">Left for you</span> : null}
+      <Origin words={item.created_on} beside={item.beside} open={open} />
     </div>
     <p>{item.body}</p>
     <div className="actions">
@@ -26,7 +39,7 @@ function Waiting({ item, reload }: { item: Proposals['waiting'][number]; reload:
 }
 
 /** Machine-written text offered to the library. No resident, question or time of day is shown. */
-export function NewMaterial({ open }: { open: (id: string) => void }) {
+export function NewMaterial({ open }: { open: Open }) {
   const { result, reload } = useLoad(pilot.proposals)
   if (result.state !== 'ready') return <Pending result={result} reload={reload} />
   const { waiting, added, counts } = result.value
@@ -41,14 +54,16 @@ export function NewMaterial({ open }: { open: (id: string) => void }) {
       sent with that source, labelled as machine written and not reviewed by faculty.</p>
     <div className="card">
       <h3>Waiting for review · {counts.waiting}</h3>
-      <p className="small muted">Ask your own assistant to review new material, or decide here. Staging keeps the
-        text on hold until you activate it from Sources.{latest(waiting, counts.waiting)}</p>
+      <p className="small muted">Ask your own assistant to review new material, or decide here. It is never asked about
+        local practice or a text that faculty found sound. Those notes, and any it was unsure of, are left for you. A
+        staged text is listed below. It stays on hold until you open and activate it.{latest(waiting, counts.waiting)}</p>
       {waiting.length === 0 && <p className="muted">Nothing is waiting.</p>}
-      <ul className="list">{waiting.map(item => <Waiting key={item.id} item={item} reload={reload} />)}</ul>
+      <ul className="list">{waiting.map(item => <Waiting key={item.id} item={item} open={open} reload={reload} />)}</ul>
     </div>
     <div className="card">
-      <h3>Added by the second assistant · {counts.added}</h3>
-      <p className="small muted">Check these during your source audit. Open one to read it or put it on hold.
+      <h3>Added to the library · {counts.added}</h3>
+      <p className="small muted">The second assistant accepted these or a director staged them. Check them during your
+        source audit. Open one to read it, activate it or put it on hold.
         {latest(added, counts.added)}
         {counts.rejected > 0 && ` The second assistant rejected ${counts.rejected} other${counts.rejected === 1 ? '' : 's'}.`}</p>
       {added.length === 0 && <p className="muted">Nothing has been added.</p>}
@@ -56,9 +71,10 @@ export function NewMaterial({ open }: { open: (id: string) => void }) {
         <div>
           <button className="pilot-link" onClick={() => open(item.document_id)}>{item.title}</button>
           <p>{item.body}</p>
-          <p className="small muted">{kinds[item.kind]} · {item.decided_on}{item.beside && ' · beside ' + item.beside}</p>
+          <div className="pilot-row"><Origin beside={item.beside} open={open}
+            words={`${kinds[item.kind]} · ${chosen[item.status]} · ${item.decided_on}`} /></div>
         </div>
-        <span className={'pilot-tag ' + item.source_status}>{item.source_status === 'active' ? 'Active' : 'On hold'}</span>
+        <span className={'pilot-tag ' + item.source_status}>{states[item.source_status]}</span>
       </li>)}</ul>
     </div>
   </section>

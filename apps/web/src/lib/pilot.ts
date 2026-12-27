@@ -9,10 +9,16 @@ export interface Access {
   access_ends_at: string | null
 }
 
+// How the server marks a text on the way this program does something. The desk shows a tag instead.
+const LOCAL = / · local practice$/i
+export const isLocal = (title: string) => LOCAL.test(title)
+export const plainTitle = (title: string) => title.replace(LOCAL, '')
+
 export interface Chunk { locator: string; body: string }
+type SourceKind = 'guideline' | 'review' | 'note' | 'other'
 export interface Draft {
   title: string
-  source_kind: 'guideline' | 'review' | 'note' | 'other'
+  source_kind: SourceKind | 'local'  // The server keeps a local text as a note and marks its title.
   license: 'institution_owned' | 'open_license' | 'public_domain'
   attribution: string
   rights_confirmed: boolean
@@ -20,8 +26,9 @@ export interface Draft {
   chunks: Chunk[]
 }
 
-export interface Publication extends Pick<Draft, 'title' | 'license' | 'source_kind' | 'attribution'> {
+export interface Publication extends Pick<Draft, 'title' | 'license' | 'attribution'> {
   id: string
+  source_kind: SourceKind
   status: 'active' | 'held' | 'superseded'
   revision: number
   version: number
@@ -31,8 +38,20 @@ export interface Publication extends Pick<Draft, 'title' | 'license' | 'source_k
   study_area?: string | null
 }
 
+export type Verdict = 'sound' | 'small_fault' | 'serious_fault'
+export interface Reading { reader: string; verdict: Verdict; note: string; read_at: string }
+/** Sources drawn by chance. Once all were read, `at_most` is how many in 100 may have a serious fault. None if all in use were drawn. */
+export interface Sample extends Record<Verdict, number> {
+  drawn_at: string
+  asked: number
+  texts: number
+  unread: { document_id: string; title: string }[]
+  at_most: number | null
+}
+
 export type DocumentDetail = Publication & {
   chunks: Chunk[]
+  reading?: Reading | null
   credits?: { chunk_index: number; paragraph: number; credit: string }[]
   note_reference_list?: boolean
   eligible: number[]
@@ -65,6 +84,8 @@ export interface Objective {
   status: Match
   missing: string[]
 }
+/** What became of a pasted row, by its number. */
+export interface ObjectiveAnswer { row: number; status: 'added' | 'already_there' | 'refused'; reason?: string }
 export interface Goal {
   id: string
   title: string
@@ -100,10 +121,17 @@ export type Bundle = { status: 'none' | 'needs_check' | 'held' | 'outdated' } | 
   podcast: { minutes: number; script: { speaker: 'A' | 'B'; text: string; beyond?: true }[]; audio: Recording }
 }
 export interface LearnerProfile { preferences: string; podcast_minutes: number }
-interface Proposal { id: string; kind: 'addition' | 'correction'; body: string; beside: string | null }
+export interface Proposal {
+  id: string
+  kind: 'addition' | 'correction'
+  body: string
+  beside: { document_id: string; title: string; chunk_index: number | null } | null  // Older notes name no section.
+}
 export interface Proposals {
   waiting: (Proposal & { created_on: string; unsure: number })[]
-  added: (Proposal & { decided_on: string; document_id: string; title: string; source_status: 'active' | 'held' | 'superseded' })[]
+  added: (Proposal & {
+    status: 'accepted' | 'staged'; decided_on: string; document_id: string; title: string; source_status: Publication['status']
+  })[]
   counts: { waiting: number; added: number; rejected: number }  // The lists hold the latest 200.
 }
 export interface ReviewTopics { topics: string[]; shared: boolean; choices: string[]; demo: boolean }
@@ -111,6 +139,8 @@ export interface HeldMatches {
   items: { id: string; title: string; version: number; locator: string; chunk_index: number; excerpt: string }[]
   more: boolean
 }
+/** `held` sources go on hold, or went. The other two count titles on the list. */
+export interface HeldList { held: number; already_held: number; not_found: string[] }
 export interface StudyContext {
   sources: { document_id: string; title: string; version: number; chunk_index: number; locator: string }[]
 }
@@ -130,6 +160,10 @@ export const pilot = {
   searchHeld: (terms: string) => send<HeldMatches>('/director/held-search', { terms }),
   source: (id: string) => request<DocumentDetail>('/director/sources/' + id),
   stage: (draft: Draft) => send<DocumentDetail>('/director/sources', draft),
+  stageEntries: ({ source_kind, license, attribution, rights_confirmed }: Draft, rows: [string, string][]) =>
+    send<DocumentDetail[]>('/director/sources/batch', {
+      source_kind, license, attribution, rights_confirmed, rows: rows.map(([title, text]) => ({ title, text }))
+    }),
   extract: (file: File) => {
     const body = new FormData()
     body.set('file', file)
@@ -139,8 +173,15 @@ export const pilot = {
     send<DocumentDetail>('/director/sources/' + doc.id, {
       status, revision: doc.revision, review_confirmed: reviewConfirmed
     }, 'PATCH'),
+  recordReading: (id: string, reading: Omit<Reading, 'read_at'>) =>
+    send<DocumentDetail>('/director/sources/' + id + '/readings', reading),
+  samples: () => request<Sample[]>('/director/readings'),
+  drawSample: (texts: number) => send<Sample[]>('/director/readings/draw', { texts }),
+  holdTitles: (titles: string[], confirmed: boolean) => send<HeldList>('/director/sources/hold', { titles, confirmed }),
   objectives: () => request<Objective[]>('/director/objectives'),
   addObjective: (title: string, terms: string) => send('/director/objectives', { title, terms }),
+  addObjectives: (rows: [string, string][]) =>
+    send<ObjectiveAnswer[]>('/director/objectives/batch', { rows: rows.map(([title, terms]) => ({ title, terms })) }),
   retire: (id: string) => request<void>('/director/objectives/' + id, { method: 'DELETE' }),
   check: (terms: string) => send<Coverage>('/director/coverage', { terms }),
   checkExamples: (examples: ReferenceExample[]) =>

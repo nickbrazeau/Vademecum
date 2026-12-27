@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from . import terminology
 from .common import content_hash
+from .knowledge import LOCAL_PRACTICE, is_local
 
 MAX_TERMS = 12
 # A lookup is all computing, so a dozen at once only get in each other's way. Two at a time
@@ -78,13 +79,14 @@ def _is_named(lines: list[str], wordings: tuple[str, ...]) -> bool:
 
 def candidates(
     db: sqlite3.Connection, site: str, question: terminology.Question, *,
-    needed: int, whole: bool = True, asked: terminology.Question | None = None, within: str = "",
+    needed: int, whole: bool = True, asked: terminology.Question | None = None, within: str = "", local: bool = False,
 ) -> Iterator[Hit]:
     """Eligible sections that answer at least `needed` parts of a question.
 
     `whole` also accepts a word from the article title, and `within` names the
     only columns to look in ("title locator"). `asked` is the rest of what the
-    resident wrote. It orders sections and never adds one.
+    resident wrote. It orders sections and never adds one. `local` looks only
+    among texts on local practice.
     """
     if needed == len(question.groups):
         expression = every_word(question)
@@ -92,7 +94,11 @@ def candidates(
         expression = _enough(db, question, needed) if needed else any_word(question)
     if within or not whole:
         expression = "{" + (within or "body locator") + "} : (" + expression + ")"
+    if local:
+        expression = f'title : "{LOCAL_PRACTICE.strip(" ·")}" AND ({expression})'
     for row in db.execute(_PUBLISHED, (expression, site)):
+        if local and not is_local(row["title"]):
+            continue
         # An appended specialty label is navigation metadata. Never match
         # a query by combining it with an otherwise unrelated passage.
         name = row["title"].split(" · ", 1)[0]

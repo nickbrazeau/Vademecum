@@ -314,8 +314,9 @@ it('lists new material for the director with no resident detail and opens what w
   const paths = hosted('director', {
     '/api/director/proposals': {
       waiting: [{ id: 'prop_1', kind: 'correction', body: 'A newer guideline changed the dose.', status: 'proposed',
-        created_on: '2026-12-23', beside: 'Anaphylaxis', unsure: 1 }],
-      added: [{ id: 'prop_2', kind: 'addition', body: 'Observe afterwards.', decided_on: '2026-12-23', beside: 'Anaphylaxis',
+        created_on: '2026-12-23', beside: null, unsure: 1 }],
+      added: [{ id: 'prop_2', kind: 'addition', body: 'Observe afterwards.', status: 'accepted', decided_on: '2026-12-23',
+        beside: { document_id: 'one', title: 'Anaphylaxis', chunk_index: null },
         document_id: 'added', title: doc.title, source_status: 'active', revision: 2 }],
       counts: { waiting: 1, added: 640, rejected: 3 }
     },
@@ -326,8 +327,8 @@ it('lists new material for the director with no resident detail and opens what w
   render(<App />)
   await user.click(await screen.findByRole('button', { name: 'New material' }))
   expect(await screen.findByRole('heading', { name: 'Waiting for review · 1' })).toBeVisible()
-  expect(screen.getByText('Reviewer was unsure')).toBeVisible()
-  expect(screen.getByRole('heading', { name: 'Added by the second assistant · 640' })).toBeVisible()
+  expect(screen.getByText('Left for you')).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Added to the library · 640' })).toBeVisible()
   expect(screen.getByText(/The latest 1 are listed\. The second assistant rejected 3 others/)).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Dismiss' }))
   await waitFor(() => expect(paths).toContain('/api/director/proposals/prop_1'))

@@ -8,9 +8,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, UploadFile
 from pydantic import (
+    AfterValidator,
     Field,
     StrictBool,
     StringConstraints,
+    ValidationError,
     field_validator,
     model_validator,
 )
@@ -18,7 +20,14 @@ from pydantic import (
 from ..db import transaction
 from ..ingest import safe_display_name
 from ..ingest.collection import Unavailable, extract_text, resident_text, text_only
-from ..storage import coverage, curriculum, gap_material, knowledge, library_imports
+from ..storage import (
+    coverage,
+    curriculum,
+    gap_material,
+    knowledge,
+    library_imports,
+    readings,
+)
 from ..storage.library_imports import MAX_CHARACTERS, MAX_CHUNKS
 from ..storage.sources import ConflictError
 from .deps import get_common_connection, get_site_id, require_desk, require_director
@@ -30,29 +39,59 @@ Site = Annotated[str, Depends(get_site_id)]
 MAX_FILE_BYTES = 10 * 1024 * 1024
 
 
+def one_line(value: str) -> str:
+    if len(value.splitlines()) > 1:
+        raise ValueError("Remove the line break.")
+    return value
+
+
 class Passage(Strict):
     locator: Title
     body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12_000)]
 
 
-class SourceDraft(Strict):
-    title: Title
-    source_kind: Literal["guideline", "review", "note", "other"]
+class Provenance(Strict):
+    """What a text is, whose it is, and that the program may use it."""
+
+    source_kind: Literal["guideline", "review", "note", "other", "local"]
     license: Literal["public_domain", "open_license", "institution_owned"]
     attribution: Annotated[Source, Field(min_length=1)]
     rights_confirmed: StrictBool
+
+    @model_validator(mode="after")
+    def permitted(self) -> Provenance:
+        if not self.rights_confirmed:
+            raise ValueError("Confirm program rights before saving material.")
+        if not text_only("", self.attribution):
+            raise ValueError("Choose a text source without slides or images.")
+        return self
+
+
+class SourceDraft(Provenance):
+    title: Title
     replaces_id: RecordId | None = None
     chunks: list[Passage] = Field(min_length=1, max_length=MAX_CHUNKS)
 
     @model_validator(mode="after")
     def validate_source(self) -> SourceDraft:
-        if not self.rights_confirmed:
-            raise ValueError("Confirm program rights before saving material.")
-        if not text_only(self.title, self.attribution) or any(not text_only(c.locator, c.body) for c in self.chunks):
+        if not text_only("", self.title) or any(not text_only(c.locator, c.body) for c in self.chunks):
             raise ValueError("Choose a text source without slides or images.")
         if sum(len(c.body) for c in self.chunks) > MAX_CHARACTERS:
             raise ValueError("Split the source into smaller documents.")
+        if len(knowledge.kept_title(self.source_kind, self.title)) > knowledge.MAX_TITLE:
+            raise ValueError("Shorten the title.")
         return self
+
+
+class Entry(Strict):
+    """A row as it was pasted. What is wrong with it is answered by its number, so nothing is refused here."""
+
+    title: str
+    text: str
+
+
+class Entries(Provenance):
+    rows: list[Entry] = Field(min_length=1, max_length=200)
 
 
 class Visibility(Strict):
@@ -61,8 +100,27 @@ class Visibility(Strict):
     review_confirmed: StrictBool = False
 
 
+class HoldList(Strict):
+    """Titles to take out of use together. Until it is confirmed the list is only counted."""
+
+    titles: list[Title] = Field(min_length=1, max_length=5000)
+    confirmed: StrictBool = False
+
+
+class Draw(Strict):
+    texts: Literal[20, 50, 100]
+
+
+class Reading(Strict):
+    """What a person found in a source. The name is a colleague's and stays with the directors of this site."""
+
+    reader: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100), AfterValidator(one_line)]
+    verdict: Literal["sound", "small_fault", "serious_fault"]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+
+
 class Objective(Strict):
-    title: ItemTitle
+    title: Annotated[ItemTitle, AfterValidator(one_line)]
     terms: Title
 
     @field_validator("title", "terms")
@@ -78,6 +136,17 @@ class Objective(Strict):
         if not 1 <= len(coverage.terms(value)) <= coverage.MAX_TERMS:
             raise ValueError("Use one to twelve searchable terms.")
         return value
+
+
+class ObjectiveRow(Strict):
+    """A row as it was pasted. Each is checked as an objective by itself, so one fault never stops the others."""
+
+    title: str
+    terms: str
+
+
+class ObjectiveList(Strict):
+    rows: list[ObjectiveRow] = Field(min_length=1, max_length=300)
 
 
 class Search(Strict):
@@ -142,7 +211,7 @@ def study_context(payload: Search, db: Database, site: Site) -> dict:
 
 @router.get("/sources/{document_id}")
 def source(document_id: str, db: Database, site: Site) -> dict:
-    return curriculum.document(db, site, document_id)
+    return {**curriculum.document(db, site, document_id), "reading": readings.latest(db, site, document_id)}
 
 
 @router.post("/sources", status_code=201)
@@ -155,9 +224,38 @@ def stage_source(payload: SourceDraft, db: Database, site: Site) -> dict:
     return curriculum.document(db, site, document_id)
 
 
+@router.post("/sources/batch", status_code=201)
+def stage_entries(payload: Entries, db: Database, site: Site) -> list[dict]:
+    entries = [(row.title.strip(), row.text.strip()) for row in payload.rows]
+    ids = knowledge.add_entries(db, site_id=site, entries=entries, **payload.model_dump(exclude={"rows", "rights_confirmed"}))
+    return [curriculum.document(db, site, document_id) for document_id in ids]
+
+
 @router.patch("/sources/{document_id}")
 def change_visibility(document_id: str, payload: Visibility, db: Database, site: Site) -> dict:
     return curriculum.change_status(db, site, document_id, **payload.model_dump())
+
+
+@router.post("/sources/hold")
+def hold_sources(payload: HoldList, db: Database, site: Site) -> dict:
+    return curriculum.hold_titles(db, site, payload.titles, confirmed=payload.confirmed)
+
+
+@router.post("/sources/{document_id}/readings", status_code=201)
+def record_reading(document_id: str, payload: Reading, db: Database, site: Site) -> dict:
+    readings.record(db, site, document_id, **payload.model_dump())
+    return source(document_id, db, site)
+
+
+@router.get("/readings")
+def samples(db: Database, site: Site) -> list[dict]:
+    return readings.summary(db, site)
+
+
+@router.post("/readings/draw", status_code=201)
+def draw_sample(payload: Draw, db: Database, site: Site) -> list[dict]:
+    readings.draw(db, site, payload.texts)
+    return readings.summary(db, site)
 
 
 @router.get("/objectives")
@@ -176,6 +274,27 @@ def objectives(db: Database, site: Site) -> list[dict]:
 @router.post("/objectives", status_code=201)
 def add_objective(payload: Objective, db: Database, site: Site) -> dict:
     return curriculum.add_objective(db, site, title=payload.title, terms=payload.terms)
+
+
+def _add_row(row: ObjectiveRow, db: sqlite3.Connection, site: str) -> dict:
+    """What became of one row. A refusal gives the rule and never the row's own words."""
+    try:
+        add_objective(Objective(**row.model_dump()), db, site)
+    except ValidationError as error:
+        fault = error.errors(include_input=False, include_url=False)[0]
+        return {"status": "refused", "reason": {
+            "string_too_short": "Add an objective and its search terms.",
+            "string_too_long": "Shorten the objective to 300 characters and its search terms to 200.",
+        }.get(fault["type"]) or str(fault["ctx"]["error"])}
+    except ConflictError:
+        return {"status": "already_there"}
+    return {"status": "added"}
+
+
+@router.post("/objectives/batch")
+def add_objectives(payload: ObjectiveList, db: Database, site: Site) -> list[dict]:
+    with transaction(db, immediate=True):
+        return [{"row": number, **_add_row(row, db, site)} for number, row in enumerate(payload.rows, 1)]
 
 
 @router.delete("/objectives/{objective_id}", status_code=204)

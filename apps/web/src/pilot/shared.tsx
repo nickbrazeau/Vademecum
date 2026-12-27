@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Mark } from '../components/Mark'
 import { asApiError, type ApiError } from '../lib/api'
 import { inChat } from '../lib/host'
-import type { Access, Coverage, Match, Passage } from '../lib/pilot'
+import { isLocal, type Access, type Coverage, type Match, type Passage, type Publication } from '../lib/pilot'
 import type { Loaded } from '../lib/useLoad'
 
 export function problem(error: ApiError) {
@@ -55,6 +55,19 @@ export function Masthead({ access, children }: { access: Access; children?: Reac
     <span className="pilot-site">{access.program} · {access.role === 'director' ? 'Director' : 'Resident'}</span>
     {children}
     <SignOut />
+  </div>
+}
+
+export function LocalTag({ title }: { title: string }) {
+  return isLocal(title) ? <span className="pilot-tag">Local practice</span> : null
+}
+
+export const states = { active: 'Active', held: 'On hold', superseded: 'Replaced' }
+
+export function Visibility({ doc }: { doc: Publication }) {
+  return <div className="pilot-row">
+    <LocalTag title={doc.title} />
+    <span className={'pilot-tag ' + doc.status}>{states[doc.status]}</span>
   </div>
 }
 

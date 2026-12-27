@@ -617,9 +617,9 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
                     "verdicts": [{"handle": item["handle"], "verdict": "unsure" if item["text"] == newer else "accept"} for item in batch["proposals"]],
                 }).raise_for_status()
             button(director, "Refresh").click()
-            expect(director.get_by_text("Added by the second assistant · 1", exact=True)).to_be_visible()
+            expect(director.get_by_text("Added to the library · 1", exact=True)).to_be_visible()
             expect(director.get_by_text("Waiting for review · 1", exact=True)).to_be_visible()
-            expect(director.get_by_text("Reviewer was unsure", exact=True)).to_be_visible()
+            expect(director.get_by_text("Left for you", exact=True)).to_be_visible()
             expect(director.get_by_text("Active", exact=True)).to_have_count(1)
             _no_overflow(director)
             director.screenshot(path=str(tmp_path / "pilot-new-material.png"), full_page=True)
@@ -695,3 +695,75 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             resident.context.close()
             director.context.close()
     assert not demo.root.exists()
+
+
+def test_a_director_adds_reads_and_holds_texts_on_a_phone(browser):
+    """The desk and the server agree on every new request, and no page scrolls sideways."""
+    from scripts.pilot_demo import hosted, populate
+
+    with hosted() as demo:
+        _, faculty = populate(demo)
+        tab = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        tab.set_default_timeout(8000)
+        tab.goto(demo.url + "/login")
+        tab.get_by_label("Handle", exact=True).fill(faculty.handle)
+        tab.get_by_label("Passphrase", exact=True).fill(faculty.passphrase)
+
+        def press(label):
+            tab.get_by_role("button", name=label, exact=True).click()
+
+        def shows(text):
+            expect(tab.get_by_text(text, exact=False).first).to_be_visible()
+            _no_overflow(tab)
+
+        try:
+            press("Sign in")
+            press("Add source")
+            press("Several short entries")
+            tab.get_by_label("Source type").select_option("local")
+            tab.get_by_label("Attribution and permission").fill("Chief residents")
+            tab.get_by_role("checkbox").check()
+            rows = tab.get_by_label("Topics and texts")
+            rows.fill('Seminar room\t"Book it.\n\nAsk the ""front desk""."\nJournal club\tSee https://example.org')
+            press("Save for review")
+            shows("Nothing was saved. Row 2: remove the link, slide or picture.")
+            rows.fill('Seminar room\t"Book it.\n\nAsk the ""front desk""."\nJournal club\tMeet on Tuesday.')
+            press("Save for review")
+            shows('Ask the "front desk".')
+            press("I read these entries. Activate them")
+            shows("2 of 2 active.")
+            press("Back to library")
+
+            tab.get_by_text("Hold a list", exact=True).click()
+            tab.get_by_label("Titles to hold").fill("journal club · local practice\nWithdrawn chapter")
+            press("Check the list")
+            shows("1 active source would go on hold. 1 title is not in the library.")
+            press("Put 1 source on hold")
+            shows("1 source put on hold.")
+
+            tab.get_by_label("Sources to draw").select_option("20")
+            press("Draw a sample")
+            shows("Still to read: 2")
+            tab.locator("li", has_text="Still to read").get_by_role("button", name="Seminar room", exact=True).click()
+            tab.get_by_label("Read by").fill("Dr. Quill")
+            tab.get_by_label("What you found").select_option("serious_fault")
+            press("Save reading")
+            shows("Read by Dr. Quill on")
+            shows("On hold")
+            press("Back to library")
+            shows("Read so far: 1 · Sound: 0 · Small fault: 0 · Serious fault: 1")
+
+            press("New material")
+            press("Stage on hold")
+            shows("staged by a director")
+            tab.get_by_role("button", name="North teaching seminar", exact=True).click()
+            shows("Disputed section")
+
+            press("Curriculum coverage")
+            tab.get_by_text("Add several objectives", exact=True).click()
+            tab.get_by_label("Objectives and search terms").fill("Plan a seminar\tseminar\nplan a SEMINAR\troom\nWeigh a cohort\tthe of")
+            press("Add these objectives")
+            shows("Added: 1 · Already there: 1 · Not added: 1")
+            shows("Use one to twelve searchable terms.")
+        finally:
+            tab.context.close()

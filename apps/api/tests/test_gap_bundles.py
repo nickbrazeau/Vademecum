@@ -196,7 +196,7 @@ def test_a_waiting_note_can_be_staged_on_hold_by_the_director(pilot):
     offer(pilot, AFTERWARDS)
     f = auth("faculty")
     queue = pilot.get("/api/director/proposals", headers=f).json()["waiting"]
-    assert [(p["kind"], p["body"], p["beside"]) for p in queue] == [("addition", AFTERWARDS, "Anaphylaxis")]
+    assert [(p["kind"], p["body"], p["beside"]["title"]) for p in queue] == [("addition", AFTERWARDS, "Anaphylaxis")]
     assert set(queue[0]) == {"id", "kind", "body", "status", "created_on", "beside", "unsure"} and len(queue[0]["created_on"]) == 10
     staged = pilot.post(f"/api/director/proposals/{queue[0]['id']}", headers=f, json={"action": "stage"}).json()
     held = pilot.get(f"/api/director/sources/{staged['document_id']}", headers=f).json()
@@ -1104,7 +1104,7 @@ def test_each_line_answers_to_the_right_source(pilot):
     watched = {"handle": cite["Anaphylaxis observation"]["handle"], "note": "Observe for six hours or more after a severe reaction."}
     assert check(pilot, f"/api/flags/{gap}", outdated=[watched]).json() == {"status": "ready"}
     waiting = pilot.get("/api/director/proposals", headers=auth("faculty")).json()["waiting"]
-    assert {(p["kind"], p["body"], p["beside"]) for p in waiting} == {
+    assert {(p["kind"], p["body"], p["beside"]["title"]) for p in waiting} == {
         ("correction", watched["note"], "Anaphylaxis observation"), ("correction", "Look for the trigger at once.", "Anaphylaxis triggers")}
 
 

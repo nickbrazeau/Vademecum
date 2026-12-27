@@ -6,6 +6,8 @@ the sources is no longer offered. A second assistant, signed in to a director ac
 proposal beside the source it came from and accepts, rejects or leaves it. An
 accepted proposal becomes an active source whose attribution says it is machine
 written and machine reviewed. A director can hold it like any other source.
+A note about local practice, or about a text that faculty read and found sound,
+waits for the director from the start.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 from ..db import transaction
 from ..ingest.collection import resident_text
-from . import curriculum, knowledge
+from . import curriculum, knowledge, readings
 from .common import RESULT_BYTES, NotFoundError, content_hash, new_id, utc_now, wire
 from .sources import ConflictError
 
@@ -24,12 +26,16 @@ MACHINE_ATTRIBUTION = (
     "Vademecum program library. Machine written from a resident study bundle and reviewed by a "
     "second assistant. Not reviewed by faculty."
 )
-STAGED_ATTRIBUTION = "Machine-written proposal from resident study bundles, awaiting faculty review"
+# True on hold and in use, because the credit of a text never changes.
+STAGED_ATTRIBUTION = (
+    "Machine written from a resident study bundle and chosen by a program director. Not reviewed by faculty."
+)
 BATCH = 8
 TURN_MINUTES = 30
 REVIEW_HOURS = 12  # A batch started this soon after the last one belongs to the same review.
-BESIDE_CHARACTERS = 3000
+BESIDE_BYTES = 12_000  # Bytes and not characters, because the result is limited in bytes.
 BESIDE_STATEMENTS = 12
+GOES_ON = "\n\nThis source goes on."
 MORE = "More proposals wait. Unless the director asked for one batch only, go on with review_source_proposals until none is left."
 DONE = (
     "No proposal waits for you. Give the director these totals, not a count of your own. Accepted statements are now "
@@ -67,33 +73,43 @@ def record(db: sqlite3.Connection, site: str, items: list[dict]) -> None:
             body = " ".join(item["body"].split())
             same = [body.casefold()] + ([item["document_id"]] if item["kind"] == "correction" else [])
             tx.execute(
-                "INSERT OR IGNORE INTO source_proposals (id, site_id, document_id, kind, body, body_hash, created_on)"
-                " SELECT ?, ?, d.id, ?, ?, ?, ? FROM knowledge_documents d WHERE d.id = ? AND d.site_id = ?",
-                (new_id("prop"), site, item["kind"], body, content_hash(item["kind"], *same), _today(),
+                "INSERT OR IGNORE INTO source_proposals (id, site_id, document_id, chunk_index, kind, body, body_hash, created_on)"
+                " SELECT ?, ?, d.id, ?, ?, ?, ?, ? FROM knowledge_documents d WHERE d.id = ? AND d.site_id = ?",
+                (new_id("prop"), site, item.get("chunk_index"), item["kind"], body, content_hash(item["kind"], *same), _today(),
                  item["document_id"], site),
             )
+        readings.leave_to_the_director(tx, site)
+
+
+def _listed(row: sqlite3.Row) -> dict:
+    """With the source a proposal is about, so that a director can open it at the section in question."""
+    item = dict(row)
+    beside = {"document_id": item.pop("beside_id"), "title": item.pop("beside_title"), "chunk_index": item.pop("chunk_index")}
+    return {**item, "beside": beside if beside["document_id"] else None}
 
 
 def listing(db: sqlite3.Connection, site: str) -> dict:
-    """The waiting queue, and what was recently added to the library without a person. The latest 200 of each."""
+    """The waiting queue, and what the second assistant or a director added to the library. The latest 200 of each."""
+    beside = "d.id AS beside_id, d.title AS beside_title, p.chunk_index"
     waiting = db.execute(
-        "SELECT p.id, p.kind, p.body, p.status, p.created_on, d.title AS beside, p.reason = 'unsure' AS unsure"
+        f"SELECT p.id, p.kind, p.body, p.status, p.created_on, {beside}, p.reason = 'unsure' AS unsure"
         " FROM source_proposals p LEFT JOIN knowledge_documents d ON d.id = p.document_id"
         " WHERE p.site_id = ? AND p.status = 'proposed' ORDER BY p.created_on DESC, p.id LIMIT 200", (site,),
     )
     added = db.execute(
-        "SELECT p.id, p.kind, p.body, p.decided_on, d.title AS beside, a.id AS document_id, a.title,"
+        f"SELECT p.id, p.kind, p.body, p.status, p.decided_on, {beside}, a.id AS document_id, a.title,"
         " a.status AS source_status, a.revision"
         " FROM source_proposals p JOIN knowledge_documents a ON a.id = p.added_document_id"
         " LEFT JOIN knowledge_documents d ON d.id = p.document_id"
-        " WHERE p.site_id = ? AND p.status = 'accepted' ORDER BY p.decided_on DESC, p.id LIMIT 200", (site,),
+        " WHERE p.site_id = ? AND p.status IN ('accepted', 'staged') ORDER BY p.decided_on DESC, p.id LIMIT 200", (site,),
     )
     counts = dict(db.execute(
         "SELECT status, count(*) FROM source_proposals WHERE site_id = ? GROUP BY status", (site,),
     ).fetchall())
     return {
-        "waiting": [dict(row) for row in waiting], "added": [dict(row) for row in added],
-        "counts": {"waiting": counts.get("proposed", 0), "added": counts.get("accepted", 0), "rejected": counts.get("rejected", 0)},
+        "waiting": [_listed(row) for row in waiting], "added": [_listed(row) for row in added],
+        "counts": {"waiting": counts.get("proposed", 0), "added": counts.get("accepted", 0) + counts.get("staged", 0),
+                   "rejected": counts.get("rejected", 0)},
     }
 
 
@@ -136,13 +152,23 @@ def decide(db: sqlite3.Connection, site: str, proposal_id: str, action: str) -> 
 # --- the second assistant ------------------------------------------------------
 
 
-def _beside(db: sqlite3.Connection, site: str, document_id: str | None) -> dict | None:
-    """The neighbouring source, only while it is still eligible to be sent, and what was added beside it before."""
-    if not document_id:
-        return None
+def _cut(text: str) -> str:
+    """The text, or as many whole words of it as fit before a line saying that it goes on."""
+    whole = text.encode()
+    if len(whole) <= BESIDE_BYTES:
+        return text
+    return whole[:BESIDE_BYTES - len(GOES_ON)].decode(errors="ignore").rsplit(None, 1)[0] + GOES_ON
+
+
+def _beside(db: sqlite3.Connection, site: str, proposal: sqlite3.Row) -> dict | None:
+    """The neighbouring source, only while it is still eligible to be sent, and what was added beside it before.
+
+    The disputed section comes first, so it is never the part that is cut off.
+    """
     rows = db.execute(
         "SELECT d.title, c.body FROM context_passages c JOIN knowledge_documents d ON d.id = c.document_id"
-        " WHERE d.id = ? AND d.site_id = ? ORDER BY c.chunk_index", (document_id, site),
+        " WHERE d.id = ? AND d.site_id = ? ORDER BY c.chunk_index IS NOT ?, c.chunk_index",
+        (proposal["document_id"], site, proposal["chunk_index"]),
     ).fetchall()
     if not rows:
         return None
@@ -153,13 +179,13 @@ def _beside(db: sqlite3.Connection, site: str, document_id: str | None) -> dict 
         (site, rows[0]["title"], BESIDE_STATEMENTS),
     ).fetchall()
     return {
-        "title": rows[0]["title"], "text": "\n\n".join(r["body"] for r in rows)[:BESIDE_CHARACTERS],
+        "title": rows[0]["title"], "text": _cut("\n\n".join(r["body"] for r in rows)),
         "already_added": [r["body"] for r in added],
     }
 
 
 def _hash(rows: list[sqlite3.Row]) -> str:
-    return content_hash(*(part for row in rows for part in (row["id"], row["body_hash"], row["status"])))
+    return content_hash(*(part for row in rows for part in (row["id"], row["body_hash"], row["status"], row["reason"])))
 
 
 def _waiting(db: sqlite3.Connection, site: str) -> tuple[int, int]:
@@ -172,6 +198,7 @@ def _waiting(db: sqlite3.Connection, site: str) -> tuple[int, int]:
 
 def start_review(db: sqlite3.Connection, site: str) -> dict:
     with transaction(db, immediate=True) as tx:
+        readings.leave_to_the_director(tx, site)
         rows = tx.execute(
             "SELECT * FROM source_proposals WHERE site_id = ? AND status = 'proposed' AND reason = ''"
             " ORDER BY created_on, id LIMIT ?", (site, BATCH),
@@ -182,7 +209,7 @@ def start_review(db: sqlite3.Connection, site: str) -> dict:
         # An assistant that works from a script sees no more than this. The rest comes with the next batch.
         proposals, room = [], RESULT_BYTES - wire({"rules": REVIEW_RULES, "turn": turn, "expires_at": expires}) - 500
         for n, row in enumerate(rows, 1):
-            proposal = {"handle": f"P{n}", "kind": row["kind"], "text": row["body"], "beside": _beside(tx, site, row["document_id"])}
+            proposal = {"handle": f"P{n}", "kind": row["kind"], "text": row["body"], "beside": _beside(tx, site, row)}
             room -= wire(proposal) + 1
             if proposals and room < 0:
                 break

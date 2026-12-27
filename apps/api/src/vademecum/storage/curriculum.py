@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections import defaultdict
 
 from ..db import transaction
 from . import coverage, study_notes, terminology
@@ -18,6 +19,10 @@ SELECT d.id, d.title, d.source_kind, d.license, d.attribution, d.status, d.study
         WHERE v.site_id = d.site_id AND v.title = d.title COLLATE NOCASE) AS latest_version
 FROM program_documents d WHERE d.site_id = ?
 """
+_SET_STATUS = (
+    "UPDATE knowledge_documents SET status = ?, updated_at = ?, revision = revision + 1"
+    " WHERE id = ? AND site_id = ?"
+)
 
 
 def documents(db: sqlite3.Connection, site: str) -> list[dict]:
@@ -87,11 +92,34 @@ def change_status(
                 " WHERE site_id = ? AND title = ? COLLATE NOCASE AND version < ? AND status != 'superseded'",
                 (now, site, current["title"], current["version"]),
             )
-        tx.execute(
-            "UPDATE knowledge_documents SET status = ?, updated_at = ?, revision = revision + 1"
-            " WHERE id = ? AND site_id = ?", (status, now, document_id, site),
-        )
+        tx.execute(_SET_STATUS, (status, now, document_id, site))
         return document(tx, site, document_id)
+
+
+def hold_titles(db: sqlite3.Connection, site: str, titles: list[str], *, confirmed: bool) -> dict:
+    """Hold every active source on a list of titles together, or only count them.
+
+    The library is read once for the whole list, so a long one stays quick.
+    """
+    listed = {title.strip().casefold(): title.strip() for title in titles}
+    found: dict[str, set[str]] = defaultdict(set)
+    active = []
+    with transaction(db, immediate=confirmed) as tx:
+        for row in tx.execute(
+            "SELECT id, title, status FROM program_documents WHERE site_id = ? AND status <> 'superseded'", (site,),
+        ):
+            name = row["title"].strip().casefold()
+            if name in listed:
+                found[name].add(row["status"])
+                if row["status"] == "active":
+                    active.append(row["id"])
+        if confirmed:
+            now = utc_now()
+            tx.executemany(_SET_STATUS, [("held", now, document_id, site) for document_id in active])
+    return {
+        "held": len(active), "already_held": sum("active" not in states for states in found.values()),
+        "not_found": [title for name, title in listed.items() if name not in found],
+    }
 
 
 def objectives(db: sqlite3.Connection, site: str) -> list[dict]:

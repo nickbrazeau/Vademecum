@@ -635,7 +635,8 @@ def _carries(row: sqlite3.Row, submission: dict) -> bool:
 
 def _offered(references: list[dict]) -> list[dict]:
     """What the director should hear: every note about a source. Each is recorded once, however often it is offered."""
-    return [{"kind": "correction", "document_id": ref["document_id"], "body": note} for ref in references for note in ref.get("outdated", ())]
+    return [{"kind": "correction", "document_id": ref["document_id"], "chunk_index": ref["chunk_index"], "body": note}
+            for ref in references for note in ref.get("outdated", ())]
 
 
 def submit_check(

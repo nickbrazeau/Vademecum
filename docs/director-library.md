@@ -12,6 +12,22 @@ Use the printed URL, handle `director` and temporary passphrase in a browser. Th
 
 In **Sources**, filter by specialty, title or status. The summary separates active sources and sources with eligible text. **With eligible text** filters out active records without a usable section. **Refresh library** picks up new imports. Source status is internal to the program. Residents have no library sign-in or source search.
 
+## Add texts by hand
+
+Choose **Sources → Add source**. Make one entry per topic. A document with many topics is rarely found by a search. Everything you save stays on hold until you activate it.
+
+- **One source** takes a title and its passages. Paste the text or import a document.
+- **Several short entries** takes up to 200 rows pasted from a spreadsheet, with the topic in the first column and the text in the second. Each row becomes an entry of its own. A row with a link, slide or picture, a topic listed twice or one that is in the library already is refused by its number, and then nothing is saved. To find a row, select the number of rows below the field. After saving, read all entries on one page, mark any that should stay on hold and choose **I read these entries. Activate them**. Entries that could not be activated are named. Later you can only activate them one at a time.
+
+## Write down local practice
+
+No assistant can look up how your hospital does something, such as whom to call or which protocol applies. Such a text is the most useful one you can add. Choose **Local practice** as its source type.
+
+- The title gets the ending "· Local practice", which the lists show as a tag. A search ignores it, so the text can have the same topic as a general article.
+- When it fits a flag, it comes before other sections, in up to a quarter of the places.
+- A note from an assistant that it is out of date never goes to the second assistant. It waits for you.
+- A new version stays local practice. An ordinary source cannot become local practice that way. Add the text as a new entry.
+
 ## Match a program topic
 
 Only an eligible section of an active source reaches a resident's assistant ([ADR 0045](adr/0045-gap-bundles-built-from-sources.md)). It names 5 to 20 search words for the flag, reads up to 20 sections, looks up current guidance and builds a new bundle ([ADR 0048](adr/0048-library-first-then-look-up.md), on this branch). No pre-written note is sent.
@@ -22,20 +38,41 @@ Only an eligible section of an active source reaches a resident's assistant ([AD
 
 Abbreviations are linked to their full names in both directions, with plurals and British spellings, so "HFrEF" and "heart failure with reduced ejection fraction" find the same sections. An abbreviation with several meanings is tried with each. To add or correct one, edit the [terminology list](../apps/api/src/vademecum/storage/terminology.tsv). The list only widens a search. It never changes any text.
 
-Capitalization and common question introductions are normalized. A section qualifies when it carries every search word of a short topic or most of a longer one. Statements accepted from earlier bundles only fill places left over, and an accepted correction always comes with the source it disputes. No generation runs on the server. The resident's assistant is the only model.
+Capitalization and common question introductions are normalized. A section qualifies when it carries every search word of a short topic or most of a longer one. Local practice comes first. Statements accepted from earlier bundles only fill places left over, and an accepted correction always comes with the source it disputes. No generation runs on the server. The resident's assistant is the only model.
+
+## Add program objectives
+
+**Curriculum coverage → Add several objectives** takes up to 300 spreadsheet rows, with the objective in the first column and up to 12 search words in the second. Every row gets its own answer. An objective that is already there keeps its search words. Each resident sees every objective in their plan.
 
 ## Review new material
 
-When a resident's assistant finds that a source is out of date, a note with the current fact arrives on **New material** once the bundle has passed its second check, or was sent back because a part was missing. It shows a date and the source it disputes. It carries no resident, question or time of day. What a bundle teaches beyond the sources stays with the resident and is not offered to the library. Statements from earlier versions that still wait are listed here too.
+When a resident's assistant finds that a source is out of date, a note with the current fact arrives on **New material** once the bundle has passed its second check, or was sent back because a part was missing. It shows a date and the source it disputes. Select the title to open that source at the section in question. The note carries no resident, question or time of day. What a bundle teaches beyond the sources stays with the resident and is not offered to the library. Statements from earlier versions that still wait are listed here too.
 
-- Ask your own assistant, signed in on your director account, to review new material. It acts as a second reviewer. What it accepts becomes an active source at once, titled with "· Addition" or "· Correction" and attributed as machine written and not reviewed by faculty. What it rejects is closed with a reason. Anything it is unsure of stays for you.
-- Or decide in the browser. **Stage on hold** creates a held source for your usual review. **Dismiss** closes the proposal.
+- Ask your own assistant, signed in on your director account, to review new material. It acts as a second reviewer. What it accepts becomes an active source at once, titled with "· Addition" or "· Correction" and attributed as machine written and not reviewed by faculty. What it rejects is closed with a reason.
+- Decide yourself on what is marked **Left for you**. The second assistant was unsure of it, or never saw it because it is about local practice or a text that faculty read and found sound. No machine overrules either.
+- You can decide on any other note in the browser as well. **Stage on hold** creates a held source for your usual review. **Dismiss** closes the proposal.
 - Let an assistant from another maker do the review. If most residents use Claude, review with ChatGPT, and the other way round. In the [December 2026 trial](adr/0045-gap-bundles-built-from-sources.md#the-assistant-trial-of-december-2026) Claude accepted a wrong statement that Claude had written, every time it was asked.
-- **Added by the second assistant** lists what entered the library without a person. Start your periodic source audit there. Open an item to read it or put it on hold.
+- **Added to the library** lists what the second assistant accepted without a person and what a director staged, each with its status. Start your periodic source audit there. Open an item to read it, activate it or put it on hold.
 
 A correction is added beside the source it disputes. The original stays active until you hold or replace it, and from then on it is never sent to a build without its correction. A new version of the source keeps the correction. If the new version settles the point, put the correction on hold. The local preparation copy has no residents and no assistant, so this page stays empty there.
 
 For a full-text check before activation, expand **Search held passages** and choose **Find passages**. This director-only search checks all held documents independently of the title and specialty filters. It shows up to 15 matches where all search words occur together in a single passage. An exact subject title comes first, including titles with an added section or specialty after a middle dot. Choose a result to jump to the section. Search terms are not saved.
+
+## Read a random sample
+
+Nobody can read the whole library. A random sample shows how sound it is.
+
+1. In **Sources → Random sample**, draw 20, 50 or 100 sources. They come by chance from everything that can be sent today, machine-written texts included.
+2. Open each source on the list and read it. Under **After reading**, enter who read it, what they found and a short note. A serious fault puts an active source on hold at once.
+3. When all were read, one sentence tells you what the sample means for the library, such as "At most about 3 in 100 texts in use then are likely to have a serious fault." This is the exact upper 95 percent confidence limit, one-sided. Without a serious fault it is 14 in 100 after 20 sources, 6 after 50 and 3 after 100. In a small library where every source was drawn, the counts say it all.
+
+Every sample stays on the list, whatever it showed. You can also read a source outside a sample. Its page then names the reader, the date and the result. A new version starts again as **Not read by faculty**. A note that disputes a text found sound waits for you, as with local practice. Only directors of your program see the names of readers.
+
+## Take a list out of use
+
+1. Open **Sources → Hold a list** and paste one full title per line, up to 5,000. A local practice title ends in "· Local practice".
+2. Choose **Check the list**. It counts the active sources that would go on hold and the titles already on hold. It names each title it does not know. Nothing has changed yet.
+3. Confirm. The sources go on hold together and every bundle that used one is withdrawn. A list cannot be activated. Open a source to use it again.
 
 ## Bring in a folder
 
@@ -85,7 +122,7 @@ Before **Activate source**, review the article, check for patient details and co
 
 For machine-written imports, keep the originals and a second assistant's independent review of each version in the private director folder. Label machine-written text and restored citations in the attribution and state that faculty have not reviewed them. Leave rejected, disputed or unchecked material on hold. This step is the director's responsibility. Folder import cannot determine who wrote the text or certify its review.
 
-Filter **Sources** by title and include both groups below in periodic audits. They are separate from the **Added by the second assistant** list for bundle proposals.
+Filter **Sources** by title and include both groups below in periodic audits. They are separate from the **Added to the library** list for bundle proposals.
 
 | Search for | What to inspect |
 | --- | --- |
@@ -109,6 +146,6 @@ The owner-only data directory is `~/Library/Application Support/Vademecum Direct
 
 ## Copy to the hosted machine
 
-`./scripts/host.sh library` gives the [hosted machine](hosting.md) a checked snapshot without local sign-ins. The libraries do not sync. Apply later changes and holds on the hosted director desk.
+`./scripts/host.sh library` gives the [hosted machine](hosting.md) a checked snapshot without local sign-ins. The libraries do not sync. Apply later changes and holds on the hosted director desk. Samples and readings go along with the snapshot.
 
 Before the first enrollment only, `./scripts/host.sh library --replace` can refresh the snapshot. Even an ended enrollment blocks this. Back up first and deploy the matching release. The worker in the VM checks the upload and enrollment again with services stopped. It attempts to put the old library back if the new desk fails its health check. Follow the [interruption procedure](hosting.md#refresh-the-library-before-enrollment) if the command is interrupted.

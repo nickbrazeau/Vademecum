@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { PhiWarning } from '../components/PhiWarning'
-import { pilot, type Chunk, type DocumentDetail, type Draft, type Objective } from '../lib/pilot'
+import { pairs } from '../lib/paste'
+import { isLocal, pilot, plainTitle, type Chunk, type DocumentDetail, type Draft, type Objective } from '../lib/pilot'
+import { PasteField } from './PasteField'
 import { useAction } from './shared'
 
 const blank = () => ({ locator: '', body: '' })
@@ -9,21 +11,26 @@ const licenses = {
   open_license: 'Open license',
   public_domain: 'Public domain'
 }
-export function SourceEditor({ previous, goal, cancel, saved }: {
+export function SourceEditor({ previous, goal, cancel, saved, savedEntries }: {
   previous?: DocumentDetail
   goal?: Objective
   cancel: () => void
   saved: (document: DocumentDetail) => void
+  savedEntries: (documents: DocumentDetail[]) => void
 }) {
+  const local = isLocal(previous?.title ?? '')
   const [draft, setDraft] = useState<Draft>(() => ({
-    title: previous?.title ?? '',
-    source_kind: previous?.source_kind ?? 'note',
+    title: plainTitle(previous?.title ?? ''),
+    source_kind: local ? 'local' : previous?.source_kind ?? 'note',
     license: previous?.license ?? 'institution_owned',
     attribution: previous?.attribution ?? '',
     rights_confirmed: false,
     replaces_id: previous?.id,
     chunks: previous?.chunks ?? [blank()]
   }))
+  const [several, setSeveral] = useState(false)
+  const [paste, setPaste] = useState('')
+  const pasted = pairs(paste, 200)
   const { busy, run, alert } = useAction()
   const [position, setPosition] = useState(0)
   const [file, setFile] = useState<File | null>(null)
@@ -35,16 +42,24 @@ export function SourceEditor({ previous, goal, cancel, saved }: {
   const incomplete = draft.chunks.findIndex(c => !c.locator.trim() || !c.body.trim() ||
     c.body.length > 12000 || c.locator.length > 200)
   const tooLong = draft.chunks.reduce((n, c) => n + c.body.length, 0) > 500000
-  const ready = draft.rights_confirmed && draft.title.trim() && draft.attribution.trim() && incomplete === -1 && !tooLong
+  const titleLimit = draft.source_kind === 'local' ? 183 : 200  // The server adds the mark for a local text.
+  const longTitle = draft.title.trim().length > titleLimit
+  const complete = several ? !pasted.problem : draft.title.trim() && !longTitle && incomplete === -1 && !tooLong
+  const ready = draft.rights_confirmed && draft.attribution.trim() && complete
 
   return <form autoComplete="off" className="stack" onSubmit={event => {
     event.preventDefault()
-    if (ready) void run(async () => saved(await pilot.stage(draft)))
+    if (ready) void run(async () => several ? savedEntries(await pilot.stageEntries(draft, pasted.rows)) : saved(await pilot.stage(draft)))
   }}>
     <div className="pilot-heading">
       <h2>{previous ? 'Prepare a new version' : 'Add a source'}</h2>
       <button type="button" className="button ghost" disabled={busy} onClick={cancel}>Cancel</button>
     </div>
+    {!previous && <div className="chips" role="group" aria-label="What to add">
+      {([[false, 'One source'], [true, 'Several short entries']] as const).map(([value, label]) => <button key={label} type="button"
+        className={'chip' + (several === value ? ' on' : '')} aria-pressed={several === value} disabled={busy}
+        onClick={() => setSeveral(value)}>{label}</button>)}
+    </div>}
     {goal && <div className="pilot-callout">For {goal.title} · Check for {goal.missing.join(', ') || goal.terms}</div>}
     {previous?.study_area && <p className="warn">
       Only unchanged passages keep their original citations. Edited passages without citations stay out of matching.
@@ -53,17 +68,25 @@ export function SourceEditor({ previous, goal, cancel, saved }: {
     <fieldset disabled={busy} className="pilot-columns">
       <section className="card">
         <h3>Source details</h3>
-        <PhiWarning />
-        <label className="field"><span>Title</span>
-          <input required maxLength={200} readOnly={!!previous} value={draft.title}
-            onChange={e => edit({ title: e.target.value })} />
-        </label>
+        {!several && <>
+          <PhiWarning />
+          <label className="field"><span>Title</span>
+            <input required maxLength={titleLimit} readOnly={!!previous} value={draft.title}
+              onChange={e => edit({ title: e.target.value })} />
+          </label>
+          {longTitle && <p className="warn small">Shorten the title to {titleLimit} characters.</p>}
+        </>}
         <label className="field"><span>Source type</span>
-          <select value={draft.source_kind} onChange={e => edit({ source_kind: e.target.value as Draft['source_kind'] })}>
+          <select value={draft.source_kind} disabled={local}
+            onChange={e => edit({ source_kind: e.target.value as Draft['source_kind'] })}>
             <option value="guideline">Guideline</option>
             <option value="review">Review</option><option value="note">Teaching note</option><option value="other">Other</option>
+            {(local || !previous) && <option value="local">Local practice</option>}
           </select>
         </label>
+        {draft.source_kind === 'local' && <p className="muted small">
+          How your hospital does something, such as whom to call or which protocol applies. It comes before other texts on the same topic.
+        </p>}
         <label className="field"><span>Rights</span>
           <select value={draft.license} onChange={e => edit({ license: e.target.value as Draft['license'], rights_confirmed: false })}>
             {Object.entries(licenses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -80,9 +103,15 @@ export function SourceEditor({ previous, goal, cancel, saved }: {
         </label>
       </section>
 
-      <section className="card">
+      {several ? <section className="card">
+        <h3>Short entries</h3>
+        <p className="muted small">Paste up to 200 spreadsheet rows without a header. Put the topic in the first column and the text in
+          the second, up to 3,000 characters. Each row becomes an entry of its own, with the topic as its title.</p>
+        <PasteField label="Topics and texts" value={paste} change={setPaste} pasted={pasted} />
+      </section> : <section className="card">
         <h3>Teaching passages</h3>
-        <p className="muted small">Paste text below or import up to 10 MB. Only the text and locations you save will be kept.</p>
+        <p className="muted small">Paste text below or import up to 10 MB. Only the text and locations you save will be kept.
+          Make one entry per topic, because a document with many topics is rarely found.</p>
         <details className="pilot-details">
           <summary>Import from a document</summary>
           <label className="field"><span>Text PDF, DOCX, TXT or Markdown</span>
@@ -122,7 +151,7 @@ export function SourceEditor({ previous, goal, cancel, saved }: {
           <button className="button small" type="button" onClick={() => setPosition(incomplete)}>
             Check location and length of passage {incomplete + 1}
           </button>}
-      </section>
+      </section>}
     </fieldset>
     {alert}
     <div className="pilot-heading">

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { PhiWarning } from '../components/PhiWarning'
 import { pilot, type Objective } from '../lib/pilot'
 import { ReferenceChecks } from './ReferenceChecks'
+import { SeveralObjectives } from './SeveralObjectives'
 import { useLoad } from '../lib/useLoad'
 import { MatchLabel, Pending, Results, useAction } from './shared'
 
@@ -101,6 +102,7 @@ export function Curriculum({ add }: { add: (objective: Objective) => void }) {
         {query && <Inspect terms={query} />}
       </form>
     </div>
+    <SeveralObjectives added={reload} />
     <ReferenceChecks />
   </div>
 }

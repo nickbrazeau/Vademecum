@@ -1,0 +1,618 @@
+"""What a director does with the program library on the desk, and what stays closed to everyone else."""
+
+import logging
+from contextlib import closing
+
+import pytest
+from hosted import (  # noqa: F401
+    DRAFT,
+    auth,
+    make_flag,
+    pilot,
+    publish,
+    read,
+    ready_bundle,
+    stage,
+    start,
+    visibility,
+)
+from vademecum.db import connect
+from vademecum.storage import coverage, curriculum, knowledge, proposals, readings
+from vademecum.storage.common import RESULT_BYTES, NotFoundError, wire
+from vademecum.storage.sources import ConflictError
+
+
+@pytest.fixture()
+def common(pilot):
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        yield db
+
+
+def ask(pilot, path, payload, actor="faculty", method="POST"):
+    return pilot.request(method, "/api/director/" + path, headers=auth(actor), json=payload)
+
+
+def library(pilot, actor="faculty"):
+    """Every source of a site by title, as its director sees it."""
+    return {doc["title"]: doc for doc in pilot.get("/api/director/sources", headers=auth(actor)).json()}
+
+
+# --- a list of titles to hold ---------------------------------------------------
+
+
+def hold(pilot, titles, actor="faculty", **confirmed):
+    return ask(pilot, "sources/hold", {"titles": titles, **confirmed}, actor)
+
+
+def test_a_list_of_titles_is_counted_first_and_held_only_on_a_yes(pilot):
+    for title in ("Trial Design", "Masking", "Follow-up"):
+        publish(pilot, title=title)
+    stage(pilot, title="Randomization")
+    second = stage(pilot, title="Masking", replaces_id=library(pilot)["Masking"]["id"], attribution="Teaching team, edition 2")
+    before = library(pilot)
+    titles = ["  trial DESIGN ", "Masking", "masking", "Randomization", "Withdrawn chapter", "Follow"]
+    counted = {"held": 2, "already_held": 1, "not_found": ["Withdrawn chapter", "Follow"]}
+    assert hold(pilot, titles).json() == counted
+    assert library(pilot) == before  # Counting changes nothing.
+    assert hold(pilot, titles, confirmed=True).json() == counted
+    after = pilot.get("/api/director/sources", headers=auth("faculty")).json()
+    assert {(doc["title"], doc["version"]): (doc["status"], doc["revision"]) for doc in after} == {
+        ("Trial Design", 1): ("held", 3), ("Masking", 1): ("held", 3), ("Masking", 2): ("held", 1),
+        ("Randomization", 1): ("held", 1), ("Follow-up", 1): ("active", 2),
+    }
+    assert hold(pilot, titles, confirmed=True).json() == {**counted, "held": 0, "already_held": 3}
+    # A held source goes back into use one at a time, after someone looked at it.
+    assert visibility(pilot, second, "active")["status"] == "active"
+
+
+def test_a_list_withdraws_the_bundles_built_on_it_like_a_single_hold(pilot):
+    publish(pilot, title="Trial design")
+    flag = make_flag(pilot, "allocation concealment", topic=None)
+    ready_bundle(pilot, flag)
+    hold(pilot, ["Trial design"])
+    assert read(pilot, flag)["status"] == "ready"
+    hold(pilot, ["Trial design"], confirmed=True)
+    assert read(pilot, flag) == {"status": "outdated"}
+
+
+def test_a_list_is_held_only_by_a_director_in_the_browser_and_only_at_that_site(pilot, monkeypatch):
+    publish(pilot, title="Trial design")
+    assert hold(pilot, ["Trial design"], actor="other", confirmed=True).json() == {
+        "held": 0, "already_held": 0, "not_found": ["Trial design"]}
+    assert hold(pilot, ["Trial design"], actor="learner", confirmed=True).status_code == 403
+    with monkeypatch.context() as assistant:
+        assistant.setattr(pilot.app.state.token_resolver, "is_desk_token", lambda _: False)
+        assert hold(pilot, ["Trial design"], confirmed=True).status_code == 403
+    for payload in ({"titles": []}, {"titles": ["x" * 201]}, {"titles": ["x"] * 5001}, {"titles": ["x"], "status": "active"},
+                    {"titles": ["x"], "confirmed": "yes"}):
+        reply = ask(pilot, "sources/hold", payload)
+        assert reply.status_code == 422 and "xxx" not in reply.text
+    assert library(pilot)["Trial design"]["status"] == "active"
+
+
+def fill(db, count, site="north_internal"):
+    """Many active sources at once, straight into the database."""
+    db.execute("BEGIN")
+    db.executemany(
+        "INSERT INTO knowledge_documents (id, site_id, title, source_kind, license, content_hash, created_at, updated_at,"
+        " attribution, rights_confirmed_at) VALUES (?, ?, ?, 'note', 'public_domain', ?, '2026', '2026', 'Fictional', '2026')",
+        [(f"doc_{n}", site, f"Chapter {n}", f"hash {n}") for n in range(count)])
+    db.executemany(
+        "INSERT INTO knowledge_chunks (id, document_id, chunk_index, locator, body, content_hash, created_at)"
+        " VALUES (?, ?, 0, 'Page 1', 'Text', 'h', '2026')", [(f"chn_{n}", f"doc_{n}") for n in range(count)])
+    db.execute("COMMIT")
+
+
+def test_a_long_list_reads_the_library_once(pilot, common):
+    fill(common, 4000)
+    titles = [f"CHAPTER {n}" for n in range(2000)] + ["Withdrawn chapter"]
+    statements = []
+    common.set_trace_callback(statements.append)
+    assert curriculum.hold_titles(common, "north_internal", titles, confirmed=True)["held"] == 2000
+    common.set_trace_callback(None)
+    assert sum(statement.lstrip().startswith("SELECT") for statement in statements) == 1
+    # Each source is then held by its own id, which is a lookup and no scan.
+    assert "USING INDEX" in str([tuple(row) for row in common.execute(f"EXPLAIN QUERY PLAN {curriculum._SET_STATUS}", ("held", "", "", ""))])
+    assert common.execute("SELECT count(*) FROM knowledge_documents WHERE status = 'held'").fetchone()[0] == 2000
+
+
+# --- how this program does something ----------------------------------------------
+
+
+def test_local_practice_is_a_teaching_note_whose_title_says_so_once(pilot):
+    first = stage(pilot, title="Trial design", source_kind="local")
+    assert (first["title"], first["source_kind"], first["version"]) == ("Trial design · Local practice", "note", 1)
+    second = stage(pilot, title="Trial design", source_kind="local", replaces_id=first["id"], attribution="Teaching team, edition 2")
+    third = stage(pilot, title=second["title"], source_kind="local", replaces_id=second["id"], attribution="Teaching team, edition 3")
+    assert [(doc["title"], doc["version"]) for doc in (second, third)] == [(first["title"], 2), (first["title"], 3)]
+    # The general article of that name is a source of its own, and cannot become the local one.
+    general = stage(pilot, title="Trial design")
+    assert general["version"] == 1
+    moved = ask(pilot, "sources", {**DRAFT, "title": "Trial design", "source_kind": "local", "replaces_id": general["id"]})
+    assert moved.json()["error"]["code"] == "version_changed"
+    assert stage(pilot, title="x" * 183, source_kind="local")["title"] == "x" * 183 + " · Local practice"
+    assert ask(pilot, "sources", {**DRAFT, "title": "y" * 184, "source_kind": "local"}).status_code == 422
+
+
+def test_the_assistant_and_the_resident_see_that_a_text_is_local(pilot):
+    """The title is all that goes with a text, so it says so. Whose text it is stays in the library."""
+    publish(pilot, title="Trial design")
+    publish(pilot, title="Trial design", source_kind="local", attribution="Ward 4 team",
+            chunks=[{"locator": "Entry", "body": "Our trial design seminar meets on Mondays."}])
+    flag = make_flag(pilot, "trial design", topic=None)
+    pending = ready_bundle(pilot, flag)
+    assert [source["title"] for source in pending["sources"]] == ["Trial design · Local practice", "Trial design"]
+    assert "Ward 4 team" not in str(pending)
+    assert read(pilot, flag)["explanation"][0]["source"] == "Trial design · Local practice"
+
+
+# --- the place a note disputes ----------------------------------------------------
+
+
+NOTE = "Masking of the assessors is now called blinding."
+
+
+def sections(*bodies):
+    return [{"locator": f"Page {n}", "body": body} for n, body in enumerate(bodies, 1)]
+
+
+def dispute(db, doc, index, body=NOTE):
+    proposals.record(db, "north_internal", [{"kind": "correction", "document_id": doc["id"], "chunk_index": index, "body": body}])
+
+
+def material(pilot, actor="faculty"):
+    return ask(pilot, "proposals", None, actor, "GET").json()
+
+
+def beside(db):
+    """What the second assistant reads with the first waiting note, and the whole result."""
+    batch = proposals.start_review(db, "north_internal")
+    return batch["proposals"][0]["beside"], batch
+
+
+def test_a_note_leads_the_director_and_the_second_assistant_to_the_section_it_disputes(pilot):
+    first, second, third = "Randomization balances the groups.", "Masking hides the treatment.", "Follow-up lasts a year."
+    doc = publish(pilot, title="Trial design", chunks=sections(first, second, third))
+    pending = ready_bundle(pilot, make_flag(pilot, "masking", topic=None), outdated=[{"handle": "E1", "note": NOTE}])
+    assert [source["text"] for source in pending["sources"]] == [second]
+    place = {"document_id": doc["id"], "title": "Trial design", "chunk_index": 1}
+    assert [item["beside"] for item in material(pilot)["waiting"]] == [place]
+    batch = ask(pilot, "proposals/review/start", {}).json()
+    assert batch["proposals"][0]["beside"]["text"] == f"{second}\n\n{first}\n\n{third}"
+    assert not any(word in str(batch) for word in (doc["id"], "chunk_index", "Page 2", "Teaching team"))
+    ask(pilot, "proposals/review", {"turn": batch["turn"], "verdicts": [{"handle": "P1", "verdict": "accept"}]})
+    assert [item["beside"] for item in material(pilot)["added"]] == [place]
+
+
+def test_a_long_source_is_cut_at_a_word_after_the_disputed_section_and_says_so(pilot, common):
+    bodies = [f"Section {n} on masking. " + "One more sentence about trials. " * 150 for n in range(1, 6)]
+    dispute(common, publish(pilot, title="Trial design", chunks=sections(*bodies)), 3)
+    text = beside(common)[0]["text"]
+    kept, sign, nothing = text.partition("\n\nThis source goes on.")
+    whole = "\n\n".join(body.strip() for body in [bodies[3], *bodies[:3], bodies[4]])
+    assert sign and not nothing and 11_900 < len(text) <= 12_000
+    assert whole.startswith(kept) and whole[len(kept)].isspace()
+
+
+def test_a_note_from_before_sections_were_kept_comes_with_its_source_in_order(pilot, common):
+    doc = publish(pilot, title="Trial design", chunks=sections("Randomization first.", "Masking second."))
+    dispute(common, doc, None)
+    assert beside(common)[0]["text"] == "Randomization first.\n\nMasking second."
+    waiting, = proposals.listing(common, "north_internal")["waiting"]
+    assert waiting["beside"] == {"document_id": doc["id"], "title": "Trial design", "chunk_index": None}
+
+
+def test_a_batch_with_long_sources_is_no_longer_than_what_the_assistant_sees(pilot, common):
+    """A Greek letter takes two bytes, and the limit is one of bytes."""
+    doc = publish(pilot, title="Trial design", chunks=sections("Η τυφλοποίηση κρύβει τη θεραπεία. " * 340))
+    for n in range(3):
+        dispute(common, doc, 0, f"{NOTE} Reason {n}.")
+    for expected in (2, 1):  # The third note does not fit, so it waits for the next batch.
+        read_with, batch = beside(common)
+        assert len(batch["proposals"]) == expected and wire(batch) <= RESULT_BYTES
+        assert read_with["text"].endswith(" goes on.") and "\ufffd" not in read_with["text"]
+        proposals.submit_review(common, "north_internal", batch["turn"], [
+            {"handle": item["handle"], "verdict": "unsure", "reason": ""} for item in batch["proposals"]])
+
+
+def test_what_a_director_staged_stays_listed_and_its_credit_is_true_on_hold_and_in_use(pilot, common):
+    doc = publish(pilot, title="Trial design")
+    for text in (NOTE, "Masking is out of use."):
+        dispute(common, doc, 0, text)
+    choose = lambda action: ask(  # The latest one that waits.
+        pilot, "proposals/" + material(pilot)["waiting"][0]["id"], {"action": action}).json()["document_id"]
+    staged, nothing = choose("stage"), choose("dismiss")
+    listed = material(pilot)
+    assert nothing is None and listed["counts"] == {"waiting": 0, "added": 1, "rejected": 0}
+    assert [(item["document_id"], item["status"], item["source_status"]) for item in listed["added"]] == [(staged, "staged", "held")]
+    held = ask(pilot, "sources/" + staged, None, method="GET").json()
+    used = visibility(pilot, held, "active")
+    assert held["attribution"] == used["attribution"] == (
+        "Machine written from a resident study bundle and chosen by a program director. Not reviewed by faculty.")
+    assert material(pilot)["added"][0]["source_status"] == "active"
+    assert material(pilot, "other") == {"waiting": [], "added": [], "counts": {"waiting": 0, "added": 0, "rejected": 0}}
+
+
+# --- what faculty read --------------------------------------------------------------
+
+
+READER = "Dr. Quill"
+
+
+def judge(pilot, doc, verdict="sound", note="", actor="faculty", reader=READER):
+    """A person read the source and says what was found."""
+    return ask(pilot, f"sources/{doc['id']}/readings", {"reader": reader, "verdict": verdict, "note": note}, actor)
+
+
+def reading(pilot, doc):
+    return ask(pilot, "sources/" + doc["id"], None, method="GET").json()["reading"]
+
+
+def draw(pilot, texts=20, actor="faculty"):
+    return ask(pilot, "readings/draw", {"texts": texts}, actor)
+
+
+def samples(pilot, actor="faculty"):
+    return ask(pilot, "readings", None, actor, "GET").json()
+
+
+def test_a_reading_belongs_to_one_exact_text_and_the_latest_one_counts(pilot):
+    first = publish(pilot, title="Trial design")
+    assert reading(pilot, first) is None
+    told = judge(pilot, first, "small_fault", " Page 4 says days instead of weeks. ")
+    assert told.status_code == 201 and told.json()["status"] == "active"
+    kept = told.json()["reading"]
+    assert kept.pop("read_at")[:4].isdigit()
+    assert kept == {"reader": READER, "verdict": "small_fault", "note": "Page 4 says days instead of weeks."}
+    # A new version is another text. It can be read before it is put to use.
+    second = stage(pilot, title="Trial design", replaces_id=first["id"], attribution="Teaching team, edition 2")
+    assert reading(pilot, second) is None
+    assert judge(pilot, second).json()["reading"]["verdict"] == "sound"
+    assert reading(pilot, first)["verdict"] == "small_fault"
+    judge(pilot, first, reader="Dr. Ink")
+    assert (reading(pilot, first)["verdict"], reading(pilot, first)["reader"]) == ("sound", "Dr. Ink")
+
+
+def test_a_serious_fault_takes_the_source_out_of_use_in_the_same_step(pilot, common, monkeypatch):
+    doc = publish(pilot, title="Trial design")
+    flag = make_flag(pilot, "allocation concealment", topic=None)
+    ready_bundle(pilot, flag)
+    judge(pilot, doc, "small_fault")
+    assert read(pilot, flag)["status"] == "ready"
+
+    def changed(*_, **__):
+        raise ConflictError("version_changed", "The source changed.")
+
+    with monkeypatch.context() as meanwhile:
+        meanwhile.setattr(curriculum, "change_status", changed)
+        assert judge(pilot, doc, "serious_fault").status_code == 409
+    assert reading(pilot, doc)["verdict"] == "small_fault"  # All of it or nothing.
+    held = judge(pilot, doc, "serious_fault").json()
+    assert (held["status"], held["revision"], held["eligible"]) == ("held", doc["revision"] + 1, [])
+    assert read(pilot, flag) == {"status": "outdated"}
+    assert judge(pilot, doc, "serious_fault").json()["revision"] == held["revision"]  # It is on hold already.
+
+
+def test_a_sample_is_drawn_by_chance_among_texts_in_use_and_every_sample_stays_listed(pilot, common):
+    stage(pilot, title="On hold")
+    assert draw(pilot).json()["error"]["message"] == "No source is in use yet, so there is nothing to draw from."
+    fill(common, 60)
+    assert draw(pilot, 10).status_code == 422 and samples(pilot) == []
+    first, = draw(pilot, 50).json()
+    assert (first["asked"], first["texts"], len({text["document_id"] for text in first["unread"]})) == (50, 50, 50)
+    assert all(text["title"].startswith("Chapter ") for text in first["unread"])
+    second, kept = draw(pilot, 20).json()
+    third, *_ = draw(pilot, 20).json()
+    assert kept == first and len(samples(pilot)) == 3
+    assert third["unread"] != second["unread"]  # Equal by chance less than once in 10 ** 15.
+    rest = draw(pilot, 100).json()[0]
+    assert (rest["asked"], rest["texts"]) == (100, 60)  # There are no more in use.
+
+
+def test_a_sample_speaks_for_the_library_only_when_every_text_was_read(pilot, common):
+    fill(common, 21)
+    for n, text in enumerate(draw(pilot).json()[0]["unread"]):
+        assert samples(pilot)[0]["at_most"] is None
+        judge(pilot, {"id": text["document_id"]}, "sound" if n else "serious_fault")
+    assert samples(pilot)[0]["at_most"] == 22
+
+
+def test_one_reading_answers_every_sample_that_waits_for_the_text(pilot, common):
+    fill(common, 3)
+    draw(pilot)
+    for text, verdict in zip(draw(pilot).json()[0]["unread"], ("sound", "serious_fault", "small_fault")):
+        judge(pilot, {"id": text["document_id"]}, verdict)
+    for sample in samples(pilot):
+        assert (sample["sound"], sample["small_fault"], sample["serious_fault"], sample["unread"]) == (1, 1, 1, [])
+        assert sample["at_most"] is None  # All three in use were read, so nothing is left to estimate.
+    assert common.execute("SELECT count(*) FROM source_readings").fetchone()[0] == 6  # Nothing is kept twice.
+    # A later sample asks for a reading again, and the first answer stays the one an earlier sample got.
+    later = draw(pilot).json()[0]
+    assert later["texts"] == len(later["unread"]) == 2  # The one with the serious fault is on hold.
+    judge(pilot, {"id": later["unread"][0]["document_id"]}, "serious_fault")
+    now, *earlier = samples(pilot)
+    assert (now["serious_fault"], len(now["unread"]), now["at_most"]) == (1, 1, None)
+    assert [sample["serious_fault"] for sample in earlier] == [1, 1]
+
+
+def test_a_drawn_text_can_still_be_read_after_a_new_version_took_its_place(pilot):
+    first = publish(pilot, title="Trial design")
+    draw(pilot)
+    second = visibility(pilot, stage(pilot, title="Trial design", replaces_id=first["id"], attribution="Edition 2"), "active")
+    judge(pilot, second, "serious_fault")
+    assert samples(pilot)[0]["unread"] == [{"document_id": first["id"], "title": "Trial design"}]
+    judge(pilot, first)
+    assert (samples(pilot)[0]["sound"], samples(pilot)[0]["unread"]) == (1, [])
+    assert reading(pilot, second)["verdict"] == "serious_fault"
+
+
+def test_a_serious_fault_also_takes_the_same_text_out_of_use_under_a_later_version(pilot):
+    first = publish(pilot, title="Trial design")
+    draw(pilot)
+    second = publish(pilot, title="Trial design", replaces_id=first["id"], attribution="Edition 2")
+    again = publish(pilot, title="Trial design", replaces_id=second["id"])
+    assert judge(pilot, first, "serious_fault").json()["status"] == "superseded"
+    now = ask(pilot, "sources/" + again["id"], None, method="GET").json()
+    assert (now["status"], now["reading"]["verdict"]) == ("held", "serious_fault")
+
+
+@pytest.mark.parametrize(("faults", "texts", "at_most"), [
+    (0, 100, 3), (1, 100, 5), (5, 100, 11), (0, 50, 6), (1, 50, 10), (0, 20, 14), (1, 20, 22), (20, 20, 100),
+])
+def test_the_bound_is_the_exact_binomial_one(faults, texts, at_most):
+    """One-sided, 95 percent, rounded up. These were worked out separately."""
+    assert readings._at_most(faults, texts) == at_most
+
+
+def test_readings_belong_to_the_directors_of_one_site_in_the_browser(pilot, monkeypatch):
+    doc = publish(pilot, title="Trial design")
+    draw(pilot)
+    calls = [(f"sources/{doc['id']}/readings", {"reader": READER, "verdict": "sound"}, "POST"),
+             ("readings/draw", {"texts": 20}, "POST"), ("readings", None, "GET")]
+    for path, payload, method in calls:
+        assert ask(pilot, path, payload, "learner", method).status_code == 403
+        with monkeypatch.context() as assistant:
+            assistant.setattr(pilot.app.state.token_resolver, "is_desk_token", lambda _: False)
+            assert ask(pilot, path, payload, method=method).status_code == 403
+    assert judge(pilot, doc, actor="other").status_code == 404
+    assert samples(pilot, "other") == [] and draw(pilot, actor="other").status_code == 409
+    assert reading(pilot, doc) is None and len(samples(pilot)) == 1
+    # The other program has the very same text. The refused reading above left nothing there, and what its faculty finds stays there.
+    twin = ask(pilot, "sources", {**DRAFT, "title": "Trial design"}, "other").json()
+    assert ask(pilot, "sources/" + twin["id"], None, "other", "GET").json()["reading"] is None
+    assert judge(pilot, twin, "serious_fault", actor="other").json()["reading"]["verdict"] == "serious_fault"
+    assert reading(pilot, doc) is None and len(samples(pilot)[0]["unread"]) == 1
+
+
+def test_a_readers_name_reaches_no_resident_no_assistant_and_no_log(pilot, caplog):
+    doc = publish(pilot, title="Trial design")
+    flag = make_flag(pilot, "masking", topic=None)
+    with caplog.at_level(logging.DEBUG):
+        judge(pilot, doc, "small_fault", note="Quill asks for a newer edition.")
+        for payload in ({"reader": "Quill\nInk", "verdict": "sound"}, {"reader": "Quill" * 21, "verdict": "sound"},
+                        {"reader": " ", "verdict": "sound"}, {"reader": "Quill", "verdict": "Quill"}, {"reader": "Quill"},
+                        {"reader": "Quill", "verdict": "sound", "note": "Quill" * 101}):
+            refused = ask(pilot, f"sources/{doc['id']}/readings", payload)
+            assert refused.status_code == 422 and "Quill" not in refused.text
+        told = [ready_bundle(pilot, flag, outdated=[{"handle": "E1", "note": NOTE}]), read(pilot, flag),
+                *(pilot.get(path, headers=auth("learner")).json() for path in ("/api/flags", "/api/pilot/gaps?page=0", "/api/workspace/export")),
+                ask(pilot, "proposals/review/start", {}).json()]
+    assert told[-1]["status"] == "ready_to_review" and "Quill" not in str(told)
+    assert "http_request" in caplog.text and "Quill" not in caplog.text
+
+
+# --- what no machine overrules --------------------------------------------------------
+
+
+OTHER_NOTE = "Masking of the assessors is out of use."
+
+
+def left(pilot):
+    """The waiting notes that are the director's own, and those the second assistant is given."""
+    waiting = material(pilot)["waiting"]
+    batch = ask(pilot, "proposals/review/start", {}).json()
+    return {item["body"] for item in waiting if item["unsure"]}, {item["text"] for item in batch.get("proposals", ())}
+
+
+def test_a_note_about_local_practice_waits_for_the_director_from_the_start(pilot):
+    publish(pilot, title="Trial design", source_kind="local")
+    ready_bundle(pilot, make_flag(pilot, "masking", topic=None), outdated=[{"handle": "E1", "note": NOTE}])
+    assert left(pilot) == ({NOTE}, set()) and material(pilot)["counts"]["waiting"] == 1
+    # The general article of that name can still be corrected.
+    publish(pilot, title="Trial design", chunks=sections("The general article on allocation."))
+    ready_bundle(pilot, make_flag(pilot, "general article", topic=None), outdated=[{"handle": "E1", "note": OTHER_NOTE}])
+    assert left(pilot) == ({NOTE}, {OTHER_NOTE}) and material(pilot)["counts"]["waiting"] == 2
+    batch = ask(pilot, "proposals/review/start", {}).json()
+    done = ask(pilot, "proposals/review", {"turn": batch["turn"], "verdicts": [{"handle": "P1", "verdict": "accept"}]}).json()
+    assert (done["waiting"], done["totals"]["waiting_for_the_director"]) == (0, 1)
+    waiting, = material(pilot)["waiting"]
+    assert ask(pilot, "proposals/" + waiting["id"], {"action": "stage"}).json()["status"] == "staged"
+
+
+def test_a_note_about_a_text_found_sound_waits_for_the_director_whether_it_came_before_or_after(pilot, common):
+    doc = publish(pilot, title="Trial design")
+    dispute(common, doc, 0)
+    judge(pilot, doc, "small_fault")
+    assert left(pilot) == (set(), {NOTE})  # This may be the very fault.
+    open_turn = ask(pilot, "proposals/review/start", {}).json()["turn"]
+    judge(pilot, doc)
+    late = ask(pilot, "proposals/review", {"turn": open_turn, "verdicts": [{"handle": "P1", "verdict": "accept"}]})
+    assert late.json()["error"]["code"] == "material_changed" and material(pilot)["added"] == []
+    dispute(common, doc, 0, OTHER_NOTE)
+    assert left(pilot) == ({NOTE, OTHER_NOTE}, set())
+
+
+def test_a_new_version_starts_unread_and_once_found_sound_no_note_about_an_earlier_one_overrules_it(pilot, common):
+    first = publish(pilot, title="Trial design")
+    judge(pilot, first)
+    second = stage(pilot, title="Trial design", replaces_id=first["id"], attribution="Edition 2")
+    visibility(pilot, second, "active")
+    dispute(common, second, 0)
+    assert left(pilot) == (set(), {NOTE})
+    third = stage(pilot, title="Trial design", replaces_id=second["id"], attribution="Edition 3")
+    judge(pilot, third)  # Read on hold, and put to use afterwards.
+    visibility(pilot, third, "active")
+    assert left(pilot) == ({NOTE}, set())
+
+
+def test_going_back_to_a_text_that_was_found_sound_protects_it_again(pilot, common):
+    first = publish(pilot, title="Trial design")
+    judge(pilot, first)
+    second = publish(pilot, title="Trial design", replaces_id=first["id"], attribution="Edition 2")
+    dispute(common, second, 0)
+    publish(pilot, title="Trial design", replaces_id=second["id"])
+    assert ask(pilot, "proposals/review/start", {}).json() == {"status": "empty"}
+
+
+# --- several short entries at once ----------------------------------------------------
+
+
+def batch(pilot, *rows, actor="faculty", **changes):
+    return ask(pilot, "sources/batch", {
+        "source_kind": "note", "license": "institution_owned", "attribution": "Chief residents, 2026", "rights_confirmed": True,
+        "rows": [{"title": title, "text": text} for title, text in rows], **changes}, actor)
+
+
+def test_each_pasted_row_becomes_a_held_source_of_its_own(pilot):
+    reply = batch(pilot, (" Masking ", "Hide the treatment.\n\nAlso from the assessor. "), ("Randomization", "It balances the groups."))
+    assert reply.status_code == 201
+    first, second = reply.json()
+    assert (first["title"], first["status"], first["version"], first["source_kind"], first["attribution"]) == (
+        "Masking", "held", 1, "note", "Chief residents, 2026")
+    assert first["chunks"] == [{"locator": "Overview", "body": "Hide the treatment.\n\nAlso from the assessor."}]
+    assert (second["title"], second["passage_count"], len(library(pilot))) == ("Randomization", 1, 2)
+    flag = make_flag(pilot, "masking", topic=None)
+    assert start(pilot, flag).json()["sources"] == []  # On hold nothing is sent.
+    assert visibility(pilot, first, "active")["eligible"] == [0]
+    assert [source["title"] for source in start(pilot, flag).json()["sources"]] == ["Masking"]
+    assert coverage.terms(knowledge.ENTRY) == []  # Nobody finds an entry by its location.
+
+
+def test_one_wrong_row_saves_nothing_and_is_named_by_its_number_alone(pilot):
+    stage(pilot, title="Trial design")
+    refused = batch(
+        pilot, ("Masking", "Hide the treatment."), ("Zebra", " "), ("", "Zebra"), ("Zebra " * 40, "Text"), ("Zebra spots", "Zebra " * 501),
+        ("Zebra site", "See https://example.org"), ("Slide 4: zebra", "Text"), ("Zebra\nstripes", "Text"),
+        ("Zebra", "One"), ("ZEBRA", "Two"), ("trial DESIGN", "Zebra"))
+    assert refused.status_code == 409 and "zebra" not in refused.text.casefold()
+    assert refused.json()["error"]["message"] == (
+        "Nothing was saved. Rows 2, 3: add a topic and a text. Rows 4, 5: shorten the topic to 200 characters or the text to 3,000. "
+        "Rows 6, 7: remove the link, slide or picture. Row 8: put the topic on one line. Rows 9, 10: list each topic once. "
+        "Row 11: this topic is in the library already.")
+    assert set(library(pilot)) == {"Trial design"} and library(pilot)["Trial design"]["version"] == 1
+    many = batch(pilot, *[("Zebra", "Text")] * 12).json()["error"]["message"]
+    assert "Rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more: list each topic once." in many
+
+
+def test_entries_are_saved_together_or_not_at_all(pilot, monkeypatch):
+    add, saved = knowledge.add_document, []
+
+    def second_fails(*args, **kwargs):
+        if saved:
+            raise ConflictError("full", "No room.")
+        saved.append(add(*args, **kwargs))
+        return saved[0]
+
+    monkeypatch.setattr(knowledge, "add_document", second_fails)
+    assert batch(pilot, ("Masking", "One."), ("Randomization", "Two.")).status_code == 409
+    assert saved and library(pilot) == {}
+
+
+def test_entries_on_local_practice_are_marked_and_stand_beside_the_general_article(pilot):
+    publish(pilot, title="Masking")
+    assert batch(pilot, ("Masking", "One."), ("Masking · Local practice", "Two."), source_kind="local").status_code == 409
+    first, second = batch(pilot, ("Masking", "Call 5500."), ("Follow-up · Local practice", "Call 5600."), source_kind="local").json()
+    assert [(doc["title"], doc["source_kind"]) for doc in (first, second)] == [
+        ("Masking · Local practice", "note"), ("Follow-up · Local practice", "note")]
+    assert "Row 1: this topic is in the library already." in batch(pilot, ("masking", "Again."), source_kind="local").text
+    assert batch(pilot, ("x" * 183, "Text"), source_kind="local").status_code == 201
+    assert "to 183 characters" in batch(pilot, ("y" * 184, "Text"), source_kind="local").text
+
+
+@pytest.mark.parametrize("changes", [
+    {"rights_confirmed": False}, {"attribution": " "}, {"attribution": "From talk.pptx"}, {"license": "unknown"}, {"source_kind": "lecture"},
+    {"rows": []}, {"rows": [{"title": "Masking", "text": "Text"}] * 201}, {"rows": [{"title": "Masking"}]}, {"status": "active"},
+])
+def test_entries_need_what_every_source_needs(pilot, changes):
+    assert batch(pilot, ("Masking", "Hide the treatment."), **changes).status_code == 422
+    assert library(pilot) == {}
+
+
+def test_entries_are_added_only_by_a_director_in_the_browser_and_stay_at_that_site(pilot, monkeypatch):
+    row = ("Masking", "Hide the treatment.")
+    assert batch(pilot, row, actor="learner").status_code == 403
+    with monkeypatch.context() as assistant:
+        assistant.setattr(pilot.app.state.token_resolver, "is_desk_token", lambda _: False)
+        assert batch(pilot, row).status_code == 403
+    assert batch(pilot, row, actor="other").status_code == 201 and library(pilot) == {}
+    assert batch(pilot, row).status_code == 201 and len(library(pilot, "other")) == 1
+
+
+# --- objectives in bulk --------------------------------------------------------------
+
+
+def add_goals(pilot, *rows, actor="faculty"):
+    return ask(pilot, "objectives/batch", {"rows": [{"title": title, "terms": terms} for title, terms in rows]}, actor)
+
+
+def goals(pilot, actor="faculty"):
+    listed = pilot.get("/api/director/objectives", headers=auth(actor)).json()
+    return [(goal["title"], goal["terms"]) for goal in listed]
+
+
+def test_every_pasted_objective_gets_its_own_answer_by_number(pilot):
+    ask(pilot, "objectives", {"title": "Trial design", "terms": "allocation"})
+    reply = add_goals(
+        pilot, (" Explain masking ", "masking blinding"), ("TRIAL design", "zebra"), ("explain MASKING", "zebra"), ("", "zebra"),
+        ("Zebra", " "), ("Zebra " * 51, "zebra"), ("Zebra", "zebra " * 34), ("Zebra\nstripes", "zebra"), ("See https://zebra.example", "zebra"),
+        ("Zebra", "zebra.png"), ("Zebra", "the of and"), ("Zebra", " ".join(f"zebra{n}" for n in range(13))), ("Randomization", "chance"))
+    assert reply.status_code == 200 and "zebra" not in reply.text.casefold()
+    answers = reply.json()
+    assert [answer["row"] for answer in answers] == list(range(1, 14))
+    assert [answer["row"] for answer in answers if answer["status"] == "added"] == [1, 13]
+    assert [answer["row"] for answer in answers if answer["status"] == "already_there"] == [2, 3]
+    assert [answer["reason"] for answer in answers if answer["status"] == "refused"] == [
+        *["Add an objective and its search terms."] * 2, *["Shorten the objective to 300 characters and its search terms to 200."] * 2,
+        "Remove the line break.", *["Use a plain topic without links, slides or figures."] * 2, *["Use one to twelve searchable terms."] * 2]
+    # What was there keeps its terms.
+    assert goals(pilot) == [("Explain masking", "masking blinding"), ("Randomization", "chance"), ("Trial design", "allocation")]
+    plan = pilot.get("/api/learning-plan", headers=auth("learner")).json()["items"]
+    assert {item["title"] for item in plan} == {"Explain masking", "Randomization", "Trial design"}
+
+
+def test_an_objective_is_one_line_in_the_single_form_as_well(pilot):
+    refused = ask(pilot, "objectives", {"title": "Explain masking\nand chance", "terms": "masking"})
+    assert refused.status_code == 422 and "masking" not in refused.text and goals(pilot) == []
+
+
+def test_a_retired_objective_can_be_pasted_again(pilot):
+    assert add_goals(pilot, ("Trial design", "allocation")).json() == [{"row": 1, "status": "added"}]
+    goal = pilot.get("/api/director/objectives", headers=auth("faculty")).json()[0]
+    pilot.delete(f"/api/director/objectives/{goal['id']}", headers=auth("faculty"))
+    assert add_goals(pilot, ("Trial design", "masking")).json() == [{"row": 1, "status": "added"}]
+    assert goals(pilot) == [("Trial design", "masking")]
+
+
+def test_objectives_are_added_in_one_step(pilot, monkeypatch):
+    add, saved = curriculum.add_objective, []
+
+    def second_fails(*args, **kwargs):
+        if saved:
+            raise NotFoundError("site", "gone")
+        saved.append(add(*args, **kwargs))
+        return saved[0]
+
+    monkeypatch.setattr(curriculum, "add_objective", second_fails)
+    assert add_goals(pilot, ("Masking", "masking"), ("Randomization", "chance")).status_code == 404
+    assert saved and goals(pilot) == []
+
+
+def test_objectives_are_added_only_by_a_director_in_the_browser_and_stay_at_that_site(pilot, monkeypatch):
+    row = ("Masking", "masking")
+    assert add_goals(pilot, row, actor="learner").status_code == 403
+    with monkeypatch.context() as assistant:
+        assistant.setattr(pilot.app.state.token_resolver, "is_desk_token", lambda _: False)
+        assert add_goals(pilot, row).status_code == 403
+    assert add_goals(pilot).status_code == 422 and add_goals(pilot, *[row] * 301).status_code == 422
+    assert add_goals(pilot, row, actor="other").json() == [{"row": 1, "status": "added"}] and goals(pilot) == []
+    assert add_goals(pilot, row).json() == [{"row": 1, "status": "added"}] and goals(pilot, "other") == [row]

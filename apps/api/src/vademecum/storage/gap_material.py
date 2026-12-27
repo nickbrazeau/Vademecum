@@ -69,7 +69,7 @@ def _in_turn(lists: Iterable[list]) -> Iterator:
 
 
 def _articles(
-    db: sqlite3.Connection, site: str, group: Group, whole: Question, allowed: Allowed, places: int,
+    db: sqlite3.Connection, site: str, group: Group, whole: Question, allowed: Allowed, places: int, local: bool,
 ) -> list[coverage.Hit]:
     """Sections of the articles about one thing a question mentions, best for the whole question first.
 
@@ -79,12 +79,12 @@ def _articles(
     question = coverage.read(group.text)
     hits = [hit for hit in _hits(
         db, site, question, allowed, needed=len(question.groups), asked=whole,
-        within="title locator" if group.known else "title",
+        within="title locator" if group.known else "title", local=local,
     ) if (hit.headed if group.known else hit.titled)]
     return coverage.best(coverage.meant(hits), places * 2, by="asked") if hits else []
 
 
-def _search(db: sqlite3.Connection, site: str, words: str, allowed: Allowed, places: int) -> list[dict]:
+def _search(db: sqlite3.Connection, site: str, words: str, allowed: Allowed, places: int, *, local: bool = False) -> list[dict]:
     """Eligible sections for one topic, best first.
 
     A section must carry every part of a short topic, or most of a longer one.
@@ -93,13 +93,15 @@ def _search(db: sqlite3.Connection, site: str, words: str, allowed: Allowed, pla
     mentioned, so a comparison ("TTP vs HUS") brings both sides even if no
     section covers both. A name with no article of its own ("HFrEF") starts from
     the wider one ("Heart failure"), not from sections that only mention it in
-    passing.
+    passing. `local` looks only among texts on local practice, and never by the
+    rarest word alone: in a few texts every word is rare.
     """
     question = coverage.read(words)
     if not question.needs:
         return []
     parts = len(question.groups)
-    named = {group: _articles(db, site, group, question, allowed, places) for group in question.groups} if parts > 1 else {}
+    articles = lambda group: _articles(db, site, group, question, allowed, places, local)  # noqa: E731
+    named = {group: articles(group) for group in question.groups} if parts > 1 else {}
     relevant = coverage.best([hit for hits in named.values() for hit in hits if hit.asked_count > 1], places * 2, by="asked")
     found: dict[str, dict] = {}
 
@@ -111,18 +113,17 @@ def _search(db: sqlite3.Connection, site: str, words: str, allowed: Allowed, pla
                     found[row["id"]] = row
 
     def search(needed: int, among: set[str] | None = None) -> None:
-        hits = [hit for hit in _hits(db, site, question, allowed, needed=needed) if among is None or hit.row["id"] in among]
+        hits = [hit for hit in _hits(db, site, question, allowed, needed=needed, local=local) if among is None or hit.row["id"] in among]
         take(coverage.best(coverage.meant(hits), places * 2), relevant)
 
     for group in question.groups:
-        if group.known and not _articles(db, site, group, question, allowed, places):
-            wider = ([hit for hit in _articles(db, site, coverage.read(name).groups[0], question, allowed, places) if hit.titled]
-                     for name in broader(group))
+        if group.known and not articles(group):
+            wider = ([hit for hit in articles(coverage.read(name).groups[0]) if hit.titled] for name in broader(group))
             take(next(filter(None, wider), [])[:WIDER])
     search(parts if parts <= 3 else -(-parts * 3 // 5))
     for known in (True, False):
         take(*(hits for group, hits in named.items() if group.known is known))
-    if not found and parts > 1:
+    if not found and parts > 1 and not local:
         subject = _rarest(db, site, question, allowed)
         if parts >= 3:
             search(-(-parts // 2), {hit.row["id"] for hit in subject} or None)
@@ -184,12 +185,14 @@ def _added(db: sqlite3.Connection, site: str) -> tuple[dict[str, str], Callable[
 def _chosen(db: sqlite3.Connection, site: str, topics: list[str], places: int, room: int) -> list[dict]:
     """The best section for each topic, then the second best for each, until the places or the room are used up.
 
-    Program text comes first. A statement accepted from an earlier bundle is one
-    line with the topic in its title. By rank alone a few of them would push out
-    whole sections, so they only fill places left over. The sections of one
-    source stay together. What corrects it follows the last of them, always, and
-    takes no place. Each section keeps the topic it was found by. `room` is the
-    bytes that all of them together may take in the assistant's result.
+    Local practice comes first, because no assistant can look it up. It takes at
+    most a quarter of a build. Then all program text competes by rank. A
+    statement accepted from an earlier bundle is one line with the topic in its
+    title. By rank alone a few of them would push out whole sections, so they
+    only fill places left over. The sections of one source stay together. What
+    corrects it follows the last of them, always, and takes no place. Each
+    section keeps the topic it was found by. `room` is the bytes that all of
+    them together may take in the assistant's result.
     """
     statements, against = _added(db, site)
     chosen: dict[str, list[dict]] = {}
@@ -200,10 +203,13 @@ def _chosen(db: sqlite3.Connection, site: str, topics: list[str], places: int, r
         """Of a long section one part is sent. Which one is settled later, so the largest counts."""
         return sum(max(wire({"handle": "E20", "title": row["title"], "text": text}) for text in _parts(row["body"])) + 1 for row in rows)
 
-    def take(allowed: Allowed) -> None:
+    def take(allowed: Allowed, most: int, space: int, *, again: int = 0, local: bool = False) -> None:
+        """Up to `most` sections in `space` bytes. A search will find `again` more that were taken before."""
         nonlocal places, room
-        for section in _in_turn([row | {"topic": topic} for row in _search(db, site, topic, allowed, places)] for topic in topics):
-            if not places:
+        for section in _in_turn(
+            [row | {"topic": topic} for row in _search(db, site, topic, allowed, most + again, local=local)] for topic in topics
+        ):
+            if not most:
                 return
             if section["body"] in bodies:
                 continue
@@ -211,15 +217,17 @@ def _chosen(db: sqlite3.Connection, site: str, topics: list[str], places: int, r
             listed = {row["doc"] for row in beside[document]}
             more = [row for one in against(document, section["body"]) if one not in listed and (row := _anchor(db, site, one, 0))]
             needs = size(section, *more)
-            if needs <= room:
+            if needs <= space:
                 chosen.setdefault(document, []).append(section)
                 beside[document] += more
                 bodies.add(section["body"])
-                places, room = places - 1, room - needs
+                places, room, most, space = places - 1, room - needs, most - 1, space - needs
 
-    take(lambda document: document not in statements)
+    program = lambda document: document not in statements  # noqa: E731
+    take(program, min(places, SECTIONS // 4), min(room, RESULT_BYTES // 4), local=True)
+    take(program, places, room, again=len(bodies))
     if places and "addition" in statements.values():
-        take(lambda document: statements.get(document) == "addition")
+        take(lambda document: statements.get(document) == "addition", places, room)
     return [row for document, sections in chosen.items() for row in (*sections, *beside[document])]
 
 

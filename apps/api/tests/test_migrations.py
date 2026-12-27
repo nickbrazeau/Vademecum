@@ -566,6 +566,31 @@ def test_the_old_notes_table_goes_only_when_nobody_wrote_one(tmp_path: Path) -> 
     assert "study_addenda" not in _tables(db) and db.execute("SELECT count(*) FROM knowledge_chunks").fetchone()[0] == 1
 
 
+def test_a_library_in_use_gains_readings_and_keeps_its_open_notes(tmp_path: Path) -> None:
+    before = tmp_path / "before"
+    before.mkdir()
+    for migration in discover(common_migrations_dir())[:10]:
+        (before / migration.path.name).write_bytes(migration.path.read_bytes())
+    library = tmp_path / COMMON_DATABASE_FILENAME
+    db = connect(library)
+    apply_migrations(db, before)
+    db.executescript("""
+        INSERT INTO sites (id, name, created_at, updated_at) VALUES ('east', 'East', '2026', '2026');
+        INSERT INTO knowledge_documents (id, site_id, title, source_kind, license, content_hash, created_at, updated_at)
+            VALUES ('d', 'east', 'Seminar', 'note', 'institution_owned', 'h', '2026', '2026');
+        INSERT INTO source_proposals (id, site_id, document_id, kind, body, body_hash, reason, created_on)
+            VALUES ('p', 'east', 'd', 'correction', 'A waiting note', 'h', 'unsure', '2026-12-01');
+    """)
+    prepare_common_database(library)
+    kept = db.execute("SELECT body, reason, created_on, chunk_index FROM source_proposals").fetchone()
+    assert tuple(kept) == ("A waiting note", "unsure", "2026-12-01", None)
+    read = "INSERT INTO source_readings (id, site_id, document_id, text_hash, verdict, reader, read_at) VALUES (?, 'east', 'd', 'h', ?, ?, ?)"
+    db.execute(read, ("r1", "sound", "Dr. Reader", "2026"))
+    for half in (("r2", None, "", None), ("r3", "sound", "", "2026"), ("r4", "sound", "Dr. Reader", None), ("r5", "fine", "Dr. Reader", "2026")):
+        with pytest.raises(sqlite3.IntegrityError):  # A reading has a verdict, a reader and a date, or belongs to a sample.
+            db.execute(read, half)
+
+
 def test_migration_filenames_are_well_formed() -> None:
     for migration in discover():
         assert migration.path.name == f"{migration.version:04d}_{migration.name}.sql"
