@@ -119,11 +119,16 @@ def test_host_mode_refuses_to_run_and_says_why(tmp_path) -> None:
         assert NEEDS_CODEX.split(".")[0] in refused.json()["error"]["message"]
 
 
-def test_in_the_background_a_new_file_is_built_without_pressing_anything(codex_client) -> None:
+def test_in_the_background_a_new_file_is_built_without_pressing_anything(codex_client, monkeypatch) -> None:
     """ADR 0033 (feedback of 10 October): with consent given, the Mac builds whenever it is
     awake, one batch at a time, and says what it is doing."""
     import time
 
+    from vademecum.model import schedule
+
+    # A point is visible before the scheduler finishes its poll and inter-batch pause.
+    # Exercise the next automatic pass without spending the entire test deadline waiting.
+    monkeypatch.setattr(schedule, "BETWEEN_BATCHES_SECONDS", 0.05)
     client, _app = codex_client
     pile = client.post("/api/piles", json={"title": "Sepsis", "tier": "mid"}).json()
     assert upload(client, pile["id"], "lecture.txt", LECTURE.encode()).status_code == 201
@@ -139,6 +144,7 @@ def test_in_the_background_a_new_file_is_built_without_pressing_anything(codex_c
             break
         time.sleep(0.05)
     assert builder["state"] == "idle" and "Everything read in has been built" in builder["reason"]
+    assert builder["batches"] == 1
 
 
 def test_a_failing_pile_rests_while_another_is_built(codex_client, monkeypatch) -> None:

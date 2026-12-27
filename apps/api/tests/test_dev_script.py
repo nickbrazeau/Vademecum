@@ -112,7 +112,7 @@ echo RETURNED_TOO_EARLY
 
 # --- the recorded pids must be the servers themselves -------------------------
 #
-# `(cd ... && cmd) &` records the *subshell's* pid in `$!`, not `cmd`'s. The
+# `(cd ... && cmd) &` can leave the subshell's pid in `$!`. The
 # supervise loop and the EXIT trap both work from those pids, so without `exec`
 # the launcher watches and kills a wrapper while the server it started keeps
 # running and keeps its port. `exec` replaces the subshell with the server, and
@@ -152,11 +152,11 @@ def write_stub(path: Path, pid_file: Path, argv_file: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         "#!/bin/sh\n"
-        f'printf "%s" "$$" > "{pid_file}"\n'
         f'printf "%s\\n" "$@" > "{argv_file}"\n'
+        f'printf "%s" "$$" > "{pid_file}"\n'
         # exec so a kill of the recorded pid really ends this stub, leaving no
         # stray sleep behind when the control run below kills the wrong pid.
-        "exec sleep 20\n",
+        "exec sleep 20 >/dev/null 2>&1\n",
         encoding="utf-8",
     )
     path.chmod(0o755)
@@ -186,8 +186,12 @@ def run_launch_harness(tmp_path: Path, *, with_exec: bool) -> dict[str, object]:
 
     lines = {which: launch_line(which) for which in LAUNCH_LINES}
     if not with_exec:
-        # The control: the same lines as they were before the fix.
-        lines = {which: line.replace("&& exec ", "&& ") for which, line in lines.items()}
+        # Modern Bash can replace a subshell with its final command. Make the
+        # control wait for the command's status so it really keeps a wrapper.
+        lines = {
+            which: line.removesuffix(") &").replace("&& exec ", "&& ") + '; exit "$?") &'
+            for which, line in lines.items()
+        }
 
     script = f"""
 set -uo pipefail
@@ -242,12 +246,9 @@ def test_launch_records_the_pid_of_the_server_itself(tmp_path: Path) -> None:
 
 
 def test_the_pid_check_would_fail_without_exec(tmp_path: Path) -> None:
-    """Without `exec` the recorded pid is the subshell -- the bug being fixed.
-
-    A control, so the test above cannot pass because bash happens to reuse the
-    subshell for the command anyway.
-    """
+    """A launcher that leaves a wrapper behind must fail the same PID check."""
     run = run_launch_harness(tmp_path, with_exec=False)
+    assert all(run["reported"].values()), run["stderr"]
     assert run["recorded"]["api"] != run["reported"]["api"]
     assert run["recorded"]["web"] != run["reported"]["web"]
 

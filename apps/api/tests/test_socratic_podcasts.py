@@ -163,7 +163,13 @@ def test_a_script_is_checked_and_rendered_line_by_line() -> None:
     assert seconds == 3 and size > 4 * 24000, "two seconds of speech and two pauses, encoded"
 
 
-def test_an_episode_is_written_from_pages_and_rendered_on_the_mac(tmp_path: Path) -> None:
+def test_an_episode_is_written_from_pages_and_rendered_on_the_mac(tmp_path: Path, monkeypatch) -> None:
+    from vademecum.model import podcasts as service
+
+    # First leave a script ready for manual rendering. Advertise the test
+    # voices only once the synthesizer and encoder are installed.
+    voices = []
+    monkeypatch.setattr(service, "available_voices", lambda voices_dir=None: list(voices))
     settings = Settings(data_dir=tmp_path / "data", host="127.0.0.1", port=8765, sources_folder_enabled=False)
     app = create_app(settings, transport_factory=refusing_factory())
     with TestClient(app, base_url=LOCAL_ORIGIN) as c:
@@ -186,7 +192,7 @@ def test_an_episode_is_written_from_pages_and_rendered_on_the_mac(tmp_path: Path
         episode_id = created.json()["id"]
         for _ in range(100):
             episode = c.get(f"/api/podcasts/{episode_id}").json()
-            if episode["status"] == "scripted":
+            if episode["status"] == "scripted" and episode["progress"] is None:
                 break
             time.sleep(0.05)
         assert episode["status"] == "scripted" and episode["title"] == "Lactate, two ways" and episode["words"] > 5
@@ -202,6 +208,7 @@ def test_an_episode_is_written_from_pages_and_rendered_on_the_mac(tmp_path: Path
 
         app.state.podcast_synth = synth
         app.state.podcast_encode = lambda source, target: target.write_bytes(source.read_bytes())
+        voices.extend({"name": name, "label": name, "locale": "en_US"} for name in service.DEFAULT_VOICES.values())
         rendered = c.post(f"/api/podcasts/{episode_id}/render", json={"voice_a": "Nobody", "voice_b": ""}).json()
         assert rendered["status"] == "rendered" and rendered["has_audio"] and rendered["duration_seconds"] >= 1
         assert rendered["voices"] == {"A": "Samantha", "B": "Daniel"}, "an unknown voice falls back to the default"
@@ -224,7 +231,7 @@ def test_an_episode_is_written_from_pages_and_rendered_on_the_mac(tmp_path: Path
         assert "voiced as soon as" in asked.json()["note"]
         for _ in range(200):
             episode = c.get(f"/api/podcasts/{asked_id}").json()
-            if episode["status"] in ("rendered", "failed"):
+            if episode["status"] in ("rendered", "failed") and episode["progress"] is None:
                 break
             time.sleep(0.05)
         assert episode["status"] == "rendered" and episode["has_audio"], episode.get("status_detail")
