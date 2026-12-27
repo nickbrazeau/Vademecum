@@ -65,7 +65,9 @@ export function hostedServer(answers: Record<string, unknown> = {}, access: Reco
     // Like the gateway, which serves only these two to a tab that does not say whose it is.
     const known = new Headers(init.headers).get('X-Vademecum-View') === view || ['/api/health', '/api/pilot/access'].includes(url)
     const headers = url === '/api/pilot/access' && [200, 403].includes(status) ? { 'X-Vademecum-View': view } : undefined
-    return known ? new Response(JSON.stringify(body), { status, headers }) : new Response(null, { status: 401 })
+    if (!known) return new Response(null, { status: 401 })
+    if (body instanceof Response) return body.clone()
+    return new Response(JSON.stringify(body), { status, headers })
   }))
   return server
 }

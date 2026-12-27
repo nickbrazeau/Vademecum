@@ -1947,9 +1947,11 @@ describe('who is not let in, and who has left', () => {
 
   it('leaves a resident whose access has ended the record controls and nothing else', async () => {
     const moves = watchMoves()
+    const page = '<!doctype html><title>Vademecum · My records</title>'
     const server = hostedServer({
       [access]: { ...welcome, ended: true }, 'DELETE /api/workspace': {},
-      '/api/workspace/export': { tables: {} }, '/api/workspace/export?format=page': 'the page as it was sent'
+      '/api/workspace/export': { tables: {} },
+      '/api/workspace/export?format=page': new Response(page, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
     })
     const files: Blob[] = []
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (file: Blob) => `blob:${files.push(file)}`, revokeObjectURL: vi.fn() }))
@@ -1971,11 +1973,18 @@ describe('who is not let in, and who has left', () => {
     expect(forPrograms.parentElement).toHaveTextContent(/For use in another program\.$/)
     await user.click(forPrograms)
     await waitFor(() => expect(saved).toEqual(['vademecum.html', 'vademecum.json']))
-    const words = (file: Blob) => new Promise(done => {
-      const reader = Object.assign(new FileReader(), { onload: () => done(reader.result) })
-      reader.readAsText(file)
-    })
-    expect(await Promise.all(files.map(words))).toEqual(['"the page as it was sent"', '{\n  "tables": {}\n}'])
+    expect(files.map(file => file.type.split(';')[0])).toEqual(['text/html', 'application/json'])
+    // Node's fetch can return a native Blob. Only jsdom's own blobs work with its FileReader.
+    const words = (file: Blob) => {
+      if (typeof file.text === 'function') return file.text()
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result as string)
+        reader.onerror = () => reject(reader.error)
+        reader.readAsText(file)
+      })
+    }
+    expect(await Promise.all(files.map(words))).toEqual([page, '{\n  "tables": {}\n}'])
     await user.click(screen.getByText('Delete my workspace'))
     await user.type(screen.getByLabelText('Type “delete everything” to confirm'), 'delete everything')
     await user.click(screen.getByRole('button', { name: 'Permanently delete my records' }))
