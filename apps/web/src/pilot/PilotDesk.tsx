@@ -105,7 +105,7 @@ export function PilotDesk({ quickFlagShortcut }: { quickFlagShortcut: (event: Ke
   return <Hosted.Provider value={true}><SignedOut.Provider value={signedOut}><div className="app pilot">
     {!chat && <a className="button small pilot-skip" href="#main">Skip to content</a>}
     <NewerBuild busy={unsaved}> Reload when you are done here.</NewerBuild>
-    <div role="status" className="pilot-line">{line && <p className="offline">{line}</p>}</div>
+    <div aria-live="polite" className="pilot-line">{line && <p className="offline">{line}</p>}</div>
     {access.ended ? <Ended access={access} />
       : resident ? <ResidentDesk access={access} quickFlagShortcut={quickFlagShortcut} />
       : chat ? <main id="main"><InBrowser>Open the browser desk to manage your program.</InBrowser></main>

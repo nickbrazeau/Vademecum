@@ -13,6 +13,7 @@ from scripts import host
 
 PUBLIC = "https://study.example.ts.net"
 TODAY = datetime.now(UTC).date()               # Access ends at noon UTC on the day after the last, whatever the time here.
+PASSED = TODAY - timedelta(days=2)             # Until that noon the day before is still one of access.
 
 
 @pytest.fixture
@@ -77,7 +78,7 @@ def test_a_code_for_a_lost_passphrase_names_the_handle(public, capsys):
 
 def test_who_waits_comes_first_and_who_leaves_soon_last(vm, capsys):
     ends(vm, "reader", TODAY + timedelta(days=30))
-    ends(vm, "second", TODAY - timedelta(days=1))
+    ends(vm, "second", PASSED)
     with closing(store(vm)) as access:
         for handle, days in (("later", 31), ("paused", 10)):
             vm.accounts[handle] = access.redeem_invite(code=access.create_invite(), handle=handle, passphrase=PASSPHRASE)
@@ -136,13 +137,12 @@ def test_whoever_is_shut_out_has_no_session_left(vm, command):
 
 
 def test_resuming_someone_whose_last_day_has_passed_says_how_to_renew_it(vm, capsys):
-    passed = TODAY - timedelta(days=1)
-    ends(vm, "reader", passed)
+    ends(vm, "reader", PASSED)
     assert host.main(["suspend", "reader", "second"]) == 0
     capsys.readouterr()
     assert host.main(["resume", "reader", "second"]) == 0
     said = capsys.readouterr().out
-    assert f"their last day was {passed}, so their access is still over" in said and "second may sign in again." in said
+    assert f"their last day was {PASSED}, so their access is still over" in said and "second may sign in again." in said
     renew = re.search(r"\./scripts/host\.sh (enroll resident reader --through) \S+", said).group(1)
     assert host.main([*renew.split(), str(LAST_DAY)]) == 0      # It works as printed.
     capsys.readouterr()

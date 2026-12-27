@@ -430,6 +430,18 @@ async def test_the_address_may_be_pasted_with_a_slash_at_the_end(hosted):  # noq
         assert replies[0].headers.get("www-authenticate") == replies[1].headers.get("www-authenticate")
 
 
+async def test_no_assistant_holds_a_connection_open(hosted):  # noqa: F811
+    web, store, _, _ = hosted
+    await (await sign_up(web, store, "reader")).aclose()
+    token = (await connect(web))[1].json()["access_token"]
+    listen = {"Accept": "text/event-stream", "MCP-Protocol-Version": MCP_HEADERS.get("MCP-Protocol-Version", "2025-06-18")}
+    for path in ("/mcp", "/mcp/"):
+        refused = await asyncio.wait_for(web.get(path, headers=listen | {"Authorization": f"Bearer {token}"}), 5)
+        assert refused.status_code == 405 and refused.headers["allow"] == "POST"
+        unknown = await web.get(path, headers=listen)
+        assert unknown.status_code == 401 and "resource_metadata=" in unknown.headers["www-authenticate"]
+
+
 async def test_the_desk_in_a_chat_survives_a_release_and_says_where_the_browser_desk_is(hosted):  # noqa: F811
     web, store, _, _ = hosted
     await (await sign_up(web, store, "reader")).aclose()

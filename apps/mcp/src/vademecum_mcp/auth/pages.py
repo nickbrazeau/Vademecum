@@ -113,19 +113,22 @@ def about(contact: str, terms: str) -> str:
 def what_is_kept(contact: str, terms: str) -> Response:
     """The one text about records, for anyone to read before signing in. It states facts and is nobody's approval.
 
-    What it says about copies is what deploy/vm/backup.py and scripts/host.py do.
+    What it says about copies is what deploy/vm/backup.py and scripts/host.py do. The month is that of the machine's
+    log (deploy/vm/provision.sh) and of an assistant's sign-in, which is renewed about every hour of use.
     """
     return page(f"""
 <h1>What is kept here, and who can open it</h1>
 <h2>What Vademecum keeps</h2>
 <p>Your handle, your access dates, when you last signed in and which assistants you connected. Your passphrase is kept
 only in a scrambled form that nobody can read.</p>
-<p>What you write or build here: questions, goals, exam scores, report lines, learning notes, study bundles and your
-settings.</p>
+<p>What you write or build here, with the dates: questions, goals, exam scores, report lines, learning notes, study
+bundles and your settings.</p>
+<p>For about a month the server also keeps when you signed in, when your assistants used it, and a log of requests that
+holds neither your handle nor your words.</p>
 <h2>Who can open it</h2>
 <p>You, and the assistants you connect.</p>
 <p>No page shows any of it to your program director. If your assistant finds a library text out of date, your director
-sees a note about that text, without your name, question or notes.</p>
+sees a note about that text, without your name, question or notes. That note stays after you delete your records.</p>
 <p>The person who runs this server, who may be your director, sees your handle, dates and last sign-in, and could open
 the stored files.</p>
 <h2>What your assistant gets</h2>
@@ -134,16 +137,16 @@ that makes it. Deleting something here does not delete it there. On its own, Vad
 <h2>Copies</h2>
 <p>The records are copied every night, in case something breaks. What you delete is gone from the desk at once, but it
 stays in older copies. On the server these are removed after about two weeks.</p>
-<p>The person who runs the server can also keep encrypted copies on another computer. Each stays there for at least two
-weeks, and until three newer ones have been made. A backup of that computer can hold them longer.</p>
+<p>The person who runs the server can also keep encrypted copies outside it, on another computer or a separate disk. Each
+stays there for at least two weeks, and until three newer ones are there. A backup of that computer can hold them longer.</p>
 <p>If a copy has to be put back, something you deleted after it was made can return. You can delete it again.</p>
 <h2>What never belongs here</h2>
 <p>Names or other details of patients. Vademecum is for general learning, not for the care of a patient.</p>
 <h2>Leaving</h2>
 <p>You can download or delete your records on the desk, also after your access has ended, but not while it is paused.
-The server notes only the date of the deletion.</p>
-<p>To have your sign-in removed, ask {contact_link(contact) or "the person who invited you"}. After that, only a random
-number is left here, with your access dates and the date of the removal.</p>
+When you delete them, the server notes only the date and time.</p>
+<p>To have your sign-in removed, ask {contact_link(contact) or "the person who invited you"}. About a month after that,
+only a random number is left here, with your access dates and the time of the removal.</p>
 {terms_link(terms)}
 <p><a href="/">Open Vademecum</a></p>
 """, raw=True, title="What is kept")
@@ -232,8 +235,22 @@ def notice(error: str) -> str:
     return f'<p class="error" role="alert">{html.escape(error)}</p>' if error else ""
 
 
+# The desk's own mark (apps/web/src/components/Mark.tsx) in the colors of this page.
+MARK = """<svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+<rect width="512" height="512" rx="112" fill="var(--accent)"/>
+<path d="M72 300 C138 274 206 282 256 314 L256 438 C206 406 138 398 72 424 Z" fill="var(--bg)"/>
+<path d="M440 300 C374 274 306 282 256 314 L256 438 C306 406 374 398 440 424 Z" fill="var(--bg)"/>
+<path d="M110 338 C150 326 186 330 220 344 M110 372 C150 360 186 364 220 378 M402 338 C362 326 326 330 292 344 M402 372 C362 360 326 364 292 378" fill="none" stroke="var(--accent)" stroke-opacity="0.4" stroke-width="12" stroke-linecap="round"/>
+<path d="M243 206 H269 L264 436 H248 Z" fill="#b8863f"/>
+<path d="M222 184 H290 L280 214 H232 Z" fill="#d9a54d"/>
+<path d="M256 60 C298 104 322 136 308 170 C300 188 282 196 256 198 C230 196 212 188 204 170 C190 136 214 104 256 60 Z" fill="#e8873a"/>
+<path d="M256 112 C278 136 288 154 281 172 C276 184 267 190 256 190 C245 190 236 184 231 172 C224 154 234 136 256 112 Z" fill="#f6d27a"/>
+</svg>"""
+
+
 def page(content: str, *, status: int = 200, raw: bool = False, headers: dict[str, str] | None = None, title: str = "") -> Response:
-    inner = content if raw else f"<h1>Vademecum</h1><p>{html.escape(content)}</p>"
+    name = "p" if raw else "h1"          # A page of one sentence has no other heading.
+    inner = content if raw else f"<p>{html.escape(content)}</p>"
     document = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -242,14 +259,17 @@ def page(content: str, *, status: int = 200, raw: bool = False, headers: dict[st
 <meta name="robots" content="noindex">
 <title>{html.escape(title) + " · " if title else ""}Vademecum</title>
 <style>
-:root {{ color-scheme: light dark; --fg: #1d1d1f; --bg: #fbfbfa; --muted: #5c5c60; --accent: #2b5d8c;
-  --line: #d9d9de; --field-line: #767d88; --error: #a52a2a; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --fg: #ececec; --bg: #17181b; --muted: #a9a9b0;
-  --accent: #8fb8e8; --line: #34353a; --error: #ff8a80; }} }}
+/* The colors of the desk (pilot.css), so that signing in does not look like another site. */
+:root {{ color-scheme: light dark; --fg: #182f45; --bg: #f7f5f0; --muted: #536271; --accent: #17665f;
+  --line: #dcd7cc; --field: #fffefb; --field-line: #767d88; --error: #8a2020; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --fg: #e1edf6; --bg: #14161a; --muted: #acbac7;
+  --accent: #86d2c2; --line: #2b2f36; --field: #1b1e23; --error: #e08b8b; }} }}
 body {{ margin: 0; padding: 24px 16px 48px; background: var(--bg); color: var(--fg);
   font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; }}
 main {{ max-width: 34rem; margin: 0 auto; }}
-h1 {{ font-size: 1.4rem; line-height: 1.25; margin: 0 0 1rem; }}
+h1 {{ font: 500 1.75rem/1.2 ui-serif, Georgia, serif; letter-spacing: -.02em; margin: 0 0 1rem; }}
+.brand {{ display: flex; align-items: center; gap: .5rem; margin: 0 0 1.75rem;
+  font: 700 1.3rem/1.2 ui-sans-serif, -apple-system, "Helvetica Neue", sans-serif; letter-spacing: -.035em; }}
 h2 {{ font-size: 1.1rem; margin: 2rem 0 .25rem; }}
 p {{ margin: 0 0 1rem; }}
 h1, p {{ overflow-wrap: anywhere; }}
@@ -262,15 +282,17 @@ details {{ margin-top: 1.5rem; }} summary {{ cursor: pointer; color: var(--accen
 ul.plain {{ list-style: none; padding: 0; }} ul.plain li {{ display: flex; gap: .75rem; align-items: center; justify-content: space-between;
   border-bottom: 1px solid var(--line); padding: .5rem 0; }}
 input[type=password], input[type=text] {{ width: 100%; box-sizing: border-box; font: inherit;
-  padding: .7rem .8rem; border: 1px solid var(--field-line); border-radius: 8px; background: transparent;
+  padding: .7rem .8rem; border: 1px solid var(--field-line); border-radius: 8px; background: var(--field);
   color: inherit; }}
 .actions {{ display: flex; gap: .75rem; margin-top: 1.25rem; flex-wrap: wrap; }}
 button {{ font: inherit; font-weight: 600; padding: .75rem 1.1rem; min-height: 44px; border-radius: 8px;
   border: 1px solid var(--accent); background: var(--accent); color: var(--bg); cursor: pointer; }}
 button.secondary {{ background: transparent; color: var(--accent); }}
 .error {{ color: var(--error); font-weight: 600; }}
+:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 </style>
 </head>
-<body><main>{inner}</main></body>
+<body><main><{name} class="brand">{MARK}Vademecum</{name}>
+{inner}</main></body>
 </html>"""
     return HTMLResponse(document, status_code=status, headers={**SECURITY_HEADERS, **(headers or {})})

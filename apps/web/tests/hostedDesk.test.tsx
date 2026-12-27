@@ -59,10 +59,13 @@ describe('nothing typed or playing is lost', () => {
     const server = hostedServer()
     render(<App />)
     await screen.findByText(FLAG.text)
+    const announced = document.querySelector('[aria-live="polite"]')  // It has to be there before its words are.
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     server.down = 'no connection'
     act(() => { window.dispatchEvent(new Event('offline')) })
-    expect(await screen.findByText(/^You’re offline\. Everything on this page stays here\./)).toBeVisible()
+    const line = await screen.findByText(/^You’re offline\. Everything on this page stays here\./)
+    expect(line).toBeVisible()
+    expect(announced).toContainElement(line)
     expect(screen.getByText(FLAG.text)).toBeVisible()
   })
 
@@ -639,9 +642,9 @@ describe('goals and scores', () => {
     const user = userEvent.setup()
     render(<App />)
     await screen.findByText('Read about sepsis')
-    expect(row('Read about sepsis')).toHaveTextContent(/Two reviews first.*By 3 March 2027/)
+    expect(row('Read about sepsis')).toHaveTextContent(/Two reviews first.*By March 3, 2027/)
     expect(row('Read about sepsis')).not.toHaveTextContent('Paused')
-    expect(row('Lead a journal club').textContent).toBe('Lead a journal clubBy 31 January 2020PausedFlag a questionResume goalEditRemove')
+    expect(row('Lead a journal club').textContent).toBe('Lead a journal clubBy January 31, 2020PausedFlag a questionResume goalEditRemove')
     server.answers['/api/learning-plan'] = plan(goal, { ...paused, status: 'active' })
     await user.click(button('Resume goal: Lead a journal club'))
     expect(await screen.findByRole('button', { name: 'Complete goal: Lead a journal club' })).toBeVisible()
@@ -711,7 +714,7 @@ describe('goals and scores', () => {
 
   it.each(['America/Los_Angeles', 'UTC', 'Pacific/Auckland'])('names the same day in %s, and shows what it cannot read as it is', zone => {
     vi.stubEnv('TZ', zone)
-    expect(dayLabel('2027-03-03')).toBe('3 March 2027')
+    expect(dayLabel('2027-03-03')).toBe('March 3, 2027')
     expect(dayLabel('sometime after Easter')).toBe('sometime after Easter')
     vi.unstubAllEnvs()
   })
@@ -977,7 +980,7 @@ describe('who is not let in, and who has left', () => {
     const server = hostedServer({ [access]: welcome })
     render(<App />)
     // Midnight of the first of July in London is still June in America.
-    expect(await screen.findByText('Your access lasts through 30 June 2030. Download your records by then.')).toBeVisible()
+    expect(await screen.findByText('Your access lasts through June 30, 2030. Download your records by then.')).toBeVisible()
     server.answers[access] = { ...welcome, ended: true }
     await comeBack()
     expect(await screen.findByText(/^Your access has ended/)).toBeVisible()

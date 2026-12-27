@@ -49,6 +49,19 @@ def built(vm) -> list[str]:
     return [line for line in vm.ran if not line.startswith(("git", "limactl list"))]
 
 
+def test_the_command_runs_the_code_of_its_own_folder(tmp_path):
+    """Its virtual environment may have been made for another checkout."""
+    python, script = tmp_path / "apps/api/.venv/bin/python", tmp_path / "scripts/host.sh"
+    for file in (python, script):
+        file.parent.mkdir(parents=True)
+    python.write_text('#!/bin/sh\necho "$PYTHONPATH|$PWD|$*"\n')
+    python.chmod(0o700)
+    shutil.copy(host.ROOT / "scripts/host.sh", script)
+    said = subprocess.run([script, "status"], check=True, capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}).stdout
+    code, folder, words = said.strip().split("|")
+    assert code == f"{folder}/apps/api/src:{folder}/apps/mcp/src" and words == "-m scripts.host status"
+
+
 def test_the_branch_and_the_commit_are_said_before_anything_is_built(vm, checkout, capsys):
     commit = git(checkout, "rev-parse", "--short", "HEAD")
     (checkout / host.BUILT).write_text("built anew, as every deploy does")

@@ -70,8 +70,9 @@ reaches no network. The gateway cannot open a record file. Answers pass through 
 kept nor logged there. Install only the package versions the
 tests ran with (`./scripts/host.sh lock`). Only replace the hosted library from the local
 director copy before the first enrollment. Ended enrollments still count. The two copies
-do not sync. Apply holds to the serving library. Never make the address public, enroll a person or
-restore a copy without the director's explicit request.
+do not sync. Apply holds to the serving library. Never make the address public, enroll or remove a
+person, turn on the watch or restore a copy without the director's explicit request. Never clear the
+marks in the machine's folder `deleted`. A restore repeats the deletions they stand for.
 Use `./scripts/dev.sh --library --audit` for the local aggregate inventory.
 Keep inputs, private reports and recovery copies outside the checkout.
 With `VADEMECUM_PILOT_ENABLED=true`, require multi tenancy, host mode and a

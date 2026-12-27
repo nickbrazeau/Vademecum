@@ -26,6 +26,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Mount
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import __version__, desk, tools, widgets
 from .api_client import ApiClient, ApiError
@@ -186,6 +187,17 @@ def transport_security(public_url: str, mcp_port: int, assistants: frozenset[str
     )
 
 
+def without_stream(answer: ASGIApp) -> ASGIApp:
+    """An app may ask with GET for a stream to listen on. Nothing is ever sent there, and a few hundred open ones
+    would use up every connection, so it gets the protocol's answer for a server that has none.
+    """
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        none = PlainTextResponse("There is no stream to listen on here.", status_code=405, headers={"Allow": "POST"})
+        await (none if scope["method"] == "GET" else answer)(scope, receive, send)
+
+    return app
+
+
 def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) -> Starlette:
     """The ASGI application for HTTP mode: OAuth endpoints, consent, /mcp."""
     public_url = settings.resolve_public_url()
@@ -267,6 +279,8 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
             public_url, settings.mcp_port, settings.assistant_hosts() if settings.pilot_enabled else frozenset()),
         host="127.0.0.1",
     )
+    # Behind the token: an app that has none yet finds the sign-in through the refusal.
+    mcp.session_manager.asgi_app = without_stream(mcp.session_manager.asgi_app)
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:

@@ -577,9 +577,13 @@ def test_old_copies_go_but_never_the_last_three(backup, tmp_path):
         assert [file.name.split("-")[1][0] for file in sorted(folder.iterdir())] == ["2", "3", "4"]
 
 
-def test_what_residents_are_told_about_copies_is_what_happens(backup):
+def test_what_residents_are_told_about_copies_and_the_log_is_what_happens(backup):
     told = " ".join(pages.what_is_kept("", "").body.decode().split())
     assert "copied every night" in told and "OnCalendar=*-*-* 03:30" in kit("vademecum-backup.timer")
     assert "On the server these are removed after about two weeks." in told and backup.KEEP_DAYS == 14
-    assert "at least two weeks, and until three newer ones have been made. A backup of that computer can hold them longer." in told
+    assert "encrypted copies outside it, on another computer or a separate disk." in told
+    assert "at least two weeks, and until three newer ones are there. A backup of that computer can hold them longer." in told
     assert (host.KEEP_DAYS, host.KEEP_AT_LEAST) == (14, 3)
+    # An assistant's sign-in is stored with its time until it would have ended.
+    assert "For about a month the server also keeps" in told and "MaxRetentionSec=30day" in kit("provision.sh")
+    assert McpSettings().mcp_refresh_token_ttl == 30 * 86400 and "VADEMECUM_MCP_REFRESH_TOKEN_TTL" not in values()

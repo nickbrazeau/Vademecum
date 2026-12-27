@@ -7,7 +7,9 @@ atomically replaces the previous version. Resident data never belongs here.
 
 from __future__ import annotations
 
+import re
 import sqlite3
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -26,6 +28,7 @@ MAX_TITLE = 200
 MAX_ENTRY = 3000
 # The location of an entry's only passage. A search skips this word, so it never finds an entry by it.
 ENTRY = "Overview"
+_HALF_CHARACTER = re.compile("[\ud800-\udfff]")  # Left when a symbol is cut in two. No text with one can be saved.
 
 
 def is_local(title: str) -> bool:
@@ -40,6 +43,11 @@ def local_title(title: str) -> str:
 def kept_title(source_kind: str, title: str) -> str:
     """The title a source of this kind is stored under."""
     return local_title(title) if source_kind == "local" else title
+
+
+def as_seen(title: str) -> str:
+    """One form for titles that look the same. A Mac spells the accents in file names another way than most documents do."""
+    return " ".join(unicodedata.normalize("NFC", title).split()).casefold()
 
 
 @dataclass(frozen=True)
@@ -201,14 +209,16 @@ def add_entries(
     A refusal names rows by number and never repeats their text. A title that is in the library already is
     refused as well, because a list must not quietly turn into new versions.
     """
-    names = [kept_title(source_kind, title).casefold() for title, _ in entries]
+    names = [as_seen(kept_title(source_kind, title)) for title, _ in entries]
     listed, limit = Counter(names), MAX_TITLE - len(kept_title(source_kind, ""))
     refused: dict[str, list[int]] = defaultdict(list)
     with transaction(connection, immediate=True) as tx:
-        known = {row["title"].casefold() for row in tx.execute("SELECT title FROM knowledge_documents WHERE site_id = ?", (site_id,))}
+        known = {as_seen(row["title"]) for row in tx.execute("SELECT title FROM knowledge_documents WHERE site_id = ?", (site_id,))}
         for number, (name, (title, text)) in enumerate(zip(names, entries), 1):
             if not title or not text:
                 refused["add a topic and a text"].append(number)
+            elif _HALF_CHARACTER.search(title + text):
+                refused["remove the broken character"].append(number)
             elif len(title.splitlines()) > 1:
                 refused["put the topic on one line"].append(number)
             elif len(kept_title(source_kind, title)) > MAX_TITLE or len(text) > MAX_ENTRY:

@@ -115,6 +115,20 @@ def test_a_deleted_question_leaves_no_trace_in_the_records_or_in_a_later_copy(pi
     assert not list((own / "podcasts").iterdir())
 
 
+def test_of_everything_deleted_only_the_note_to_the_director_stays(pilot, tmp_path):
+    """The page about records says so. The note is about a library text and names nobody."""
+    publish(pilot)
+    question = make_flag(pilot, "How does zorvexa masking work?", "Quillmark trials")
+    build(pilot, question)
+    reply = pilot.request("DELETE", "/api/workspace", headers=auth("learner"), json={"confirm": "delete everything"})
+    assert reply.status_code == 200
+    note, = pilot.get("/api/director/proposals", headers=auth("faculty")).json()["waiting"]
+    assert note["body"] == "Osierbeck holds now."
+    left = everything(tmp_path / "pilot")
+    # The library keeps its own text, which the bundle had quoted.
+    assert {one for one in (*WORDS, question.rpartition("/")[2]) if one in left} == {"osierbeck", "allocation concealment"}
+
+
 def change_log(database):
     with closing(sqlite3.connect(database)) as db:
         triggers = db.execute("SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%sync_log%'").fetchone()[0]

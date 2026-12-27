@@ -7,7 +7,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 type Sent = { call: string; body?: any }
 
-/** A director's desk on made-up replies, by method and path. A reply can depend on what was sent. */
+/** A director's desk on made-up replies, by method and path. A reply can depend on what was sent, and can come late. */
 function desk(replies: Record<string, unknown>) {
   const sent: Sent[] = []
   const all: Record<string, unknown> = {
@@ -21,7 +21,7 @@ function desk(replies: Record<string, unknown>) {
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined
     sent.push({ call, body })
     const reply = all[call]
-    const value = typeof reply === 'function' ? reply(body) : reply
+    const value = await (typeof reply === 'function' ? reply(body) : reply)
     if (value instanceof Response) return value
     return new Response(JSON.stringify(value ?? {}), {
       status: value === undefined ? 404 : 200, headers: call === 'GET /pilot/access' ? { 'X-Vademecum-View': 'test-view' } : {}
@@ -45,6 +45,7 @@ it('counts a pasted list of titles, names the ones it does not know and asks onc
   const user = userEvent.setup()
   render(<App />)
   await user.click(await screen.findByText('Hold a list'))
+  expect(within(screen.getByText('Hold a list').closest('details')!).getByText(/No patient identifiers/)).toBeVisible()
   const check = screen.getByRole('button', { name: 'Check the list' })
   expect(check).toBeDisabled()
   const field = screen.getByLabelText('Titles to hold')
@@ -53,6 +54,7 @@ it('counts a pasted list of titles, names the ones it does not know and asks onc
   await user.click(check)
   expect(await screen.findByText(/2 active sources would go on hold\. 1 title was already on hold\. 1 title is not in the library\./)).toBeVisible()
   expect(screen.getByText('Withdrawn chapter', { selector: 'li' })).toBeVisible()
+  expect(screen.queryByRole('heading', { level: 4 })).toBeNull()  // The page has no heading for one to follow.
   const titles = ['Trial design', 'Masking', 'Old note', 'Withdrawn chapter']
   expect(sent.filter(s => s.call.endsWith('/hold')).map(s => s.body)).toEqual([{ titles, confirmed: false }])
 
@@ -75,12 +77,17 @@ it('asks again after a list was edited and refuses a line that is no title', asy
   await user.type(field, 'Trial design')
   await user.click(screen.getByRole('button', { name: 'Check the list' }))
   expect(await screen.findByRole('button', { name: 'Put 1 source on hold' })).toBeVisible()
+  // Pasted from a file name on a Mac, where each accent is a second character.
+  await user.click(field)
+  await user.paste('\n' + 'é'.repeat(150).normalize('NFD'))
+  await user.click(screen.getByRole('button', { name: 'Check the list' }))
+  expect(sent.at(-1)?.body.titles).toEqual(['Trial design', 'é'.repeat(150)])
   await user.click(field)
   await user.paste('\n' + 'x'.repeat(201))
   expect(screen.queryByRole('button', { name: 'Put 1 source on hold' })).toBeNull()
-  expect(screen.getByText(/Line 2 is longer than a title can be/)).toBeVisible()
+  expect(screen.getByText(/Line 3 is longer than a title can be/)).toBeVisible()
   expect(screen.getByRole('button', { name: 'Check the list' })).toBeDisabled()
-  expect(sent.filter(s => s.call.endsWith('/hold'))).toHaveLength(1)
+  expect(sent.filter(s => s.call.endsWith('/hold'))).toHaveLength(2)
 })
 
 it('stores how the hospital does something as local practice and shows a tag instead of the ending', async () => {
@@ -204,6 +211,8 @@ it('records what a reader found, says so on the page and keeps the name for the 
   await user.click(await screen.findByRole('button', { name: 'Chapter one' }))
   expect(await screen.findByText('Not read by faculty')).toBeVisible()
   const save = screen.getByRole('button', { name: 'Save reading' })
+  expect(within(save.closest('form')!).getByText(/No patient identifiers/)).toBeVisible()
+  expect(screen.queryByText(/To correct a reading, save another one/)).toBeNull()
   await user.type(screen.getByLabelText('Read by'), 'Dr. Quill')
   expect(save).toBeDisabled()
   await user.selectOptions(screen.getByLabelText('What you found'), 'serious_fault')
@@ -213,6 +222,7 @@ it('records what a reader found, says so on the page and keeps the name for the 
   expect(await screen.findByText(/^Read by Dr\. Quill on .*2026: serious fault\. Wrong dose$/)).toBeVisible()
   expect(screen.getByText('On hold')).toBeVisible()
   expect(screen.getByText('Saved.')).toBeVisible()
+  expect(screen.getByText(/To correct a reading, save another one\. The latest counts, in random samples as well\./)).toBeVisible()
   expect(sent.find(s => s.call.endsWith('/readings') && s.body)?.body).toEqual({ reader: 'Dr. Quill', verdict: 'serious_fault', note: 'Wrong dose' })
 
   await user.click(screen.getByRole('button', { name: 'Back to library' }))
@@ -232,7 +242,8 @@ it('draws a sample, leads to its unread sources and judges the library only when
   const sent = desk({
     'GET /director/sources': [source()],
     'GET /director/readings': () => samples,
-    'POST /director/readings/draw': () => (samples = [fresh, earlier, first])
+    'POST /director/readings/draw': () => samples.length === 2 ? (samples = [fresh, earlier, first])
+      : new Response(JSON.stringify({ error: { code: 'nothing_in_use', message: 'Nothing to draw from.' } }), { status: 409 })
   })
   const user = userEvent.setup()
   render(<App />)
@@ -242,14 +253,19 @@ it('draws a sample, leads to its unread sources and judges the library only when
   const whole = screen.getByText('Every text in use then was read, so these counts are exact.').closest('li')
   expect(whole).toHaveTextContent('There were no more in use. Read so far: 3 · Sound: 3')
   await user.selectOptions(screen.getByLabelText('Sources to draw'), '20')
+  expect(screen.queryByText('20 sources drawn.')).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Draw a sample' }))
   expect(await screen.findByText('Still to read: 7')).toBeVisible()
+  expect(screen.getByText('20 sources drawn.')).toHaveAttribute('role', 'status')
   expect(sent.find(s => s.call.endsWith('/draw'))?.body).toEqual({ texts: 20 })
   // The new one says nothing yet.
   expect(screen.getAllByText(/in 100 texts/).map(p => p.textContent)).toEqual([says])
   expect(screen.getAllByText(/counts are exact/)).toHaveLength(1)
   expect(screen.getByRole('button', { name: 'Chapter 4' }).closest('li')).toHaveTextContent('Chapter 4 Local practice')
   expect(screen.getByText('Chapter 6')).not.toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Draw a sample' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Nothing to draw from.')
+  expect(screen.queryByText('20 sources drawn.')).toBeNull()
   await user.click(screen.getByText('Show 2 more'))
   await user.click(screen.getByRole('button', { name: 'Chapter 6' }))
   await waitFor(() => expect(sent.at(-1)?.call).toBe('GET /director/sources/d6'))
@@ -259,14 +275,15 @@ it('saves pasted rows as entries, shows them in full and activates each one that
   const entry = (id: string, title: string, body: string, status = 'held') => ({
     ...source({ id, title, status, revision: status === 'held' ? 1 : 2, attribution: 'Chief residents' }), eligible: [], chunks: [{ locator: 'Overview', body }] })
   let ready = false
+  let refuse = (_: Response) => {}
+  const late = new Promise<Response>(resolve => { refuse = resolve })
   const sent = desk({
     'GET /director/sources': [source()],
     'POST /director/sources/batch': [
       entry('a', 'Rapid response · Local practice', 'Call 5500.\nSay "code".'), entry('b', 'Masking', 'Hide it.'),
       entry('c', 'Bias', 'Any slant.'), entry('d', 'Chance', 'Luck.')],
     'PATCH /director/sources/a': entry('a', 'Rapid response · Local practice', 'Call 5500.\nSay "code".', 'active'),
-    'PATCH /director/sources/b': () => ready ? entry('b', 'Masking', 'Hide it.', 'active') : new Response(
-      JSON.stringify({ error: { code: 'version_changed', message: 'The source changed.' } }), { status: 409 }),
+    'PATCH /director/sources/b': () => ready ? entry('b', 'Masking', 'Hide it.', 'active') : late,
     'PATCH /director/sources/c': entry('c', 'Bias', 'Any slant.', 'active')
   })
   const user = userEvent.setup()
@@ -300,8 +317,17 @@ it('saves pasted rows as entries, shows them in full and activates each one that
   })
   expect(screen.getByRole('heading', { name: 'Rapid response' })).toBeVisible()
   expect(screen.getByText(/Say "code"\./).textContent).toBe('Call 5500.\nSay "code".')
-  await user.click(screen.getAllByRole('checkbox', { name: 'Leave this entry on hold' })[3]!)
+  const entries = screen.getAllByRole('article').map(entry => within(entry))
+  for (const [n, title] of ['Rapid response', 'Masking', 'Bias', 'Chance'].entries()) {
+    expect(entries[n]!.getByRole('checkbox', { name: 'Leave this entry on hold: ' + title })).toBeVisible()
+  }
+  await user.click(entries[3]!.getByRole('checkbox'))
+  expect(screen.getByRole('status')).toHaveTextContent('0 of 4 active.')
   await user.click(screen.getByRole('button', { name: 'I read these entries. Activate them' }))
+  // The first is active, and the second is on its way. A screen reader hears the count once, after the last.
+  expect(await screen.findByText('Active')).toBeVisible()
+  expect(screen.queryByRole('status')).toBeNull()
+  refuse(new Response(JSON.stringify({ error: { code: 'version_changed', message: 'The source changed.' } }), { status: 409 }))
   const alert = await screen.findByRole('alert')
   expect(alert).toHaveTextContent('1 entry was not activated.Masking: The source changed.')
   expect(screen.getByText(/^2 of 4 active\./)).toBeVisible()

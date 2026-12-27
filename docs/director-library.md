@@ -17,7 +17,7 @@ In **Sources**, filter by specialty, title or status. The summary separates acti
 Choose **Sources → Add source**. Make one entry per topic. A document with many topics is rarely found by a search. Everything you save stays on hold until you activate it.
 
 - **One source** takes a title and its passages. Paste the text or import a document.
-- **Several short entries** takes up to 200 rows pasted from a spreadsheet, with the topic in the first column and the text in the second. Each row becomes an entry of its own. A row with a link, slide or picture, a topic listed twice or one that is in the library already is refused by its number, and then nothing is saved. To find a row, select the number of rows below the field. After saving, read all entries on one page, mark any that should stay on hold and choose **I read these entries. Activate them**. Entries that could not be activated are named. Later you can only activate them one at a time.
+- **Several short entries** takes up to 200 rows pasted from a spreadsheet, with the topic in the first column and the text in the second. Each row becomes an entry of its own. A row with a link, slide, picture or broken character, a topic listed twice or one that is in the library already is refused by its number, and then nothing is saved. To find a row, select the number of rows below the field. After saving, read all entries on one page, mark any that should stay on hold and choose **I read these entries. Activate them**. Entries that could not be activated are named. Later you can only activate them one at a time.
 
 ## Write down local practice
 
@@ -25,8 +25,8 @@ No assistant can look up how your hospital does something, such as whom to call 
 
 - The title gets the ending "· Local practice", which the lists show as a tag. A search ignores it, so the text can have the same topic as a general article.
 - When it fits a flag, it comes before other sections, in up to a quarter of the places.
-- A note from an assistant that it is out of date never goes to the second assistant. It waits for you.
-- A new version stays local practice. An ordinary source cannot become local practice that way. Add the text as a new entry.
+- A note from an assistant that it is out of date never goes to the second assistant. It waits for you. So does a note about the same words in another source, or about a correction you chose for the text.
+- A new version stays local practice. An ordinary source cannot become local practice that way. Add the text as a new entry. A correction you chose for the ordinary source also reaches the new entry where the words are the same. One that only the second assistant accepted does not.
 
 ## Match a program topic
 
@@ -49,7 +49,7 @@ Capitalization and common question introductions are normalized. A section quali
 When a resident's assistant finds that a source is out of date, a note with the current fact arrives on **New material** once the bundle has passed its second check, or was sent back because a part was missing. It shows a date and the source it disputes. Select the title to open that source at the section in question. The note carries no resident, question or time of day. What a bundle teaches beyond the sources stays with the resident and is not offered to the library. Statements from earlier versions that still wait are listed here too.
 
 - Ask your own assistant, signed in on your director account, to review new material. It acts as a second reviewer. What it accepts becomes an active source at once, titled with "· Addition" or "· Correction" and attributed as machine written and not reviewed by faculty. What it rejects is closed with a reason.
-- Decide yourself on what is marked **Left for you**. The second assistant was unsure of it, or never saw it because it is about local practice or a text that faculty read and found sound. No machine overrules either.
+- Decide yourself on what is marked **Left for you**. The second assistant was unsure of it, or never saw it because it is about local practice or a text that faculty read and found sound. That includes the same words in another source, and a correction you chose for such a text. No machine overrules any of these.
 - You can decide on any other note in the browser as well. **Stage on hold** creates a held source for your usual review. **Dismiss** closes the proposal.
 - Let an assistant from another maker do the review. If most residents use Claude, review with ChatGPT, and the other way round. In the [December 2026 trial](adr/0045-gap-bundles-built-from-sources.md#the-assistant-trial-of-december-2026) Claude accepted a wrong statement that Claude had written, every time it was asked.
 - **Added to the library** lists what the second assistant accepted without a person and what a director staged, each with its status. Start your periodic source audit there. Open an item to read it, activate it or put it on hold.
@@ -63,14 +63,14 @@ For a full-text check before activation, expand **Search held passages** and cho
 Nobody can read the whole library. A random sample shows how sound it is.
 
 1. In **Sources → Random sample**, draw 20, 50 or 100 sources. They come by chance from everything that can be sent today, machine-written texts included.
-2. Open each source on the list and read it. Under **After reading**, enter who read it, what they found and a short note. A serious fault puts an active source on hold at once.
+2. Open each source on the list and read it. Under **After reading**, enter who read it, what they found and a short note. A serious fault puts an active source on hold at once. To correct a reading, save another one on the same page. The latest counts, in every sample that has the text. A source that went on hold by mistake stays there until you activate it again.
 3. When all were read, one sentence tells you what the sample means for the library, such as "At most about 3 in 100 texts in use then are likely to have a serious fault." This is the exact upper 95 percent confidence limit, one-sided. Without a serious fault it is 14 in 100 after 20 sources, 6 after 50 and 3 after 100. In a small library where every source was drawn, the counts say it all.
 
 Every sample stays on the list, whatever it showed. You can also read a source outside a sample. Its page then names the reader, the date and the result. A new version starts again as **Not read by faculty**. A note that disputes a text found sound waits for you, as with local practice. Only directors of your program see the names of readers.
 
 ## Take a list out of use
 
-1. Open **Sources → Hold a list** and paste one full title per line, up to 5,000. A local practice title ends in "· Local practice".
+1. Open **Sources → Hold a list** and paste one full title per line, up to 5,000. A local practice title ends in "· Local practice". Capital letters, extra spaces and the way an accent is stored make no difference.
 2. Choose **Check the list**. It counts the active sources that would go on hold and the titles already on hold. It names each title it does not know. Nothing has changed yet.
 3. Confirm. The sources go on hold together and every bundle that used one is withdrawn. A list cannot be activated. Open a source to use it again.
 

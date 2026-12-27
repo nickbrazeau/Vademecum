@@ -34,7 +34,8 @@ export function ReadingForm({ doc, reader, setReader, saved }: {
     })
   }}>
     <h3>After reading</h3>
-    <p className="small muted">Say what you found in this version. Only directors of your program see the name.</p>
+    <p className="small muted">Say what you found in this version. Only directors of your program see the name.
+      {doc.reading && ' To correct a reading, save another one. The latest counts, in random samples as well.'}</p>
     <PhiWarning />
     <label className="field"><span>Read by</span>
       <input required maxLength={100} value={reader} disabled={busy} onChange={e => edit(() => setReader(e.target.value))} />
@@ -86,6 +87,7 @@ function Drawn({ sample, open }: { sample: Sample; open: (id: string) => void })
 export function RandomSample({ open }: { open: (id: string) => void }) {
   const { result, reload } = useLoad(pilot.samples)
   const [texts, setTexts] = useState(50)
+  const [drawn, setDrawn] = useState<Sample>()
   const { busy, run, alert } = useAction()
   if (result.state !== 'ready') return <Pending result={result} reload={reload} />
   return <div className="card">
@@ -98,11 +100,13 @@ export function RandomSample({ open }: { open: (id: string) => void }) {
         </select>
       </label>
       <button className="button" disabled={busy} onClick={() => void run(async () => {
-        await pilot.drawSample(texts)
+        setDrawn(undefined)
+        setDrawn((await pilot.drawSample(texts))[0])
         reload()
       })}>{busy ? 'Drawing…' : 'Draw a sample'}</button>
     </div>
     {alert}
+    {drawn && <p role="status" className="small muted">{sources(drawn.texts)} drawn.</p>}
     <ul className="list">{result.value.map(sample => <Drawn key={sample.drawn_at} sample={sample} open={open} />)}</ul>
   </div>
 }

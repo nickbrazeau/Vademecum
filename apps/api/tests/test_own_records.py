@@ -70,6 +70,11 @@ def page(pilot, actor="learner"):
     return reply.text
 
 
+def database(pilot):
+    """The learner's own, opened beside the server."""
+    return closing(connect(pilot.app.state.settings.data_dir / "learners/private_learner/vademecum.sqlite3"))
+
+
 class Read(HTMLParser):
     """What a browser would find in a page: its elements, their attributes and the words between them."""
 
@@ -136,9 +141,11 @@ def test_the_download_says_what_it_is_and_what_it_leaves_out(pilot):
     about, tables = records["vademecum_export"], records["tables"]
     assert list(records) == ["vademecum_export", "tables"]
     assert list(about) == ["what_this_is", "made_at", "not_in_it", "how_to_read_it", "left_out"]
-    for missing in ("sign-in name", "last signed in", "conversations", "recordings", "backup copies"):
+    for missing in ("sign-in name", "when you signed in", "when they were used", "conversations", "recordings", "log", "backup copies"):
         assert missing in " ".join(about["not_in_it"])
     assert about["left_out"] == own_records.LEFT_OUT and all(about["left_out"].values())
+    explained = re.findall(r"'(\w+)'", about["how_to_read_it"])
+    assert "found_out_of_date" in explained and all(f'"{name}"' in json.dumps(tables) for name in explained)
     assert {"gap_bundle_turns", "schema_migrations", "sync_log", "sync_state"} <= about["left_out"].keys()
 
     assert list(tables)[:3] == ["knowledge_gap_flags", "gap_bundles", "resident_plan_items"]
@@ -171,6 +178,28 @@ def test_the_download_says_what_it_is_and_what_it_leaves_out(pilot):
     assert bundle["flashcards"][0] == {"front": "Question 0", "back": "Answer", "rests_on": [1]}
     assert bundle["podcast_script"] == script() and bundle["pronunciations"] == [{"word": "masking", "sounds_like": "MASK ing"}]
     assert bundle["sources"] == [{"title": "Journal club methods", "found_out_of_date": ["Report who was masked."]}]
+
+
+def test_the_download_is_of_one_moment(pilot):
+    """What is written while it is being made is in the next one."""
+    fill(pilot)
+
+    def meanwhile(_):
+        later = {"exam_name": "Mock exam", "score_label": "Pass"}
+        return pilot.post("/api/board-scores", headers=auth("learner"), json=later).status_code == 201
+
+    with database(pilot) as db:
+        scores = [len(own_records.collect(db, in_use=meanwhile)["tables"]["board_scores"]) for _ in range(2)]
+    assert scores == [2, 3]
+
+
+def test_what_the_assistant_was_given_stays_after_the_bundle_and_the_download_says_so(pilot):
+    fill(pilot)
+    with database(pilot) as db:
+        left = [tuple(row) for row in db.execute("SELECT kind, status FROM gap_bundle_turns ORDER BY kind")]
+    assert left == [("build", "used"), ("check", "used")]
+    reason = download(pilot)["vademecum_export"]["left_out"]["gap_bundle_turns"]
+    assert reason == "When your assistant last began to build or to check a bundle, and which library texts it was given."
 
 
 def test_each_bundle_says_what_the_desk_would_say_and_keeps_its_full_text(pilot):
@@ -256,11 +285,12 @@ def test_the_page_can_be_read_without_vademecum(pilot):
         "How does masking work? Is <b>it</b> needed & \"useful\"?", "Trial design", "Open. Written on ", LABEL,
         "A statement taken from the first source. From Journal club methods: “Compare allocation concealment with”",
         "A statement the assistant looked up. From your assistant", "Question 0 Answer", "Host A masking masking",
+        "Your assistant found “Journal club methods” out of date and wrote instead: Report who was masked. From your assistant",
         "Read a trial a week Methods first. Active. Written on ", "Due March 20, 2027.",
         "ITE 24 Taken on May 12, 2026", "Mock exam Pass Written on ",
         "Statistics , below the mark Practice exam: “Statistics below benchmark”",
         "Tables first. Short lines. Podcast length: about 5 minutes", "Trial methods Search words: randomized masking",
-        "Not in it: Your sign-in name", "The server's backup copies.", "JSON download has them",
+        "Not in it: Your sign-in name", "The server's log and its backup copies.", "JSON download has them",
     ):
         assert words in shown.text, words
     assert "History" not in shown.text  # A part with nothing in it is not on the page.
@@ -268,6 +298,28 @@ def test_the_page_can_be_read_without_vademecum(pilot):
     later = Read(page(pilot)).text
     assert "Cleared on " in later and "Cleared with its study bundle Trial design" in later
     assert "There is nothing in it yet." in Read(page(pilot, "peer")).text
+
+
+def test_the_page_names_what_only_the_json_has(pilot):
+    publish(pilot, title="Placebo groups", chunks=[{"locator": "Page 1", "body": "A placebo helps with masking."}])  # Read, not quoted.
+    fill(pilot)
+    shown = Read(page(pilot)).text
+
+    def missing(value, name):
+        """Where the phrases stand that are not on the page. A number, a date or a state is a single word."""
+        if isinstance(value, dict):
+            return set().union(*(missing(one, f"{name}.{key}") for key, one in value.items()))
+        if isinstance(value, list):
+            return set().union(*(missing(one, name) for one in value))
+        return {name} if isinstance(value, str) and " " in value and " ".join(value.split()) not in shown else set()
+
+    assert missing(download(pilot)["tables"], "") == {
+        ".gap_bundles.sources.title", ".gap_bundles.pronunciations.sounds_like",
+        ".gap_bundles.explanation.note",  # The page has a shorter mark.
+        ".exam_areas.note", ".exam_reports.status_detail", ".resident_learning_plans.title",  # The server wrote them, not a person.
+    }
+    for named in ("the titles of library texts that your assistant read but did not quote", "how to say the hard words in your podcasts"):
+        assert named in shown
 
 
 def test_a_finished_bundle_and_the_newer_one_under_way_are_both_on_the_page(pilot):
@@ -284,7 +336,7 @@ def test_a_finished_bundle_and_the_newer_one_under_way_are_both_on_the_page(pilo
 def test_the_page_runs_nothing_and_asks_no_address_whatever_was_written(pilot):
     fill(pilot)
     assert pilot.post(make_flag(pilot, "Masking") + "/clear", headers=auth("learner"), json={}).status_code == 200
-    with closing(connect(pilot.app.state.settings.data_dir / "learners/private_learner/vademecum.sqlite3")) as db:
+    with database(pilot) as db:
         db.execute("INSERT INTO learning_events (id, flag_id, event_type, outcome, created_at)"
                    " SELECT 'evt_1', id, 'practice', 'self_assessed', created_at FROM knowledge_gap_flags LIMIT 1")
     records = download(pilot)

@@ -147,7 +147,7 @@ def register(
             return None
         again = "/" + quote(request.url.path.lstrip("/")) + "?again"
         return pages.page(
-            f'<h1>Vademecum</h1><p><a href="{again}">Open Vademecum</a></p>', raw=True, headers={"Refresh": f"0; url={again}"})
+            f'<h1><a href="{again}">Open Vademecum</a></h1>', raw=True, headers={"Refresh": f"0; url={again}"})
 
     def login_page(error: str = "", *, status: int = 200, typed: dict[str, str] | None = None) -> Response:
         headers = None

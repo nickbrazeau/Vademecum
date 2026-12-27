@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterable, Iterator
 
 from ..db import transaction
 from ..ingest.collection import text_only
-from . import coverage
+from . import coverage, readings
 from .common import RESULT_BYTES, content_hash, wire
 from .flags import Flag
 from .sources import ConflictError
@@ -151,11 +151,12 @@ def _added(db: sqlite3.Connection, site: str) -> tuple[dict[str, str], Callable[
 
     A correction holds under the title of the source it disputes, also once a director has reworded that source or the
     correction. It holds for the disputed words, too, wherever else they stand: under a second title, and also when the
-    first copy is on hold. A correction that was itself corrected gives way to the later one.
+    first copy is on hold. A correction that was itself corrected gives way to the later one. The words alone never
+    lead a correction that a machine accepted to a text that no machine overrules.
     """
     in_use = "JOIN knowledge_documents {0} ON {0}.site_id = {1}.site_id AND {0}.title = {1}.title COLLATE NOCASE AND {0}.status = 'active'"
     rows = db.execute(
-        "SELECT p.kind, statement.id, p.document_id AS disputed, source.id AS beside FROM source_proposals p"
+        "SELECT p.kind, p.status, statement.id, p.document_id AS disputed, source.id AS beside FROM source_proposals p"
         f" JOIN knowledge_documents a ON a.id = p.added_document_id {in_use.format('statement', 'a')}"
         f" LEFT JOIN knowledge_documents b ON b.id = p.document_id LEFT {in_use.format('source', 'b')}"
         " WHERE p.site_id = ? ORDER BY p.decided_on, p.id", (site,),
@@ -166,6 +167,7 @@ def _added(db: sqlite3.Connection, site: str) -> tuple[dict[str, str], Callable[
 
     corrections = [row for row in rows if row["kind"] == "correction" and row["beside"] != row["id"]]
     said = {row["id"]: words(row["id"]) for row in corrections}
+    by_machine = {row["id"] for row in corrections if row["status"] == "accepted"}
     titled: dict[str, list[str]] = defaultdict(list)
     worded: dict[str, list[str]] = defaultdict(list)
     for row in corrections:
@@ -174,10 +176,13 @@ def _added(db: sqlite3.Connection, site: str) -> tuple[dict[str, str], Callable[
             if body not in said[row["id"]]:
                 worded[body].append(row["id"])
 
-    def against(document: str, body: str, before: tuple[str, ...] = ()) -> list[str]:
-        found = [one for one in (*titled.get(document, ()), *worded.get(body, ())) if one not in before]
+    def against(document: str, body: str, before: tuple[str, ...] = (), settled: bool = False, guarded: bool = False) -> list[str]:
+        """`settled`: the way here passed a text that no machine overrules. `guarded`: from there the words alone led on."""
+        settled = settled or readings.settled(db, site, document)
+        found = [(one, guarded) for one in titled.get(document, ())] + [(one, guarded or settled) for one in worded.get(body, ())]
         return [*dict.fromkeys(
-            last for one in found for last in [*(x for text in said[one] for x in against(one, text, (*before, one)))] or [one])]
+            last for one, guarded in found if one not in before and not (guarded and one in by_machine)
+            for last in [*(x for text in said[one] for x in against(one, text, (*before, one), settled, guarded))] or [one])]
 
     return {row["id"]: row["kind"] for row in rows}, against
 

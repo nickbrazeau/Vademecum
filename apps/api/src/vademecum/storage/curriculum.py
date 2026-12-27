@@ -6,7 +6,7 @@ import sqlite3
 from collections import defaultdict
 
 from ..db import transaction
-from . import coverage, study_notes, terminology
+from . import coverage, knowledge, study_notes, terminology
 from .common import NotFoundError, new_id, utc_now
 from .sources import ConflictError
 
@@ -101,14 +101,14 @@ def hold_titles(db: sqlite3.Connection, site: str, titles: list[str], *, confirm
 
     The library is read once for the whole list, so a long one stays quick.
     """
-    listed = {title.strip().casefold(): title.strip() for title in titles}
+    listed = {knowledge.as_seen(title): title.strip() for title in titles}
     found: dict[str, set[str]] = defaultdict(set)
     active = []
     with transaction(db, immediate=confirmed) as tx:
         for row in tx.execute(
             "SELECT id, title, status FROM program_documents WHERE site_id = ? AND status <> 'superseded'", (site,),
         ):
-            name = row["title"].strip().casefold()
+            name = knowledge.as_seen(row["title"])
             if name in listed:
                 found[name].add(row["status"])
                 if row["status"] == "active":

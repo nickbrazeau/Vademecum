@@ -20,7 +20,7 @@ SHEETS = {  # Its rules, the colors most things stand on, and some rules that ma
         {"::placeholder color", ".pilot .field input border", ".pilot select border", "*:focus-visible outline"}),
     "sign-in pages": (
         re.search("<style>(.*)</style>", pages.page("").body.decode(), re.DOTALL)[1], ("--bg",),
-        {"button color", "input[type=password] border"}),
+        {"button color", "input[type=password] border", ":focus-visible outline"}),
     "saved records": (records_page.STYLE, ("--bg",), {"body color", "a color"}),
 }
 DARK = re.compile(r"@media[^{]*\(prefers-color-scheme: dark\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}")
@@ -75,8 +75,9 @@ def test_words_fields_and_the_focus_ring_stand_out(sheet, dark):
         own = shade(rule.get("background", ""))
         for name, value in rule.items():
             what, painted = f"{selector} {name}", shade(value)
-            if WORDS.search(what):  # Faded words are not worked out here, so there may be none.
-                weak = "fill-opacity" in rule or painted and any(contrast(painted, color) < 4.5 for color in ([own] if own else behind))
+            if WORDS.search(what):  # Faded words are not worked out here, so there may be none. Firefox fades a hint unless told not to.
+                faded = "fill-opacity" in rule or rule.get("opacity", "0" if "::placeholder" in selector else "1") != "1"
+                weak = faded or painted and any(contrast(painted, color) < 4.5 for color in ([own] if own else behind))
             elif EDGES.search(what):  # One that paints nothing cannot be seen either.
                 weak = not painted or any(contrast(painted, color) < 3 for color in behind)
             else:
@@ -86,3 +87,12 @@ def test_words_fields_and_the_focus_ring_stand_out(sheet, dark):
                 faint.add(what)
     assert not faint
     assert needed <= seen
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_the_sign_in_pages_wear_the_colors_of_the_desk(dark):
+    desk, sign_in = (read(SHEETS[name][0], dark) for name in ("hosted desk", "sign-in pages"))
+    tokens = {**desk[":root"], **desk[".app.pilot"]}
+    same = {"--fg": "--ink", "--bg": "--paper", "--field": "--card", "--error": "--fail",
+            **{name: name for name in ("--muted", "--accent", "--line", "--field-line")}}
+    assert {name: sign_in[":root"][name] for name in same} == {name: tokens[named] for name, named in same.items()}

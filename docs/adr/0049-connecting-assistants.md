@@ -15,7 +15,8 @@ The resident's own assistant is the only model Vademecum has ([ADR 0045](0045-ga
 5. **Guessing locks out the guesser, not the owner.** A handle is no secret. Five wrong passphrases in 15 minutes lock a handle for the network they came from. Fifty lock it everywhere. One network gets 40 wrong attempts in all, because a whole hospital may share one address. Only a wrong passphrase or a wrong invitation counts. A handle that is already taken does not.
 6. **A lost page is not lost work.** After a refusal the reason stands beside the form it is about, and what was typed is still there, except the passphrase. A tab that was left open goes on after its owner signs in again, and never sends one person's draft under another person's name.
 7. **Titles in plain words.** Each tool has a title a resident understands, such as "Read the library for a gap". A tool that only hands out text is marked as reading, so that an app may use it without asking each time. Whatever saves something is marked as writing.
-8. **The service says whether it can work.** The public health address answers "ok" only if the records service answers too, and asks it at most once in ten seconds. It says nothing else about the copy.
+8. **The service says whether it can work.** The public health address answers "ok" only if the records service answers within five seconds, and asks it at most once in ten. It says nothing else about the copy.
+9. **Each request stands alone.** The server keeps no session with an assistant, so an open chat goes on after a restart or a release. It offers no stream to listen on either, because it never sends anything by itself.
 
 ## What this does not do
 
@@ -23,6 +24,8 @@ The resident's own assistant is the only model Vademecum has ([ADR 0045](0045-ga
 - There is no Duke sign-in. It needs the institution.
 - Vademecum cannot see which model or which plan an assistant uses, or whether it asks its owner before it uses a tool. That is decided by the app and its settings.
 - What an assistant has read here stays in its conversation when the connection ends.
+- One network shares 40 wrong attempts. Someone who uses them up on purpose keeps everyone behind the same address from signing in for up to 15 minutes. Open desks and connected assistants go on.
+- Anyone can ask to register an assistant. A flood of such requests cannot fill the disk or end a connection, but it can hold up new ones while it lasts.
 
 ## Not done
 

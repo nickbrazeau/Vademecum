@@ -7,7 +7,8 @@ proposal beside the source it came from and accepts, rejects or leaves it. An
 accepted proposal becomes an active source whose attribution says it is machine
 written and machine reviewed. A director can hold it like any other source.
 A note about local practice, or about a text that faculty read and found sound,
-waits for the director from the start.
+waits for the director from the start. So does one about the same words in another
+source, or about what was added beside such a text.
 """
 
 from __future__ import annotations
@@ -238,6 +239,7 @@ def start_review(db: sqlite3.Connection, site: str) -> dict:
 def submit_review(db: sqlite3.Connection, site: str, turn: str, verdicts: list[dict]) -> dict:
     """Accepted text becomes an active, labelled source. What the assistant is unsure of stays for a person."""
     with transaction(db, immediate=True) as tx:
+        readings.leave_to_the_director(tx, site)
         pending = tx.execute(
             "SELECT * FROM proposal_review_turns WHERE id = ? AND site_id = ?", (turn, site),
         ).fetchone()

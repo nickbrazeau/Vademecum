@@ -285,6 +285,7 @@ def _add_row(row: ObjectiveRow, db: sqlite3.Connection, site: str) -> dict:
         return {"status": "refused", "reason": {
             "string_too_short": "Add an objective and its search terms.",
             "string_too_long": "Shorten the objective to 300 characters and its search terms to 200.",
+            "string_unicode": "Remove the broken character.",
         }.get(fault["type"]) or str(fault["ctx"]["error"])}
     except ConflictError:
         return {"status": "already_there"}

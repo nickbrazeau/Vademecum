@@ -537,7 +537,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             resident.get_by_label("Goal date (optional)").fill("2027-03-03")
             button(resident, "Save goal").click()
             expect(resident.get_by_text("Read the methods first", exact=True)).to_be_visible()
-            expect(resident.get_by_text("By 3 March 2027", exact=True)).to_be_visible()
+            expect(resident.get_by_text("By March 3, 2027", exact=True)).to_be_visible()
             expect(resident.get_by_text("Keep a prediction record")).not_to_be_visible()
             resident.get_by_text("Program objectives", exact=True).click()
             expect(resident.get_by_text("Keep a prediction record")).to_be_visible()
@@ -898,12 +898,12 @@ def test_a_saved_page_of_records_opens_offline_on_a_phone_and_prints_dark_on_whi
         tab.on("console", lambda line: said.append(line.text))
         tab.goto(saved.as_uri())
         colors = "() => { const seen = getComputedStyle(document.body); return [seen.color, seen.backgroundColor] }"
-        assert tab.evaluate(colors) == ["rgb(236, 236, 236)", "rgb(23, 24, 27)"]
+        assert tab.evaluate(colors) == ["rgb(225, 237, 246)", "rgb(20, 22, 26)"]
         _usable(tab)
         tab.get_by_role("link", name="Exam scores").click()
         expect(tab.get_by_text("Sample exam")).to_be_in_viewport()
         tab.emulate_media(media="print")
-        assert tab.evaluate(colors) == ["rgb(29, 29, 31)", "rgb(255, 255, 255)"]
+        assert tab.evaluate(colors) == ["rgb(24, 47, 69)", "rgb(255, 255, 255)"]
         expect(tab.get_by_role("navigation")).not_to_be_visible()
         assert {address.partition("#")[0] for address in asked} == {saved.as_uri()} and said == []
     finally:

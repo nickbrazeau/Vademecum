@@ -9,6 +9,7 @@ CREATE TABLE reading_draws (
     id       TEXT PRIMARY KEY,
     site_id  TEXT NOT NULL REFERENCES sites (id),
     asked    INTEGER NOT NULL CHECK (asked > 0),
+    in_use   INTEGER NOT NULL,  -- how many it was drawn from
     drawn_at TEXT NOT NULL
 );
 
@@ -29,5 +30,15 @@ CREATE TABLE source_readings (
 );
 CREATE INDEX idx_source_readings_text ON source_readings (site_id, text_hash);
 
+-- The latest reading of a text is the one that counts, so a wrong one is corrected by another.
+CREATE VIEW latest_readings AS
+SELECT site_id, text_hash, verdict, reader, note, read_at FROM source_readings r
+WHERE verdict IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM source_readings later WHERE later.site_id = r.site_id AND later.text_hash = r.text_hash
+    AND (later.read_at, later.rowid) > (r.read_at, r.rowid));
+
 -- The section a note is about. Notes from before this have none.
 ALTER TABLE source_proposals ADD COLUMN chunk_index INTEGER;
+
+-- From a text that was added back to the source it was added beside.
+CREATE INDEX idx_source_proposals_added ON source_proposals (added_document_id);

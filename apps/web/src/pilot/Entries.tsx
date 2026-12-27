@@ -34,6 +34,7 @@ export function Entries({ saved, back }: { saved: DocumentDetail[]; back: () => 
       <blockquote>{doc.chunks[0]!.body}</blockquote>
       {doc.status === 'held' && <label className="pilot-consent">
         <input type="checkbox" checked={left.includes(doc.id)} disabled={busy}
+          aria-label={`Leave this entry on hold: ${plainTitle(doc.title)}`}
           onChange={e => setLeft(e.target.checked ? [...left, doc.id] : left.filter(id => id !== doc.id))} />
         Leave this entry on hold
       </label>}
@@ -43,7 +44,9 @@ export function Entries({ saved, back }: { saved: DocumentDetail[]; back: () => 
         <p>{wrong.length === 1 ? '1 entry was' : `${wrong.length} entries were`} not activated.</p>
         <ul>{wrong.map(doc => <li key={doc.id}>{plainTitle(doc.title)}: {failed[doc.id]}</li>)}</ul>
       </div>}
-      <p role="status">{docs.filter(doc => doc.status === 'active').length} of {docs.length} active. Active text can be sent to a resident’s assistant.</p>
+      {/* Said once at the end. A screen reader would otherwise read out the count after every entry. */}
+      {!busy && <p role="status">{docs.filter(doc => doc.status === 'active').length} of {docs.length} active.
+        Active text can be sent to a resident’s assistant.</p>}
       <div className="actions">
         <button className="button primary" disabled={busy || !chosen.length} onClick={() => void activate()}>
           {busy ? 'Activating…' : 'I read these entries. Activate them'}</button>

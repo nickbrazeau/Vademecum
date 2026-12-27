@@ -98,7 +98,7 @@ operator from reading the files.
 | Shared database, one for all sites | For each site its library with rights and credits, its learning goals, notes about outdated texts, and what faculty found when they read a text, with the reader's name. Also who has access: a random account number, role, status and last day | The API. A director sees the library, goals, notes and readings of their own site in the browser | Until someone changes it. Older versions of a library text are kept |
 | One database for each resident | Questions, study bundles, learning notes, goals, learning history, lines from exam reports and exam scores | The API, for this resident's own sessions | Until the resident deletes it or the operator removes the person |
 | Recordings | The podcast of a finished bundle, as an MP3 file | The API. It is played only in the resident's browser | Until the question is cleared, changed or deleted, or a newer bundle has passed its check |
-| Sign-in store | Handle, hash of the passphrase, dates of registration and last sign-in, connected assistants, digests of sessions and invitation codes, the latest wrong tries for each handle | The gateway and the API. A command shows the operator each handle with its dates | Until the operator removes the person. Sessions and codes end as listed in [section 6](#6-assistants) |
+| Sign-in store | Handle, hash of the passphrase, dates of registration and last sign-in, times of sign-ins and renewals for up to about a month, connected assistants, digests of sessions and invitation codes, the latest wrong tries for each handle | The gateway and the API. A command shows the operator each handle with its dates | Until the operator removes the person. Sessions and codes end as listed in [section 6](#6-assistants) |
 | Marks of deletions | For each deletion a random account number, the time, and whether the person or only the records went | The API | They are not removed |
 | Nightly copies in the machine | Every database. No recordings | The API and the job that makes them | 14 days, and always the newest 3 |
 | Sealed copies on the Mac, and in a second place if the operator named one | The same, encrypted | Whoever has both the file and the key | At least 14 days, and until 3 newer ones exist. Old ones go when a new one arrives in the same place |
@@ -290,7 +290,8 @@ This protects the residents' privacy and limits what an investigation can find:
 
 - The logs show that a request was made and not by whom.
 - A path can hold the random number of a question. Only someone who can also open the databases can tell whose it is.
-- The sign-in store keeps the last sign-in of each handle and no earlier ones.
+- The sign-in store keeps the last sign-in of each handle. It also keeps when a person signed in, for about eight days,
+  and when their assistants renewed their sign-in, for about a month. No older times are kept.
 - The shared database keeps when a library text was changed and not which director changed it.
 
 ## 11. Packages and updates

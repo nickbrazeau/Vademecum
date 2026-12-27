@@ -12,6 +12,7 @@ from vademecum.storage import (
     knowledge,
     membership,
     proposals,
+    readings,
 )
 from vademecum.storage.common import wire
 from vademecum.storage.sources import ConflictError
@@ -43,10 +44,22 @@ def local(db, title, *bodies, **how):
 
 
 def accept(db, kind, document, body):
-    """A statement that the second assistant accepted beside a source."""
+    """A statement that the second assistant accepted beside a source. It is a source now."""
     proposals.record(db, SITE, [{"kind": kind, "document_id": document, "body": body}])
     turn = proposals.start_review(db, SITE)
     assert proposals.submit_review(db, SITE, turn["turn"], [{"handle": "P1", "verdict": "accept", "reason": ""}])["accepted"] == 1
+    added, = (row["document_id"] for row in proposals.listing(db, SITE)["added"]
+              if (row["beside"]["document_id"], row["body"]) == (document, body))
+    return added
+
+
+def choose(db, document, body):
+    """A correction that the director chose and put to use."""
+    proposals.record(db, SITE, [{"kind": "correction", "document_id": document, "body": body}])
+    waiting, = proposals.listing(db, SITE)["waiting"]
+    added = proposals.decide(db, SITE, waiting["id"], "stage")["document_id"]
+    curriculum.change_status(db, SITE, added, status="active", revision=1)
+    return added
 
 
 def sent(db, *topics, places=20, room=ROOM):
@@ -141,19 +154,73 @@ def test_long_local_texts_leave_three_quarters_of_the_result_to_others(library):
     assert sum(wire(row["body"]) for row in gap_material._chosen(library, SITE, ["anaphylaxis"], 20, ROOM)) < ROOM
 
 
+KIT = "The anaphylaxis kit holds two pens of epinephrine."
+NATIONAL = "National guidance recommends one pen of epinephrine in an anaphylaxis kit."
+
+
+def bodies(db, topic):
+    return [row["body"] for row in gap_material._chosen(db, SITE, [topic], 20, ROOM)]
+
+
 def test_a_correction_the_director_chose_follows_a_local_text_and_takes_no_place(library):
-    disputed = local(library, "Anaphylaxis kit", "The anaphylaxis kit holds two pens of epinephrine.")
-    proposals.record(library, SITE, [{"kind": "correction", "document_id": disputed,
-                                      "body": "The anaphylaxis kit holds four pens of epinephrine since the last review."}])
-    waiting, = proposals.listing(library, SITE)["waiting"]
-    chosen = proposals.decide(library, SITE, waiting["id"], "stage")["document_id"]
-    curriculum.change_status(library, SITE, chosen, status="active", revision=1)
+    choose(library, local(library, "Anaphylaxis kit", KIT), "The anaphylaxis kit holds four pens of epinephrine since the last review.")
     for n in range(20):
         add(library, f"Anaphylaxis part {n:02}", f"Anaphylaxis, part {n} of the national guideline.")
     found = sent(library, "anaphylaxis")
     # A correction carries the subject alone. It does not say how this program does something.
     assert found[:3] == ["Anaphylaxis kit · Local practice 1", "Anaphylaxis kit · Correction", "Anaphylaxis part 00 1"]
     assert len(found) == 21
+
+
+def as_local(db):
+    local(db, "Anaphylaxis kit", KIT)
+
+
+def as_found_sound(db):
+    readings.record(db, SITE, add(db, "Anaphylaxis kit", KIT), reader="Dr. Quill", verdict="sound", note="")
+
+
+@pytest.mark.parametrize("settle", [as_local, as_found_sound])
+def test_a_correction_a_machine_accepted_does_not_follow_the_words_into_a_text_no_machine_overrules(library, settle):
+    accept(library, "correction", add(library, "Epinephrine", KIT, "Check the anaphylaxis kit every month."), NATIONAL)
+    settle(library)
+    # It still goes with the source it was accepted beside.
+    assert bodies(library, "anaphylaxis kit") == [KIT, "Check the anaphylaxis kit every month.", NATIONAL]
+    curriculum.hold_titles(library, SITE, ["Epinephrine"], confirmed=True)
+    alone, = gap_material._chosen(library, SITE, ["anaphylaxis kit"], 20, ROOM)
+    assert alone["body"] == KIT
+    bundle = gap_material._excerpts(alone)
+    assert gap_material.sources_by_reference(library, SITE, bundle) == bundle  # What was built on it stays valid.
+
+
+@pytest.mark.parametrize("settle", [as_local, as_found_sound])
+def test_what_the_director_chose_follows_the_words_and_no_machine_takes_its_place(library, settle):
+    june = "The anaphylaxis kit holds four pens of epinephrine since June."
+    accept(library, "correction", choose(library, add(library, "Epinephrine", KIT), june), NATIONAL)
+    assert bodies(library, "anaphylaxis kit") == [KIT, NATIONAL]
+    settle(library)
+    curriculum.hold_titles(library, SITE, ["Epinephrine"], confirmed=True)
+    assert bodies(library, "anaphylaxis kit") == [KIT, june]
+
+
+def test_a_correction_accepted_beside_a_source_stays_when_faculty_find_that_source_sound_later(library):
+    """Whoever read the source may not know of it. The director can put it on hold."""
+    source = add(library, "Anaphylaxis kit", KIT)
+    accept(library, "correction", source, NATIONAL)
+    readings.record(library, SITE, source, reader="Dr. Quill", verdict="sound", note="")
+    assert bodies(library, "anaphylaxis kit") == [KIT, NATIONAL]
+
+
+def test_a_correction_found_sound_gives_way_to_none_that_only_disputes_the_same_words(library):
+    """The same correction was accepted beside two sources, and a machine then corrected one of the two."""
+    news, later = "Epinephrine is now called adrenaline.", "The word adrenaline is out of use again."
+    first, second = (accept(library, "correction", add(library, title, f"{title} needs epinephrine."), news)
+                     for title in ("Croup", "Anaphylaxis"))
+    accept(library, "correction", second, later)
+    assert bodies(library, "croup") == ["Croup needs epinephrine.", later]
+    readings.record(library, SITE, first, reader="Dr. Quill", verdict="sound", note="")
+    assert bodies(library, "croup") == ["Croup needs epinephrine.", news]
+    assert bodies(library, "anaphylaxis") == ["Anaphylaxis needs epinephrine.", later]
 
 
 @pytest.mark.parametrize("locals_", [0, 1, 3, 8])

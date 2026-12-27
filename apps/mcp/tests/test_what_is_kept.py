@@ -1,8 +1,10 @@
 """The page about what is kept: anyone may read it, and the sign-in and consent pages point to it."""
 
 import html
+import logging
 import re
-from contextlib import asynccontextmanager, closing
+import time
+from contextlib import aclosing, asynccontextmanager, closing
 
 import httpx
 import pytest
@@ -14,7 +16,8 @@ from vademecum_mcp.server import build_http_app
 
 from tests.mcp_support import API_ORIGIN, MCP_ORIGIN
 from tests.test_mcp_auth import pkce, register, start_authorization
-from tests.test_mcp_desk import dist, gateway  # noqa: F401 - fixtures
+from tests.test_mcp_desk import dist, gateway, sign_up  # noqa: F401 - fixtures
+from tests.test_pilot_gateway import ORIGIN, enroll, hosted, open_view  # noqa: F401 - a fixture
 
 pytestmark = pytest.mark.anyio
 
@@ -36,6 +39,15 @@ async def consent(web):
     return await web.get("/consent", params={"request": await start_authorization(web, client["client_id"], pkce()[1])})
 
 
+async def sign_in_pages(web):
+    """The sign-in page and the consent page, as they open and after a wrong passphrase."""
+    fresh = [await web.get("/login"), await consent(web)]
+    wrong = {"request": re.search('name="request" value="(.*?)"', fresh[1].text)[1], "handle": "reader", "passphrase": "a wrong one"}
+    refused = [await web.post(address, data=wrong, headers=ORIGIN) for address in ("/login", "/consent")]
+    assert all("That handle and passphrase do not match." in page.text for page in refused)
+    return *fresh, *refused
+
+
 def words(page):
     return " ".join(html.unescape(re.sub("<[^>]+>", " ", page.text.partition("<main>")[2])).split())
 
@@ -49,24 +61,53 @@ async def test_anyone_may_read_what_is_kept_before_signing_in(tmp_path, dist):  
     for fact in (
         "Your handle, your access dates, when you last signed in and which assistants you connected.",
         "Your passphrase is kept only in a scrambled form that nobody can read.",
-        "questions, goals, exam scores, report lines, learning notes, study bundles and your settings.",
+        "What you write or build here, with the dates: questions, goals, exam scores, report lines, learning notes, study bundles"
+        " and your settings.",
+        "For about a month the server also keeps when you signed in, when your assistants used it, and a log of requests that"
+        " holds neither your handle nor your words.",
         "You, and the assistants you connect. No page shows any of it to your program director.",
+        "sees a note about that text, without your name, question or notes. That note stays after you delete your records.",
         "The person who runs this server, who may be your director, sees your handle, dates and last sign-in, and could open the stored files.",
         "becomes part of your conversation with it, under the terms of your own account",
         "Names or other details of patients. Vademecum is for general learning, not for the care of a patient.",
         "You can download or delete your records on the desk, also after your access has ended, but not while it is paused.",
-        "The server notes only the date of the deletion.",
-        "To have your sign-in removed, ask the person who invited you. After that, only a random number is left here,"
-        " with your access dates and the date of the removal.",
+        "When you delete them, the server notes only the date and time.",
+        "To have your sign-in removed, ask the person who invited you. About a month after that, only a random number is left here,"
+        " with your access dates and the time of the removal.",
     ):
         assert fact in told, fact
     # It states facts. Nothing in it may sound like the institution's approval.
     assert not re.search("approve|verif|complian|HIPAA|secure|Terms|Questions", told) and not re.search("[—!]", told)
 
 
+def test_when_someone_signed_in_is_kept_for_about_a_month(tmp_path, monkeypatch):
+    """An assistant's sign-in is renewed about every hour of use. Each time is kept with the account until the sign-in would have ended."""
+    settings, began = McpSettings(), time.time()
+    with closing(AccessStore(tmp_path / "access.sqlite3")) as store:
+        for day in range(60):
+            monkeypatch.setattr("vademecum_mcp.auth.store.time.time", lambda now=began + day * 86400: now)
+            store.issue_tokens(client_id="assistant", scopes=["vademecum"], resource=None, learner_id="lrn_reader",
+                               access_ttl=settings.mcp_access_token_ttl, refresh_ttl=settings.mcp_refresh_token_ttl)
+        days, = store._conn.execute("SELECT count(*) FROM tokens WHERE kind = 'refresh'").fetchone()  # noqa: SLF001
+    assert 28 <= days <= 32
+
+
+async def test_the_log_holds_the_number_of_a_question_but_no_handle_and_no_word(hosted, caplog):  # noqa: F811
+    web, store, *_ = hosted
+    with caplog.at_level(logging.DEBUG):
+        async with aclosing(await sign_up(web, store, "zorvexa")) as reader:
+            enroll("zorvexa")
+            await open_view(reader)
+            asked = await reader.post("/api/flags", headers=ORIGIN, json={"text": "What is quillmark?", "topic": "Fernhollow"})
+            address = "/api/flags/" + asked.json()["id"]
+            assert (await reader.delete(address, headers=ORIGIN)).status_code == 204
+    assert f"method=DELETE path={address} status=204" in caplog.text
+    assert not re.search("zorvexa|quillmark|fernhollow", caplog.text, re.IGNORECASE)
+
+
 async def test_the_sign_in_and_consent_pages_point_to_it(tmp_path, dist):  # noqa: F811
     async with signed_out(tmp_path, dist) as web:
-        for page in (await web.get("/login"), await consent(web)):
+        for page in await sign_in_pages(web):
             assert page.status_code == 200
             _, signing_in, joining = page.text.split("<form ")
             joining, _, foot = joining.partition("</form>")
@@ -79,7 +120,7 @@ async def test_the_contact_and_the_terms_stand_on_all_of_them_once_set(tmp_path,
     async with signed_out(tmp_path, dist, support_contact=" help@example.org ", terms_url="https://example.org/terms?a=1&b=2") as web:
         kept = await web.get("/what-is-kept")
         assert "To have your sign-in removed, ask help@example.org ." in words(kept) and "who invited you" not in kept.text
-        for page in (kept, await web.get("/login"), await consent(web)):
+        for page in (kept, *await sign_in_pages(web)):
             assert '<a href="mailto:help@example.org">help@example.org</a>' in page.text
             assert '<a href="https://example.org/terms?a=1&amp;b=2" target="_blank">Terms</a>' in page.text
 

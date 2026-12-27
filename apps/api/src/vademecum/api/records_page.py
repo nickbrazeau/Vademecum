@@ -12,11 +12,15 @@ from datetime import datetime
 from html import escape
 
 MARK = "In a study bundle, a line marked “From your assistant” does not quote your program's library. Vademecum did not check it."
-ELSEWHERE = "The papers found for your literature topics, and your settings. The JSON download has them."
+OWN = ' <span class="own">From your assistant</span>'
+ELSEWHERE = (
+    "The papers found for your literature topics, the titles of library texts that your assistant read but did not quote, how to "
+    "say the hard words in your podcasts, and your settings. The JSON download has them."
+)
 STYLE = """
-:root { color-scheme: light dark; --fg: #1d1d1f; --bg: #ffffff; --muted: #5c5c60; --line: #d9d9de; --accent: #2b5d8c; }
+:root { color-scheme: light dark; --fg: #182f45; --bg: #ffffff; --muted: #536271; --line: #dcd7cc; --accent: #17665f; }
 @media screen and (prefers-color-scheme: dark) {
-  :root { --fg: #ececec; --bg: #17181b; --muted: #a9a9b0; --line: #34353a; --accent: #8fb8e8; }
+  :root { --fg: #e1edf6; --bg: #14161a; --muted: #acbac7; --line: #2b2f36; --accent: #86d2c2; }
 }
 body { max-width: 44rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; font: 16px/1.6 system-ui, sans-serif;
   color: var(--fg); background: var(--bg); overflow-wrap: anywhere; }
@@ -117,18 +121,21 @@ def _question(question: dict, bundles: list[dict]) -> str:
 
 def _bundle(bundle: dict) -> str:
     def said(line: dict, words: str) -> str:
-        return escape(words) + (' <span class="own">From your assistant</span>' if "note" in line else "")
+        return escape(words) + (OWN if "note" in line else "")
 
     built = escape(_day(bundle["created_at"]))
     explanation = _list((
         said(line, line["text"]) + (_text(f"From {line['source']}: “{line['quote']}”", "small") if line["source"] else "")
         for line in bundle["explanation"]), "ol")
+    outdated = "".join(
+        "<p>" + escape(f"Your assistant found “{source['title']}” out of date and wrote instead: {fact}") + OWN + "</p>"
+        for source in bundle["sources"] for fact in source["found_out_of_date"])
     cards = _list((f"<b>{escape(card['front'])}</b><br>{said(card, card['back'])}" for card in bundle["flashcards"]), "ol")
     script = "".join(
         f'<p class="line"><b>Host {escape(line["speaker"])}</b> {said(line, line["text"])}</p>' for line in bundle["podcast_script"])
     return (
         f"<h4>Study bundle, built on {built}</h4>{_text(bundle['about'], 'about')}"
-        f"<h5>Explanation</h5>{explanation}<h5>Flashcards</h5>{cards}<h5>Podcast script</h5>{script}")
+        f"<h5>Explanation</h5>{explanation}{outdated}<h5>Flashcards</h5>{cards}<h5>Podcast script</h5>{script}")
 
 
 def _goal(goal: dict) -> str:

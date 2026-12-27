@@ -21,6 +21,7 @@ Residents leave every summer. Until now the last day closed the desk completely,
 
 - **Copies keep what was deleted for a while.** In the machine that is 14 days. On the Mac it is about three weeks with one sealed copy a week, and longer on a disk that is not plugged in or in Time Machine.
 - A single question that someone deleted after a copy was made returns with that copy. Only a deletion of everything leaves a mark.
+- The times of sign-ins, and the server's log of requests with the random numbers of questions, are gone after about a month. They hold no words.
 - What an assistant has read stays in its conversation.
 - A note that a library text is out of date stays in the director's list after the resident who set it off has left. It holds no name and no question.
 - Nothing is deleted by itself. How long the records of former residents may stay is for the program and the institution to decide.

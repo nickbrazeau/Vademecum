@@ -22,19 +22,20 @@ WHAT = (
     "For education only. Guidance changes, so check what holds now before you rely on any of it."
 )
 NOT_IN_IT = (
-    "Your sign-in name, your access dates, when you last signed in and which assistants you connected.",
+    "Your sign-in name, your access dates, when you signed in, which assistants you connected and when they were used.",
     "Your conversations with your assistants.",
     "The recordings of your podcasts. Their scripts are here.",
     "Your program's library and the goals it set.",
-    "The server's backup copies.",
+    "The server's log and its backup copies.",
 )
 HOW = (
     "Each table holds one kind of record. A table with nothing in it is not listed. 'flag_id' is the 'id' of the question "
-    "that a row belongs to. 'rests_on' gives the numbers of the statements that a line repeats. Dates are in universal time (UTC)."
+    "that a row belongs to. 'rests_on' gives the numbers of the statements that a line repeats. 'found_out_of_date' is what your "
+    "assistant wrote instead of a library text that it found out of date. Dates are in universal time (UTC)."
 )
 # Everything else in the database is in the download, so a new table or column never goes missing without a word.
 LEFT_OUT = {
-    "gap_bundle_turns": "What your assistant has open at the moment. It closes within half an hour.",
+    "gap_bundle_turns": "When your assistant last began to build or to check a bundle, and which library texts it was given.",
     "schema_migrations": "How this database is laid out.",
     "specialties": "Vademecum's list of specialties. It is the same for everyone.",
     "sync_log": "Not used here.",

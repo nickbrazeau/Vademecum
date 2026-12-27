@@ -8,11 +8,11 @@ export function dateLabel(value: string | null): string {
   return when.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
-/** A day stored as YYYY-MM-DD, in words: "3 March 2027". */
+/** A day stored as YYYY-MM-DD, in words: "March 3, 2027" for an American reader. */
 export function dayLabel(value: string): string {
   const when = new Date(value + 'T00:00')  // Without a time it would be read as UTC, which is the day before in America.
   if (Number.isNaN(when.getTime())) return value
-  return when.toLocaleDateString('en-GB', { year: 'numeric', month: 'long', day: 'numeric' })
+  return when.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
 /** A date and time, for things that happen more than once a day. */

@@ -10,7 +10,8 @@ export function HoldList({ held }: { held: () => void }) {
   const [list, setList] = useState('')
   const [result, setResult] = useState<HeldList & { done: boolean }>()
   const { busy, run, alert } = useAction()
-  const lines = list.split(/\r?\n/).map(line => line.trim())
+  // A file name from a Mac spells an accent as a second character. That alone must not make a title too long.
+  const lines = list.split(/\r?\n/).map(line => line.trim().normalize())
   const titles = lines.filter(Boolean)
   const long = lines.findIndex(line => line.length > 200)
   const send = (confirmed: boolean) => void run(async () => {
@@ -41,7 +42,7 @@ export function HoldList({ held }: { held: () => void }) {
         <button className="button primary" disabled={busy} onClick={() => send(true)}>Put {count(result.held, 'source', 'sources')} on hold</button>
       </div>}
       {result.not_found.length > 0 && <>
-        <h4>Not in the library</h4>
+        <p>Not in the library:</p>
         <ul className="small">{result.not_found.map(title => <li key={title}>{title}</li>)}</ul>
       </>}
     </>}
