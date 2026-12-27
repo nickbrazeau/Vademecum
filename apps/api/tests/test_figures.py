@@ -33,7 +33,6 @@ from vademecum.model.figures import known, stray
     ("a two-and-a-half-fold risk", "2.5 times the risk"),
     ("1.5 points", "one and a half points"),
     ("a 72-hour fast", "fast for seventy-two hours"),
-    ("1.5 g daily", "1500 mg daily"),
     ("1500 mg", "fifteen hundred milligrams"),
     ("140/90", "one forty over ninety"),
     ("125 mg", "one twenty-five milligrams"),
@@ -52,6 +51,8 @@ from vademecum.model.figures import known, stray
     ("Factor XII", "factor twelve"),
     ("falls by about half", "a fall of 50 percent"),
     ("COVID-19", "COVID nineteen"),
+    ("a TSH of 5 mU/L", "a TSH of 5 mIU/L"),
+    ("1.5 1000 mg", "1000 mg"),                             # two cells of a table, not 1.5 thousand
 ])
 def test_one_figure_in_two_forms(source: str, line: str) -> None:
     assert not stray(line, known(source))
@@ -82,9 +83,110 @@ def test_one_figure_in_two_forms(source: str, line: str) -> None:
     ("two boluses of 500 mL", "one bolus of 500 mL"),
     ("ten vials", "three vials"),
     ("6 Gy in one fraction", "8 Gy in one fraction"),
+    ("1.5 g daily", "1500 mg daily"),                       # the same amount, but not the source's own figure
+    ("500 mg", "0.5 mg"),
+    ("0.5 mg", "500 mg"),
+    ("50 mcg", "50,000 mcg"),
+    ("2 L", "two thousand milliliters"),
+    ("2 million units", "3 million units"),
+    ("5 units", "5 million units"),
 ])
 def test_a_different_figure_is_stray(source: str, line: str) -> None:
     assert stray(line, known(source))
+
+
+@pytest.mark.parametrize("ways", [
+    ["5 mg", "5mg", "5-mg", "five milligrams", "5 milligram", "a five-milligram tablet"],
+    ["50 mcg", "50 ug", "50 µg", "50 μg", "fifty micrograms", "50-microgram"],
+    ["2 g", "2 gm", "2 grams", "two grams"],
+    ["0.5 mL", ".5 ml", "0.5 cc", "0.5 milliliters", "point five millilitres"],
+    ["1.5 L/day", "1.5 L a day", "1.5 liters daily", "1.5 litres per day", "one and a half liters each day", "1.5 L"],
+    ["30 seconds", "30 sec", "30-second", "thirty seconds"],
+    ["10 min", "10 mins", "10-minute", "ten minutes"],
+    ["48 h", "48h", "48 hr", "48 hrs", "48-hour", "forty-eight hours"],
+    ["7 days", "7-day", "seven days", "7 d", "7d"],
+    ["6 wk", "6 weeks", "6-week", "six weeks"],
+    ["3 mo", "3 months", "3-month", "three months"],
+    ["5 yr", "5 years", "5-year", "five years", "5 y"],
+    ["8 to 12 hours", "8-12 h", "8–12 hr", "eight to twelve hours", "8 or 12 hours", "8 hours to 12 hours"],
+    ["10 mg/kg/day", "10 mg/kg/d", "10 mg / kg / day", "10 mg/kg daily", "10 mg/kg per day", "ten milligrams per kilogram a day", "10 mg/kg"],
+    ["0.05 mcg/kg/min", "0.05 µg/kg/minute", "0.05 micrograms per kilogram per minute", "0.05 mcg/kg each minute"],
+    ["15 mg weekly", "15 mg once weekly", "15 mg/wk", "15 mg a week", "15 mg once a week", "15 mg every week", "fifteen milligrams per week"],
+    ["7 g/dL", "7 grams per deciliter", "seven g per dl"],
+    ["15 mg/L", "15 mcg/mL", "fifteen micrograms per milliliter"],    # One amount in two units.
+    ["30 mg/g", "30 mcg/mg"],
+    ["140 mEq/L", "140 mmol/L", "140 milliequivalents per liter"],    # These units are not compared.
+    ["40 mg IV over 10 min every 12 hours for 5 days", "40 mg over ten minutes, twice a day for five days"],
+    ["18 to 24 million units a day", "18–24 million units daily", "18-24 MU/day", "eighteen to twenty-four million units a day"],
+    ["2.4 million units", "2,400,000 units", "2.4 MU", "two point four million units"],
+    ["20 thousand cells", "20,000 cells", "twenty thousand cells"],
+    ["1.5 million", "one and a half million", "1,500,000"],
+])
+def test_a_unit_is_one_however_it_is_spelled(ways: list[str]) -> None:
+    for source in ways:
+        assert [line for line in ways if stray(line, known(source))] == []
+
+
+@pytest.mark.parametrize(("source", "line"), [
+    ("5 mg", "5 g"),
+    ("5 mg", "five micrograms"),
+    ("500 mcg", "500 mg"),
+    ("fifty micrograms", "50 mg"),
+    ("20 ng/mL", "20 mcg/mL"),
+    ("5 mL", "5 L"),
+    ("7 g/dL", "7 mg/dL"),
+    ("15 mg/L", "15 mg/mL"),
+    ("8 hours", "8 days"),
+    ("30 seconds", "30 minutes"),
+    ("6 weeks", "6 months"),
+    ("4.5 h", "4.5 days"),
+    ("90 days", "ninety minutes"),
+    ("12 months", "12 years"),
+    ("10 mg/kg/day", "10 mcg/kg/day"),
+    ("10 mg/kg/day", "10 mg/kg/h"),
+    ("5 mcg/kg/min", "5 micrograms per kilogram per hour"),
+    ("25 mL/h", "25 mL/min"),
+    ("15 mg weekly", "15 mg daily"),
+    ("15 mg once weekly", "fifteen milligrams a day"),
+])
+def test_a_figure_with_another_unit_of_its_kind_is_stray(source: str, line: str) -> None:
+    assert stray(line, known(source))
+    assert stray(source, known(line))
+    assert not stray(line, known(source, line))
+
+
+@pytest.mark.parametrize(("source", "line"), [
+    ("5 mg twice daily for 5 days", "5 g twice daily for 5 days"),       # The five days do not excuse five grams.
+    ("40 mg over 40 minutes", "40 mg over 40 hours"),
+    ("every 8 hours", "for 8 days"),
+    ("q8h", "for 8 days"),
+    ("8 to 12 hours", "8 days"),                                         # The first of a range has the unit of the second.
+    ("7.5-15 mg", "7.5 g"),
+    ("250 mg/5 mL", "250 mg in 5 L"),
+])
+def test_a_slip_is_found_among_other_figures(source: str, line: str) -> None:
+    assert stray(line, known(source))
+
+
+@pytest.mark.parametrize(("source", "line"), [
+    ("| Dose (mg) |\n| 5 |", "5 mg"),
+    ("a score of 5, then 5 mg", "5 g"),
+    ("5, 10 or 20 mg", "5 mg"),
+    ("5 tablets", "5 mg"),
+    ("5 mEq/L", "5 mg/L"),
+    ("14 d", "14 days"),
+    ("3D imaging within 3 hours", "3 days"),
+    ("in her 60s, for 60 minutes", "for 60 seconds"),
+    ("aged 65 or older", "65 years"),
+    ("within the first hour, then for 1 day", "within one hour"),
+    ("within an hour, then for 1 day", "within 1 hour"),
+    ("24 hours, then 1 week", "1 day, then 1 week"),                     # The same amount, and the source has a "1".
+    ("5 mg over 1 hour, then 5 mg/h", "5 mg a day"),                     # Once it gives no time, so it may be a day's total.
+    ("5 mg once daily", "5 mg a day"),
+    ("20 mg/kg in 24 hours", "20 mg/kg/day"),
+])
+def test_a_figure_passes_where_its_unit_is_in_doubt(source: str, line: str) -> None:
+    assert not stray(line, known(source))
 
 
 A_DAY = {

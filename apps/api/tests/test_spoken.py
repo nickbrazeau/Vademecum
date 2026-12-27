@@ -46,6 +46,15 @@ from vademecum.storage.bundles import BUILD_RULES
     ("eGFR 30-59 mL/min/1.73 m2", "eGFR thirty to fifty nine milliliters per minute per one point seven three square meters"),
     ("ANC <500", "ANC less than five hundred"),
     ("10⁹/L", "ten to the nine per liter"),
+    # Decades of a life, a century or a measurement. Any other s is a second.
+    ("A woman in her 60s", "A woman in her sixties"), ("In his mid-50s or early 60's", "In his mid fifties or early sixties"),
+    ("in their 40s, 50s and 60s", "in their forties, fifties and sixties"), ("Your 40s–60s", "Your forties to sixties"),
+    ("the 1990s", "the nineteen nineties"), ("in the 1980s and 90s", "in the nineteen eighties and nineties"),
+    ("2010s trials", "twenty tens trials"), ("since the '90s", "since the nineties"),
+    ("sodium in the low 120s", "sodium in the low one hundred twenties"), ("glucose in the 200s", "glucose in the two hundreds"),
+    ("Hold for 60 s", "Hold for sixty seconds"), ("Within 10s", "Within ten seconds"), ("30 to 60s", "thirty to sixty seconds"),
+    ("in the 60 s after the dose", "in the sixty seconds after the dose"), ("30s-60s", "thirty seconds to sixty seconds"),
+    ("after the 30s pause", "after the thirty seconds pause"), ("It binds to the 50S subunit", "It binds to the fifty S subunit"),
     # Letters that look like numbers, and the other way round.
     ("IV fluids", "IV fluids"),
     ("stage IV disease", "stage four disease"),

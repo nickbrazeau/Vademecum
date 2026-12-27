@@ -139,6 +139,8 @@ def test_a_flag_takes_one_field(client: TestClient) -> None:
     flag = response.json()
     assert flag["status"] == "open"
     assert flag["topic"] is None
+    # In a personal workspace the same doubt on another day is another flag.
+    assert client.post("/api/flags", json={"text": "Had to check the 4T score"}).json()["id"] != flag["id"]
 
 
 def test_flags_can_be_filtered_by_status(client: TestClient) -> None:

@@ -8,7 +8,7 @@ from mcp.server import MCPServer
 from pydantic import Field
 
 from ..api_client import ApiClient
-from ._shared import READ, WRITE, call, listing
+from ._shared import READ, WRITE, call, listing, newest
 
 
 def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
@@ -89,19 +89,17 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
 
 
 def _history(mcp: MCPServer, api: ApiClient) -> None:
-    @mcp.tool(title="See my learning history", annotations=READ)
+    @mcp.tool(title="See my learning history", annotations=READ, structured_output=False)
     async def list_learning_events(
         flag_id: Annotated[str | None, Field(max_length=64)] = None,
-    ) -> dict[str, Any]:
+    ) -> str:
         """Read durable learning outcomes, optionally for one gap flag."""
-        events = await call(api.get("/api/learning-events", params={"flag_id": flag_id}))
-        return listing(events)
+        return newest(await call(api.get("/api/learning-events", params={"flag_id": flag_id})))
 
-    @mcp.tool(title="See my board scores", annotations=READ)
-    async def list_board_scores() -> dict[str, Any]:
+    @mcp.tool(title="See my board scores", annotations=READ, structured_output=False)
+    async def list_board_scores() -> str:
         """Read recorded board-exam outcomes."""
-        scores = await call(api.get("/api/board-scores"))
-        return listing(scores)
+        return newest(await call(api.get("/api/board-scores")))
 
     @mcp.tool(title="Save a board score", annotations=WRITE)
     async def record_board_score(

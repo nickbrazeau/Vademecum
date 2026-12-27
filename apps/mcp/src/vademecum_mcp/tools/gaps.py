@@ -8,7 +8,7 @@ from mcp.server import MCPServer
 from pydantic import Field
 
 from ..api_client import ApiClient
-from ._shared import READ, WRITE, call, listing
+from ._shared import READ, WRITE, call, newest
 
 FlagStatus = Literal["open", "addressed"]
 
@@ -69,14 +69,13 @@ def _personal(mcp: MCPServer, api: ApiClient) -> None:
 
 
 def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
-    @mcp.tool(title="See my gaps", annotations=READ)
+    @mcp.tool(title="See my gaps", annotations=READ, structured_output=False)
     async def list_flags(
         status: Annotated[FlagStatus | None, Field(description="open or addressed; omit for both.")] = None,
         limit: Annotated[int, Field(ge=1, le=500)] = 50,
-    ) -> dict[str, Any]:
+    ) -> str:
         """Your own knowledge gap flags, newest first."""
-        flags = await call(api.get("/api/flags", params={"status": status, "limit": limit}))
-        return listing(flags)
+        return newest(await call(api.get("/api/flags", params={"status": status})), limit)
 
     if not pilot:
         _personal(mcp, api)

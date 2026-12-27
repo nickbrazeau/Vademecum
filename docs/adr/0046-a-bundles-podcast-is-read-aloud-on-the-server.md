@@ -21,8 +21,8 @@ Doses, units, ranges and abbreviations are written out before they are spoken, s
 ### Making and keeping a recording
 
 - One recording is made at a time for the whole server, by a separate low-priority process, so that speech never holds up a request. Its script arrives on standard input. Nothing of it is logged.
-- The recording is an MP3 of about half a megabyte a minute, in the resident's own folder. It is a copy of the script in another form, so no record of it is kept and backups leave it out. If it is missing it is made again.
-- It goes when the gap is cleared, reworded, rebuilt or deleted, and with the workspace.
+- The recording is an MP3 of about half a megabyte a minute, in the resident's own folder. It is a copy of the script in another form, so no record of it is kept and backups leave it out. If it is missing it is made again. After a failure it is tried again, ten minutes later at the earliest.
+- It goes when the gap is cleared, reworded or deleted, when a newer bundle has passed its second check, and with the workspace. The bundle of a cleared gap can still be read as text.
 - It plays only in the resident's own browser. An assistant never receives it, and the address refuses an assistant's session.
 - Without the voices the bundle still works. The desk shows the script and says that audio is not available on that server.
 

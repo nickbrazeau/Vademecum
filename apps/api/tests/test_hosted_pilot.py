@@ -76,6 +76,22 @@ def test_pilot_cannot_attach_a_personal_source(pilot):
     assert pilot.get("/api/flags", headers=h).json() == [saved]
 
 
+def test_a_gap_that_is_saved_again_after_a_lost_reply_is_saved_once(pilot):
+    def save(actor="learner", **gap):
+        reply = pilot.post("/api/flags", headers=auth(actor), json={"text": "When is DKA resolved?", **gap})
+        assert reply.status_code == 201
+        return reply.json()
+
+    first, filed = save(), save(topic="Ketoacidosis")
+    assert save(text=" When is DKA resolved?\n") == first and save(topic="ketoacidosis") == filed  # Topics keep the resident's own label.
+    assert len({f["id"] for f in (first, filed, save(topic="Potassium"), save(text="When is it resolved?"))}) == 4
+    assert save("peer")["id"] != first["id"] and len(pilot.get("/api/flags", headers=auth("peer")).json()) == 1
+    # A cleared gap that comes back is a new one.
+    assert pilot.post(f"/api/flags/{first['id']}/clear", headers=auth("learner"), json={}).status_code == 200
+    assert save()["id"] != first["id"]
+    assert len(pilot.get("/api/flags", headers=auth("learner")).json()) == 5
+
+
 def test_workspace_kept_if_session_revocation_is_unconfirmed(pilot, monkeypatch):
     h = auth("learner")
     flag = pilot.post("/api/flags", headers=h, json={"text": "prediction"}).json()
@@ -286,7 +302,7 @@ def test_clearing_a_read_bundle_files_a_private_review_and_shares_nothing(pilot)
     assert pilot.post(url + "/clear", headers=h, json={"grade": "correct"}).status_code == 422
     assert pilot.post(url + "/clear", headers=h, json={}).json()["cleared"]
     assert pilot.post(url + "/clear", headers=h, json={}).status_code == 409
-    assert pilot.get(url + "/bundle", headers=h).status_code == 409
+    assert pilot.get(url + "/bundle", headers=h).text == shown  # It can be read again.
     result = pilot.get("/api/arxive", headers=h).json()["entries"]
     assert len(result) == 1 and result[0]["title"] == "Trial design" and result[0]["review_count"] == 1
     assert pilot.get("/api/arxive", headers=auth("peer")).json()["entries"] == []

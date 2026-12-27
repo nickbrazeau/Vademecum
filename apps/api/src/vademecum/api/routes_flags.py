@@ -12,6 +12,8 @@ import sqlite3
 
 from fastapi import APIRouter, Depends, Request, Query, Response, status
 
+from ..db import transaction
+from ..storage import bundles
 from ..storage import flags as store
 from ..storage.sources import ConflictError
 from . import schemas
@@ -57,12 +59,15 @@ def create_flag(
     request: Request,
     connection: sqlite3.Connection = Depends(get_connection),
 ) -> dict:
-    if request.app.state.settings.pilot_enabled and payload.pile_id is not None:
+    if not request.app.state.settings.pilot_enabled:
+        return store.create_flag(connection, text=payload.text, topic=payload.topic, pile_id=payload.pile_id).as_dict()
+    if payload.pile_id is not None:
         raise ConflictError("personal_sources_unavailable", "Flag a general learning question without a personal source.")
-    topic = payload.topic
-    if topic and request.app.state.settings.pilot_enabled:
-        topic = store.own_label(connection, topic)
-    return store.create_flag(connection, text=payload.text, topic=topic, pile_id=payload.pile_id).as_dict()
+    # An assistant that did not get the reply sends the same gap again. It is saved once.
+    with transaction(connection, immediate=True):
+        topic = payload.topic and store.own_label(connection, payload.topic)
+        flag = store.open_flag(connection, payload.text, topic) or store.create_flag(connection, text=payload.text, topic=topic)
+    return flag.as_dict()
 
 
 @router.get("/flags/{flag_id}", response_model=schemas.Flag)
@@ -81,14 +86,19 @@ def update_flag(
 ) -> dict:
     if request.app.state.settings.pilot_enabled and payload.pile_id is not None:
         raise ConflictError("personal_sources_unavailable", "Flag a general learning question without a personal source.")
-    return store.update_flag(
-        connection,
-        flag_id,
-        text=payload.text,
-        topic=payload.topic,
-        status=payload.status,
-        pile_id=payload.pile_id,
-    ).as_dict()
+    # Both at once: a recording is removed as soon as its bundle no longer fits the question.
+    with transaction(connection, immediate=True):
+        before = store.get_flag(connection, flag_id)
+        after = store.update_flag(
+            connection,
+            flag_id,
+            text=payload.text,
+            topic=payload.topic,
+            status=payload.status,
+            pile_id=payload.pile_id,
+        )
+        bundles.refile(connection, before, after)
+    return after.as_dict()
 
 
 @router.delete("/flags/{flag_id}", status_code=status.HTTP_204_NO_CONTENT)

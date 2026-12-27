@@ -49,7 +49,8 @@ that a director imports needs a separate assistant check before use. Keep its re
 outside the checkout. Leave unresolved texts on hold and label the attribution machine written
 and not reviewed by faculty. A citation restored by machine is labelled the same way, and the legacy note it
 belongs to is never changed. A hold, new version or change to a
-source withdraws every bundle built on it.
+source withdraws every bundle built on it. So does an accepted correction, except for a bundle
+that brought it in the same words.
 [ADR 0046](docs/adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md): the server reads
 a bundle's podcast aloud with its own voices and sends nothing anywhere. The recording stays
 in the resident's folder and plays only in their browser. Correct a spoken word in
@@ -253,8 +254,8 @@ and a *submit* tool that accepts a structured result. The rules:
 4. **Nothing in a submission can raise certainty.** `unclear: true` is the only certainty field,
    and it can only lower it. Support is computed afterwards from records the model cannot write.
 5. **One turn, one submission.** A pending token identifies the turn and expires; a second
-   submission for the same token is refused; a submission for a turn whose material changed since
-   the pending call is refused.
+   submission for the same token is refused, unless it repeats the first; a submission for a turn
+   whose material changed since the pending call is refused.
 6. **Grading is reference-based or it is not grading.** `tutor_grade` returns the reference answer
    and rubric with the grading rules; `record_grade` accepts outcome, feedback, strengths,
    missing-or-unsafe, improved answer and an uncertainty note, or `unable_to_grade`. A learner's

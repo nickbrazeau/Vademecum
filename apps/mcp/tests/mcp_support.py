@@ -7,6 +7,7 @@ run from the same root.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -72,11 +73,10 @@ GRADE = {
 
 
 async def call(client: Client, name: str, arguments: dict | None = None) -> dict:
-    """Call a tool and return its structured content; fail on a tool error."""
+    """Call a tool and return its answer; fail on a tool error."""
     result = await client.call_tool(name, arguments or {})
     assert not result.is_error, [getattr(block, "text", "") for block in result.content]
-    assert result.structured_content is not None, name
-    return result.structured_content
+    return result.structured_content or json.loads(result.content[0].text)  # Long results are text only.
 
 
 async def call_expecting_error(client: Client, name: str, arguments: dict | None = None) -> str:

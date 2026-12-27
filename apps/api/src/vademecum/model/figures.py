@@ -1,8 +1,10 @@
 """The figures in a clinical text, as values, so that a line can be held against its source.
 
-"48 hours", "forty-eight hours" and "48-hour" are one figure. Units are not read: 1.5 g agrees
-with 1500 mg, and so would 1500 g. That is left to the reader. A digit in a name (CD4, COVID-19,
-12-lead) is not a figure, and nor is a small count with nothing to measure it by ("two questions").
+"48 hours", "forty-eight hours" and "48-hour" are one figure, and so are "2 million" and "2,000,000". A figure
+must be one that the source gives: 1500 mg is not taken for 1.5 g. One with a unit of mass, volume or time is a
+slip if the source gives it only in others of that kind: 5 g for 5 mg, 8 days for 8 hours, 15 mg a day for 15 mg
+a week. Other units are not compared, and nor is a figure that the source also gives without one. A digit in a
+name (CD4, COVID-19, 12-lead) is not a figure, and nor is a small count with nothing to measure it by ("two questions").
 How many times a day is compared apart from the amounts: "BID", "twice daily" and "every 12 hours" are one.
 """
 
@@ -32,6 +34,7 @@ _SPOKEN = re.compile(rf"\b(?:point )?(?:{_WORD})(?:[ -](?:point )?(?:{_WORD}))*\
 _AND = re.compile(rf"\b(hundred|thousand) and (?=(?:{_WORD})\b)(?!(?:[a-z-]+ ){{1,2}}\1)")
 _ORDINAL = re.compile(rf"\b(?:(\d0)[ -](?!second))?({'|'.join(sorted(_ORDINALS, key=len, reverse=True))})\b")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?|(?<!\d)\.\d+")
+_MANY = re.compile(rf"(\d+(?:\.\d+)?)[ -]({'|'.join(_LARGE)})\b")
 _UNIT = re.compile(
     r"[ -]?(?:[%°]|(?:percent|per cent|percentile|mcg|[mkunpfμ]?g|(?:micro|milli|kilo|nano|pico)?grams?|[mduμ]?l|"
     r"(?:milli|deci|micro)?lit(?:er|re)s?|mm|cm|m|(?:milli|centi)?met(?:er|re)s?|inch(?:es)?|mmhg|cmh2o|kpa|[mnpuμ]?mol|"
@@ -42,6 +45,24 @@ _UNIT = re.compile(
     r"tablets?|puffs?|sprays?|vials?|amp(?:o)?ules?|bolus(?:es)?|cycles?|gy|grays?|half-li(?:fe|ves)|ounces?|oz|pounds?|lbs?|"
     r"standard deviations?)\b(?!-[a-z]))"
 )
+# The units that are compared: what each measures, and its size in grams, liters or seconds.
+_SIZES = {name: (kind, size) for kind, sizes in {
+    "mass": {1e-12: "pg picogram", 1e-9: "ng nanogram", 1e-6: "mcg ug μg microgram", 1e-3: "mg milligram", 1: "g gm gram",
+             1000: "kg kilogram kilo"},
+    "volume": {1e-6: "ul μl microliter microlitre", 1e-3: "ml cc milliliter millilitre", 0.1: "dl deciliter decilitre",
+               1: "l liter litre"},
+    "time": {1: "sec second", 60: "min minute", 3600: "h hr hour hourly", 86400: "d day daily", 7 * 86400: "wk week weekly",
+             30 * 86400: "mo month monthly", 360 * 86400: "yr year yearly"},
+}.items() for size, names in sizes.items() for name in names.split()}
+_SIZE = rf"(?:{'|'.join(sorted(_SIZES, key=len, reverse=True))})s?\b"
+# "mg", "mg/kg/day", "mL an hour", "mg once weekly". A "d" right after a figure may be the one in "3D".
+_SIZED = re.compile(
+    rf"[ -]?(?!d\b|(?:dai|week|month|year)ly\b){_SIZE}(?!-[a-z])"
+    rf"(?:(?: ?/ ?| (?:once )?(?:per|an?|each|every) ){_SIZE}| (?:once )?(?:hour|dai|week|month|year)ly\b)*")
+_ONE_OF = re.compile(rf"\b(?:an?|per|each|every|first) (?={_SIZE})")
+_UNSURE = re.compile(r"[ -]?[dmsy]\b")  # Days or "3D", meters or months, seconds or "her 60s".
+_TO = re.compile(r" ?(?:to|or|through|-) ?(?:\d+(?:\.\d+)?|\.\d+)")
+_GOES_ON = re.compile(r"(?!(?:st|nd|rd|th|s)\b)(?:-?[a-z]|[ -]lead\b)")
 _ABOUT = r"(?:about |around |roughly |approximately |just |or equal to )?$"
 _MEASURED = re.compile(
     r"(?:\b(?:below|under|above|over|than|at least|at most|up to|exceed(?:s|ing)?|within|equals?|equal to|score|inr|ph|"
@@ -110,12 +131,14 @@ def _spoken(words: list[str]) -> list[str]:
 
 def _digits(text: str) -> str:
     """The text in lower case, its number words as digits. "~" joins two that may be one: "one forty"."""
-    out = re.sub(r"\b10 ?(?:\^ ?-?\d+|[⁰¹²³⁴-⁹⁻]+)", " ", text)                  # 150 × 10⁹/L is 150
+    out = re.sub(r"(?<=\d)[ -]?MU\b", " million units", text)                      # but not mU
+    out = re.sub(r"\b10 ?(?:\^ ?-?\d+|[⁰¹²³⁴-⁹⁻]+)", " ", out)                   # 150 × 10⁹/L is 150
     out = unicodedata.normalize("NFKC", re.sub("[⁰¹²³⁴-⁹₀-₉⁻]", "", out)).replace("µ", "μ").lower()
     out = re.sub("[‐‑‒–—−]", "-", out)
     out = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", out)
     out = re.sub(r"\bten to the (?:minus )?\w+", " ", out)
     out = _AND.sub(r"\1 ", re.sub(r"\ba (?=hundred|thousand|million)", "one ", out))
+    out = _MANY.sub(lambda m: f"{float(m[1]) * _LARGE[m[2]]:.0f}", out)           # "2 million" is 2,000,000
 
     def said(match: re.Match[str]) -> str:
         words, before, after = re.findall("[a-z]+", match[0]), out[:match.start()].rstrip(), out[match.end():]
@@ -129,6 +152,7 @@ def _digits(text: str) -> str:
         return line
 
     out = re.sub(r"\b(\d+)[ -]and[ -](?:a|1)[ -]half\b", r"\1.5", _SPOKEN.sub(said, out))
+    out = re.sub(r"(\d+\.\d+) (10{6}(?:000)?)\b", lambda m: f"{float(m[1]) * int(m[2]):.0f}", out)  # "two point four million"
     # "ninety-fifth" is 95. A small ordinal is a place in a list, a fraction or a unit of time.
     return _ORDINAL.sub(lambda m: f"{int(m[1] or 0) + _ORDINALS[m[2]]}th" if m[1] or _ORDINALS[m[2]] > 10 else m[0], out)
 
@@ -150,8 +174,45 @@ def _often(plain: str) -> tuple[set[str], str]:
     return found, _OFTEN.sub(said, _IN_A_DAY.sub(r"\1 a day", plain))
 
 
+def _measure(plain: str, at: int, value: float) -> tuple[str, str, float | None] | None:
+    """What a figure with this unit measures, how much, and per how much time: "15 mg/L" and "15 mcg/mL" are one amount."""
+    unit = _SIZED.match(plain, at)
+    if unit is None:
+        return None
+    (kind, size), *by = [_SIZES[word] for word in (w.rstrip("s") for w in re.findall("[a-zμ]+", unit[0])) if word in _SIZES]
+    each = None
+    for what, much in by:
+        if what == "time":
+            each = much
+        else:
+            kind, size = f"{kind} per {what}", size / much
+    return kind, f"{value * size:.6g} {kind}", each
+
+
+def _named(plain: str, match: re.Match[str]) -> bool:
+    """A digit in a name: CD4, COVID-19, 12-lead or 17-hydroxy, but not q12h."""
+    before = plain[max(0, match.start() - 3):match.start()]
+    return bool(re.search(r"[a-z]-?$", before) and not re.search(r"(?:^|[^a-z])[qx]-?$", before)
+                or _GOES_ON.match(plain, match.end()) and not _UNIT.match(plain, match.end()))
+
+
+def _measured(plain: str) -> Iterator[str]:
+    """What the figures of a source measure, and which of them stand alone. The first of a range has the unit of the second."""
+    for match in _NUMBER.finditer(plain):
+        value, more = float(match[0]), _TO.match(plain, match.end())
+        end = (more or match).end()
+        if found := _measure(plain, end, value):
+            kind, amount, each = found
+            yield from (f"{value} in {kind}", amount, f"{amount} each {each}")
+        elif not _named(plain, match) and (_UNSURE.match(plain, end) or not _UNIT.match(plain, end)):
+            yield f"{value} alone"
+    for match in _ONE_OF.finditer(plain):
+        if found := _measure(plain, match.end(), 1):
+            yield from (found[1], f"{found[1]} each None")
+
+
 def known(*texts: str) -> frozenset[float | str]:
-    """Every number the texts give in any form, those in names included, and how many times a day."""
+    """Every number the texts give in any form, those in names included, what they measure, and how many times a day."""
     found: set[float | str] = set()
     for text in texts:
         plain = _digits(text)
@@ -159,33 +220,38 @@ def known(*texts: str) -> frozenset[float | str]:
         found |= often | {times for said, times in _MEANS if said.search(rest)}
         found |= {f"{24 // int(n)} a day" for pair in _APART.findall(rest) for n in pair if n and int(n) and 24 % int(n) == 0}
         found |= {1.0} if _SINGLE.search(plain) else set()
-        found |= {float(n) for n in _NUMBER.findall(plain)}
+        found |= {float(n) for n in _NUMBER.findall(plain)} | {*_measured(plain)}
         found |= {float(int(a) * 100 + int(b)) for a, b in re.findall(r"(\d+)~(\d+)", plain)}
         found |= {float(_ROMAN[r]) for r in re.findall(r"\b[IVX]+\b", text) if r in _ROMAN}
         found |= {float(n) for word in re.findall("[a-z]+", plain) for n in _PARTS.get(word, ())}
     return frozenset(found)
 
 
-def _claimed(plain: str) -> Iterator[tuple[float, ...]]:
-    """Each figure a text states. A pair is one number said short, or two numbers."""
+def _claimed(plain: str) -> Iterator[tuple[float, float | None, int]]:
+    """Each figure a text states, the other half of it if two numbers may be one said short, and where it ends."""
     for match in _NUMBER.finditer(plain):
         before, after, value = plain[:match.start()], plain[match.end():], float(match[0])
         if before.endswith("~"):
             continue
         if pair := re.match(r"~(\d+)", after):
-            yield value, float(pair[1])
+            yield value, float(pair[1]), match.end()
             continue
-        unit = _UNIT.match(after)
-        if re.search(r"[a-z]-?$", before) and not re.search(r"(?:^|[^a-z])[qx]-?$", before):
-            continue                                                             # CD4, COVID-19, but q12h
-        if not unit and re.match(r"-?[a-z]|[ -]lead\b", after) and not re.match(r"(?:st|nd|rd|th|s)\b", after):
-            continue                                                             # 12-lead, 17-hydroxy
-        if value == 1 and re.match(r"[ -]second\b", after):
-            continue                                                             # "One second."
+        if _named(plain, match) or value == 1 and re.match(r"[ -]second\b", after):  # "One second."
+            continue
         small = value <= 10 and "." not in match[0]
         measured = (_STRICTLY if value < 2 else _MEASURED).search(before)
-        if not small or unit or measured or value > 1 and _OR_MORE.match(after) or _RANGE_AFTER.match(after) or _RANGE_BEFORE.search(before):
-            yield (value,)
+        if (not small or _UNIT.match(after) or measured or value > 1 and _OR_MORE.match(after)
+                or _RANGE_AFTER.match(after) or _RANGE_BEFORE.search(before)):
+            yield value, None, match.end()
+
+
+def _slip(plain: str, end: int, value: float, given: frozenset[float | str]) -> bool:
+    """The source gives this figure, but only in other units of the same kind. The same amount in other units is no slip."""
+    found = _measure(plain, end, value)
+    if found is None or f"{value} in {found[0]}" not in given or f"{value} alone" in given:
+        return False
+    _, amount, each = found
+    return amount not in given or each is not None and not {f"{amount} each {each}", f"{amount} each None"} & given
 
 
 def stray(text: str, given: frozenset[float | str]) -> bool:
@@ -193,10 +259,8 @@ def stray(text: str, given: frozenset[float | str]) -> bool:
     often, plain = _often(_digits(text))
     if often - given:
         return True
-
-    def has(value: float) -> bool:
-        return any(round(value * scale, 6) in given for scale in (1, 1000, 0.001))
-
     return any(
-        not all(map(has, values)) and not (len(values) == 2 and has(values[0] * 100 + values[1])) for values in _claimed(plain)
+        value * 100 + other not in given and not {value, other} <= given if other is not None
+        else value not in given or _slip(plain, end, value, given)
+        for value, other, end in _claimed(plain)
     )

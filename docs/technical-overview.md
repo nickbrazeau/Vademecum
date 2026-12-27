@@ -12,9 +12,9 @@ institution-owned text, indexed once and accessible to directors only. Under
 the resident's assistant names search words for each open flag, reads up to 20 sections of active
 sources, looks up current guidance on the web and builds a bundle: an explanation, flashcards and a podcast,
 which the server [reads aloud](adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md). The
-server checks each library quote word for word. In a quoted statement it also compares the figures with the source, by
-value and without units. It marks every other line as the assistant's own. A bundle is shown only after a
-separate second check that corrects faulty lines. A hold or a
+server checks each library quote word for word. In a quoted statement it also compares the figures and their
+units of mass, volume and time with the source. It marks every other line as the assistant's own. A bundle is
+shown only after a separate second check that corrects faulty lines. A hold or a
 newer version of a source withdraws every bundle built on it. Reading and gap resolution remain
 resident-controlled. ABIM-style questions are planned as temporary reinforcement for open flags.
 Residents are hosted in a [virtual machine behind a tunnel](hosting.md).

@@ -7,7 +7,9 @@ Nothing of it is logged, and nothing is sent anywhere.
 
 The recording sits in the resident's own folder. It can always be made again
 from the script, so no record of it is kept: the file is there, being made, or
-not available. It goes when the gap is cleared, reworded, rebuilt or deleted.
+not available. After a failure it is tried again, ten minutes later at the
+earliest. It goes when the gap is cleared, reworded or deleted, and when a newer
+bundle has passed its second check.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from contextlib import closing
 from pathlib import Path
 from typing import Literal
@@ -31,6 +34,7 @@ logger = logging.getLogger("vademecum.narrator")
 
 FOLDER = "podcasts"
 TIMEOUT_SECONDS = 3600
+TRY_AGAIN_SECONDS = 600
 State = Literal["ready", "preparing", "unavailable"]
 
 
@@ -44,7 +48,7 @@ class Narrator:
         self._command = command or [sys.executable, "-m", "vademecum.model.narrate", str(voices)]
         self._ready = command is not None
         self._waiting: dict[str, Path] = {}  # bundle -> workspace, oldest first
-        self._failed: set[str] = set()
+        self._failed: dict[str, float] = {}  # bundle -> when it may be tried again
         self._changed = threading.Condition()
         self._thread: threading.Thread | None = None
         self._child: subprocess.Popen[bytes] | None = None
@@ -55,10 +59,10 @@ class Narrator:
         """Where one recording stands. Asking for one that is missing puts it in the queue."""
         if recording(workspace, bundle).is_file():
             return "ready"
-        if bundle in self._failed or not (self._ready or speech.ready(self._voices)):
+        if not (self._ready or speech.ready(self._voices)):
             return "unavailable"
         with self._changed:
-            if self._closed:
+            if self._closed or time.monotonic() < self._failed.get(bundle, 0):
                 return "unavailable"
             self._waiting.setdefault(bundle, workspace)
             if self._thread is None:
@@ -116,7 +120,7 @@ class Narrator:
             with self._changed:
                 self._child, self._making = None, ""
                 if self._waiting.pop(bundle, None) and outcome != "made":
-                    self._failed.add(bundle)
+                    self._failed[bundle] = time.monotonic() + TRY_AGAIN_SECONDS
             logger.info("podcast_read outcome=%s", outcome)
 
     def _make(self, workspace: Path, bundle: str) -> str:

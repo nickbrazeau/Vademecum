@@ -85,7 +85,7 @@ def test_bundle_is_built_checked_and_only_then_shown(pilot):
     assert pilot.post(f"/api/flags/{gap}/bundle", headers=h, json=build(pending["turn"])).json()["status"] == "needs_check"
     assert pilot.get(f"/api/flags/{gap}/bundle", headers=h).json() == {"status": "needs_check"}
     # One turn, one submission.
-    assert pilot.post(f"/api/flags/{gap}/bundle", headers=h, json=build(pending["turn"])).status_code == 409
+    assert pilot.post(f"/api/flags/{gap}/bundle", headers=h, json=build(pending["turn"], podcast_script=script(700))).status_code == 409
 
     review = pilot.post(f"/api/flags/{gap}/bundle/check/start", headers=h, json={}).json()
     assert review["sources"] == pending["sources"] and review["gap"] == pending["gap"]  # The second check knows what was asked.
@@ -634,6 +634,7 @@ def test_a_bundle_that_only_quotes_the_library_says_so(pilot):
     ({"podcast_script": [*script(), {"speaker": "A", "text": "Give it.", "rests_on": [1, 9]}]}, "statement_unknown"),
     ({"outdated": [{"handle": "E4", "note": "Give a second dose after five minutes."}]}, "source_unknown"),
     ({"outdated": [{"handle": "E1", "note": "This resident was told to give a second dose."}]}, "off_topic"),
+    ({"outdated": [{"handle": "E1", "note": "The resident froze before the second dose."}]}, "off_topic"),
     ({"outdated": [{"handle": "E1", "note": "See https://example.org for the new dose."}]}, "off_topic"),
     ({"podcast_script": script(400)}, "podcast_length"),
     ({"podcast_script": script(1000)}, "podcast_length"),
@@ -746,6 +747,64 @@ def test_an_explanation_says_nothing_about_the_resident(pilot, line, kept):
     source(pilot)
     reply = send(pilot, flag(pilot), explanation=[build("")["explanation"][0], {"text": line, "basis": "new"}])
     assert (reply.status_code == 200) is kept, reply.text
+
+
+@pytest.mark.parametrize("note", [  # Everyone in these notes is invented.
+    "The resident froze when a second dose was due.", "My resident asked whether a second dose is needed.",
+    "She has trouble with the timing of the second dose.", "He waited too long for the second dose.",
+    "Give a second dose after five minutes, which came up last night.", "A 54-year-old man on 7 West needed a second dose.",
+    "The patient on 7 West needed a second dose.", "The patient in room 12 needed a second dose.", "This patient needed a second dose.",
+    "A 54 year old with wheezing needed a second dose.", "A 72 y/o woman needed a second dose.",
+    "A 54-year-old previously healthy woman needed a second dose.", "A learner mixed up the two doses.",
+    "The intern believed that one dose is enough.", "One resident believed that one dose is enough.", "Our trainee gave only one dose.",
+    "The second-year resident waited too long for the second dose.", "The on-call resident waited too long for the second dose.",
+    "Resident was unsure about the second dose.", "The resident's belief that one dose is enough is wrong.",
+    "The resident thinks nursing home patients need treatment for bacteriuria.", "The user asked about the second dose.",
+    "A PGY-2 asked about the second dose.", "Her question was about the second dose.", "His question was about the second dose.",
+    "Explain to him that a second dose follows.", "A second dose follows after five minutes, not ten as in his notes.",
+    "In our clinic a second dose follows after five minutes.", "I think a second dose follows after five minutes.",
+    "I've learned that a second dose follows.", "Yesterday the second dose came too late.", "A second dose was needed this morning.",
+    "A second dose was missed last week.",
+])
+def test_a_note_to_the_director_speaks_of_no_single_person(note):
+    (kind, message), = bundles._check_notes([{"handle": "E1", "note": note}], {"E1"})
+    assert kind == "off_topic" and message.endswith("the outdated note for E1.") and note not in message
+
+
+@pytest.mark.parametrize("note", [
+    "Nursing home residents without symptoms need no urine culture.", "The nursing home resident with a fever needs a prompt evaluation.",
+    "A resident of a nursing home with a new fever needs an evaluation.", "A resident in a skilled nursing facility needs the vaccine once.",
+    "Screen each resident of a long-term care facility during an outbreak.", "Resident macrophages clear the debris.",
+    "The resident skin flora causes most contaminated cultures.", "In HER2-positive breast cancer, add trastuzumab.",
+    "HER-2 is tested in every new gastric cancer.", "Her2/neu amplification predicts a response.",
+    "Class I antiarrhythmic drugs are avoided after a myocardial infarction.", "This is a class I recommendation.",
+    "Troponin I rises within three hours.", "Mobitz I block rarely needs a pacemaker.", "Factor I deficiency is rare.",
+    "In men older than 50 years, start with a discussion.", "Women in their first trimester should avoid trimethoprim.",
+    "Screen 65-year-old women for osteoporosis.", "Adults 65 years old and older need the high-dose vaccine.",
+    "Adults 60 years old with one risk factor qualify for the vaccine.", "In people 75 years old, start with half the dose.",
+    "The patient should stop solid food six hours before anesthesia.", "A patient with a mild rash after penicillin can take a cephalosporin.",
+    "The patient may drive after six months if he or she has no seizure.", "The patient takes his or her inhaler twice a day.",
+    "In this patient population, aspirin adds bleeding without benefit.", "A block below the bundle of His needs a pacemaker.",
+    "His bundle pacing is an alternative to biventricular pacing.", "His-Purkinje disease needs a pacemaker.",
+    "Rifaximin added to lactulose prevents recurrent HE.", "A 10-year-old bioprosthetic valve may fail.",
+    "The 15-year-old recommendation for daily aspirin no longer holds.", "Ask about symptoms in the last week.",
+    "The last week of a taper is given every other day.", "In 7 North American trials the drug lowered mortality.",
+    "Bed rest is no longer advised for back pain.", "Patients and their families should know the warning signs.",
+])
+def test_a_general_note_reaches_the_director(note):
+    assert bundles._check_notes([{"handle": "E1", "note": note}], {"E1"}) == []
+
+
+def test_a_personal_note_from_the_second_check_is_refused_and_the_check_can_be_answered_again(pilot):
+    source(pilot)
+    gap = flag(pilot)
+    send(pilot, gap)
+    report = {"turn": opened(pilot, gap)["turn"], "corrections": [], "missing": []}
+    answer = lambda note: pilot.post(f"/api/flags/{gap}/bundle/check", headers=auth("learner"), json={**report, "outdated": [{"handle": "E1", "note": note}]})
+    refused = answer("The resident froze when a second dose was due.")
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "off_topic" and "froze" not in refused.text
+    assert answer(SECOND_DOSE).json() == {"status": "ready"}
+    assert [p["body"] for p in pilot.get("/api/director/proposals", headers=auth("faculty")).json()["waiting"]] == [SECOND_DOSE]
 
 
 @pytest.mark.parametrize("extra", [
@@ -1000,6 +1059,36 @@ def test_a_part_left_unanswered_sends_the_whole_bundle_back(pilot):
     assert check(pilot, path).json() == {"status": "ready"} and len(shown(pilot, gap)["explanation"]) == 3
 
 
+def test_a_bundle_sent_again_after_a_lost_reply_gets_the_same_answer(pilot):
+    source(pilot)
+    gap = flag(pilot)
+    path = f"/api/flags/{gap}"
+    sent = build(start(pilot, gap).json()["turn"], pronunciations=[{"word": "epinephrine", "sounds_like": "ep uh NEF rin"}],
+                 outdated=[{"handle": "E1", "note": "Repeat the dose after five minutes if needed."}])
+    post = lambda **changes: pilot.post(f"{path}/bundle", headers=auth("learner"), json={**sent, **changes})
+    first = post()
+    review = opened(pilot, gap)
+    assert first.json()["status"] == "needs_check" and post().json() == first.json()
+    # Another bundle for a used turn is refused, whatever differs in it.
+    for part, other in (("explanation", {"text": "Lay the person flat."}), ("flashcards", {"back": "Oxygen"}), ("podcast_script", {"rests_on": [2]}),
+                        ("pronunciations", {"word": "adrenaline"}), ("outdated", {"note": "Lay the person flat."})):
+        assert post(**{part: [*sent[part][:-1], {**sent[part][-1], **other}]}).json()["error"]["code"] == "turn_closed"
+    # Nothing was replaced, so the check that was open still counts. It changes the bundle, and then the first one is not what is saved.
+    report = {"turn": review["turn"], "corrections": [{"line": "S2", "why": "Unsafe.", "text": "Observe for hours."}], "missing": []}
+    assert pilot.post(f"{path}/bundle/check", headers=auth("learner"), json=report).json()["status"] == "needs_check"
+    assert post().json()["error"]["code"] == "turn_closed"
+    assert check(pilot, path).json() == {"status": "ready"}
+    assert post().json()["error"]["code"] == "turn_closed" and shown(pilot, gap)["explanation"][1]["text"] == "Observe for hours."
+
+
+def test_the_same_bundle_in_a_new_turn_is_checked_like_any_other(pilot):
+    source(pilot)
+    gap = flag(pilot)
+    assert send(pilot, gap).json()["status"] == "needs_check"
+    pilot.put("/api/learner-profile", headers=auth("learner"), json={"preferences": "", "podcast_minutes": 10})
+    assert send(pilot, gap).json()["error"]["code"] == "podcast_length"
+
+
 def test_a_lost_reply_does_not_undo_a_bundle_that_passed(pilot):
     source(pilot)
     gap = flag(pilot)
@@ -1017,6 +1106,143 @@ def test_a_lost_reply_does_not_undo_a_bundle_that_passed(pilot):
     # Nor does an assistant that opens the check once more hear that nothing was built.
     late = opened(pilot, gap)["error"]
     assert late["code"] == "already_passed" and "Read it with get_gap_bundle" in late["message"] and shown(pilot, gap)["status"] == "ready"
+    # The answer that let this bundle pass never lets a newer one pass.
+    send(pilot, gap)
+    assert post().json()["error"]["code"] == "turn_closed" and states(pilot, gap) == ("ready", ["ready", "unchecked"])
+
+
+# --- a newer bundle ------------------------------------------------------------------------
+
+
+NEWER = [{"text": "Epinephrine goes into the thigh.", "basis": "new"}, {"text": "Observe for several hours.", "basis": "new"}]
+
+
+def states(pilot, gap):
+    """What the resident sees of a gap, in both places, and the bundles that are kept for it."""
+    listed, = [item["bundle"] for item in pilot.get("/api/pilot/gaps", headers=auth("learner")).json()["items"] if item["flag"]["id"] == gap]
+    assert listed == shown(pilot, gap)["status"]
+    with closing(mine(pilot)) as db:
+        return listed, sorted(status for status, in db.execute("SELECT status FROM gap_bundles WHERE flag_id = ?", (gap,)))
+
+
+def test_a_finished_bundle_stays_until_a_newer_one_has_passed(pilot):
+    source(pilot)
+    gap = ready_bundle(pilot)
+    path, old = f"/api/flags/{gap}", shown(pilot, gap)
+    assert send(pilot, gap, explanation=NEWER).json()["status"] == "needs_check"
+    assert shown(pilot, gap) == old and states(pilot, gap) == ("ready", ["ready", "unchecked"])
+    # The second check works on the newer one, and whatever it finds, the older one stays.
+    assert named(opened(pilot, gap))["S1"]["text"] == NEWER[0]["text"]
+    assert check(pilot, path, corrections=[{"line": "S2", "why": "Vague.", "text": "Observe for four hours or more."}]).json()["status"] == "needs_check"
+    held = check(pilot, path, missing=["When to repeat the dose."]).json()
+    assert held["status"] == "held" and shown(pilot, gap) == old and states(pilot, gap) == ("ready", ["held", "ready"])
+    assert opened(pilot, gap)["error"]["code"] == "nothing_to_check"
+    whole = build(held["turn"], explanation=[*NEWER, {"text": "Repeat the dose after five minutes.", "basis": "new"}])
+    assert pilot.post(path + "/bundle", headers=auth("learner"), json=whole).json()["status"] == "needs_check" and shown(pilot, gap) == old
+    assert check(pilot, path).json() == {"status": "ready"} and states(pilot, gap) == ("ready", ["ready"])
+    assert [s["text"] for s in shown(pilot, gap)["explanation"]] == [s["text"] for s in whole["explanation"]]
+
+
+def test_of_two_builds_at_once_one_passes_and_an_abandoned_one_changes_nothing(pilot):
+    source(pilot)
+    gap = ready_bundle(pilot)
+    path, h, old = f"/api/flags/{gap}", auth("learner"), shown(pilot, gap)
+    first, second = (start(pilot, gap).json()["turn"] for _ in range(2))
+    assert pilot.post(path + "/bundle", headers=h, json=build(first)).json()["error"]["code"] == "turn_closed"
+    assert pilot.post(path + "/bundle", headers=h, json=build(second)).json()["status"] == "needs_check"
+    abandoned = opened(pilot, gap)["turn"]
+    assert send(pilot, gap, explanation=NEWER).json()["status"] == "needs_check"  # Another conversation starts anew.
+    late = pilot.post(path + "/bundle/check", headers=h, json={"turn": abandoned, "corrections": [], "missing": []})
+    assert late.status_code == 409 and shown(pilot, gap) == old and states(pilot, gap) == ("ready", ["ready", "unchecked"])
+    assert check(pilot, path).json() == {"status": "ready"} and states(pilot, gap) == ("ready", ["ready"])
+    assert shown(pilot, gap)["explanation"][0]["text"] == NEWER[0]["text"]
+
+
+def test_a_withdrawn_bundle_does_not_hide_a_newer_one(pilot):
+    doc = source(pilot)
+    gap = ready_bundle(pilot)
+    path = f"/api/flags/{gap}"
+    source(pilot, title="Anaphylaxis in the clinic", body="In the clinic, anaphylaxis is treated first with epinephrine.")
+    visibility(pilot, doc, "held")
+    assert states(pilot, gap) == ("outdated", ["ready"])
+    assert send(pilot, gap, explanation=NEWER).json()["status"] == "needs_check" and states(pilot, gap) == ("needs_check", ["ready", "unchecked"])
+    held = check(pilot, path, missing=["How long to observe."]).json()
+    assert states(pilot, gap) == ("held", ["held", "ready"])
+    pilot.post(path + "/bundle", headers=auth("learner"), json=build(held["turn"], explanation=NEWER))
+    assert check(pilot, path).json() == {"status": "ready"} and states(pilot, gap) == ("ready", ["ready"])
+
+
+def test_a_newer_bundle_that_corrects_a_source_outlives_the_older_one(pilot):
+    source(pilot)
+    gap = ready_bundle(pilot)
+    path = f"/api/flags/{gap}"
+    send(pilot, gap, explanation=NEWER)
+    held = check(pilot, path, missing=["How long to observe."], outdated=[{"handle": "E1", "note": SECOND_DOSE}]).json()
+    assert states(pilot, gap)[0] == "ready"
+    judge(pilot)
+    assert states(pilot, gap) == ("held", ["held", "ready"])  # The older one was built without this note.
+    pilot.post(path + "/bundle", headers=auth("learner"), json=build(held["turn"], explanation=NEWER))
+    assert check(pilot, path).json() == {"status": "ready"} and states(pilot, gap) == ("ready", ["ready"])
+
+
+def test_a_reworded_question_leaves_both_bundles_behind(pilot):
+    source(pilot)
+    gap = ready_bundle(pilot)
+    old, asked, other = shown(pilot, gap), "How is anaphylaxis treated first?", "What is given first?"
+    reword = lambda text: pilot.patch(f"/api/flags/{gap}", headers=auth("learner"), json={"text": text})
+    send(pilot, gap)
+    reword(other)
+    assert shown(pilot, gap) == {"status": "none"} and opened(pilot, gap)["error"]["code"] == "nothing_to_check"
+    send(pilot, gap, explanation=NEWER)
+    assert states(pilot, gap) == ("needs_check", ["ready", "unchecked"])
+    reword(asked)  # The old question again, so its own bundle counts and the other one does not.
+    assert shown(pilot, gap) == old and opened(pilot, gap)["error"]["code"] == "already_passed"
+    reword(other)
+    assert check(pilot, f"/api/flags/{gap}").json() == {"status": "ready"} and states(pilot, gap) == ("ready", ["ready"])
+    assert shown(pilot, gap)["explanation"][0]["text"] == NEWER[0]["text"]
+
+
+@pytest.mark.parametrize("change", ["hold", "correction"])
+def test_a_cleared_gap_keeps_its_bundle_to_read_and_nothing_more(pilot, change):
+    doc = source(pilot)
+    gap = ready_bundle(pilot)
+    path, h, old = f"/api/flags/{gap}", auth("learner"), shown(pilot, gap)
+    send(pilot, gap, explanation=NEWER)
+    turn = opened(pilot, gap)["turn"]
+    assert pilot.post(path + "/clear", headers=h, json={}).status_code == 200
+    assert old["status"] == "ready" and shown(pilot, gap) == old
+    for step, body in (("/bundle/start", {"words": ["a", "b", "c", "d", "e"]}), ("/bundle", build(turn)), ("/bundle/check/start", {}),
+                       ("/bundle/check", {"turn": turn, "corrections": [], "missing": []}), ("/clear", {})):
+        assert pilot.post(path + step, headers=h, json=body).json()["error"]["code"] == "flag_not_open"
+    assert pilot.get(path + "/bundle/podcast", headers=h).json()["error"]["code"] == "flag_not_open"
+    assert [pilot.get(path + "/bundle", headers=auth(actor)).status_code for actor in ("peer", "faculty")] == [404, 403]
+    # What withdraws a bundle withdraws this one. The newer one was left behind, and there is no word of it.
+    if change == "hold":
+        visibility(pilot, doc, "held")
+    else:
+        dispute(pilot, SECOND_DOSE)
+    assert shown(pilot, gap) == {"status": "outdated"}
+
+
+def test_a_gap_cleared_before_its_bundle_passed_has_none_to_read(pilot):
+    source(pilot)
+    gap = flag(pilot)
+    send(pilot, gap)
+    pilot.post(f"/api/flags/{gap}/clear", headers=auth("learner"), json={})
+    assert shown(pilot, gap) == {"status": "none"}
+
+
+def test_a_gap_is_cleared_with_the_bundle_that_was_read(pilot):
+    source(pilot)
+    gap = ready_bundle(pilot)
+    path, h, old = f"/api/flags/{gap}", auth("learner"), shown(pilot, gap)
+    send(pilot, gap, explanation=NEWER)
+    assert pilot.post(path + "/clear", headers=h, json={}).json()["id"]
+    assert pilot.get("/api/arxive", headers=h).json()["entries"][0]["review_count"] == 1
+    # Reopened, it is where it was: the old one to read, the newer one to check.
+    pilot.patch(path, headers=h, json={"status": "open"})
+    assert shown(pilot, gap) == old and check(pilot, path).json() == {"status": "ready"}
+    assert shown(pilot, gap)["explanation"][0]["text"] == NEWER[0]["text"]
 
 
 def test_a_number_that_no_source_gives_is_never_shown_as_if_one_did(pilot):
@@ -1067,6 +1293,18 @@ def test_a_number_from_the_question_is_not_a_source(pilot):
     assert all("look" in named(opened(pilot, gap))[name] for name in ("C1", "C2", "C3"))
     check(pilot, f"/api/flags/{gap}")
     assert all(card["beyond"] for card in shown(pilot, gap)["flashcards"])
+
+
+def test_a_figure_with_a_wrong_unit_is_never_shown_as_if_a_source_gave_it(pilot):
+    source(pilot, body=BODY + " Give 0.5 mg to an adult.")
+    gap = flag(pilot)
+    cited = {"basis": "source", "handle": "E1", "quote": "Give 0.5 mg to an adult."}
+    more = {"text": "Observe afterwards.", "basis": "new"}
+    assert send(pilot, gap, explanation=[{"text": "Give 0.5 mcg.", **cited}, more]).json()["error"]["code"] == "number_not_found"
+    send(pilot, gap, explanation=[{"text": "Give half a milligram.", **cited}, more], flashcards=[
+        {"front": "Adult dose?", "back": dose, "rests_on": [1]} for dose in ("0.5 mg.", "0.5 g.", "Point five micrograms.")])
+    check(pilot, f"/api/flags/{gap}")
+    assert [card.get("beyond") for card in shown(pilot, gap)["flashcards"]] == [None, True, True]
 
 
 def test_words_the_server_sent_are_no_stray_numbers():
@@ -1193,6 +1431,51 @@ def test_a_correction_the_library_accepted_reaches_bundles_built_without_it(pilo
     ready_bundle(pilot, "peer")  # Built with it, so it stands.
 
 
+@pytest.mark.parametrize("brought, status", [
+    (("E1", SECOND_DOSE), "ready"), (("E1", SECOND_DOSE.upper().replace(" ", "  ")), "ready"),
+    (("E2", SECOND_DOSE), "ready"),  # Another section of the same source.
+    (("E3", SECOND_DOSE), "outdated"), (("E1", "Repeat epinephrine when symptoms persist."), "outdated"), (None, "outdated"),
+])
+def test_only_a_bundle_that_brought_the_correction_in_these_words_stays(pilot, brought, status):
+    """It already says what holds now. To every other bundle on this source, the correction is news."""
+    more = {"locator": "Afterwards", "body": "After anaphylaxis is treated first, observe the patient for several hours."}
+    publish(pilot, title="Anaphylaxis", chunks=[{"locator": "Management", "body": BODY}, more])
+    source(pilot, title="Anaphylaxis in the clinic", body="In the clinic, anaphylaxis is treated first with epinephrine.")
+    assert [s["title"] for s in sent(pilot)] == ["Anaphylaxis", "Anaphylaxis", "Anaphylaxis in the clinic"]
+    gap = flag(pilot)
+    send(pilot, gap)
+    notes = [{"handle": brought[0], "note": brought[1]}] if brought else []
+    assert check(pilot, f"/api/flags/{gap}", outdated=notes).json() == {"status": "ready"}
+    peers = flag(pilot, "peer")
+    send(pilot, peers, "peer")
+    assert check(pilot, f"/api/flags/{peers}", "peer", outdated=[{"handle": "E1", "note": SECOND_DOSE}]).json() == {"status": "ready"}
+    assert shown(pilot, gap)["status"] == "ready"
+    judge(pilot)
+    assert shown(pilot, gap)["status"] == status
+
+
+def test_a_later_correction_withdraws_the_bundle_that_brought_the_first(pilot):
+    source(pilot)
+    gap = flag(pilot, "peer")
+    send(pilot, gap, "peer", outdated=[{"handle": "E1", "note": SECOND_DOSE}])
+    assert check(pilot, f"/api/flags/{gap}", "peer").json() == {"status": "ready"}
+    judge(pilot)
+    assert shown(pilot, gap, "peer")["status"] == "ready"
+    dispute(pilot, "Repeat epinephrine every five to fifteen minutes when symptoms persist.", handle="E2")
+    assert shown(pilot, gap, "peer") == {"status": "outdated"}
+
+
+def test_a_note_accepted_while_its_bundle_is_completed_does_not_stop_it(pilot):
+    source(pilot)
+    gap = flag(pilot)
+    path = f"/api/flags/{gap}"
+    send(pilot, gap)
+    held = check(pilot, path, missing=["How long to observe."], outdated=[{"handle": "E1", "note": SECOND_DOSE}]).json()
+    judge(pilot)
+    assert pilot.post(path + "/bundle", headers=auth("learner"), json=build(held["turn"])).json()["status"] == "needs_check"
+    assert check(pilot, path).json() == {"status": "ready"} and shown(pilot, gap)["status"] == "ready"
+
+
 def test_changed_source_question_or_hold_voids_the_turn(pilot):
     doc = source(pilot)
     h = auth("learner")
@@ -1252,6 +1535,24 @@ def test_a_hold_or_new_version_reaches_bundles_already_shown(pilot):
     assert send(pilot, gap).json()["status"] == "needs_check"
 
 
+def test_a_first_topic_keeps_the_bundle_and_no_other_change_does(pilot):
+    """A gap saved in a conversation often has no topic. The desk asks for one."""
+    source(pilot)
+    ready, unchecked = ready_bundle(pilot, topic=None), flag(pilot, topic=None, text="How is anaphylaxis treated next?")
+    for gap in (ready, unchecked):
+        send(pilot, gap, explanation=NEWER)
+    change = lambda gap, **fields: pilot.patch(f"/api/flags/{gap}", headers=auth("learner"), json=fields).status_code
+    bundle = shown(pilot, ready)
+    for gap in (ready, unchecked):
+        assert change(gap, topic="Anaphylaxis") == 200
+    assert bundle["status"] == "ready" and shown(pilot, ready) == bundle
+    for gap in (ready, unchecked):  # A second check goes on.
+        assert check(pilot, f"/api/flags/{gap}").json() == {"status": "ready"}
+    assert change(ready, topic="Allergy") == 200 and shown(pilot, ready) == {"status": "none"}
+    another = ready_bundle(pilot, topic=None)
+    assert change(another, topic="Anaphylaxis", text="What comes after epinephrine?") == 200 and shown(pilot, another) == {"status": "none"}
+
+
 def test_bundles_profiles_and_turns_are_private_to_one_resident(pilot):
     source(pilot)
     gap = flag(pilot)
@@ -1273,11 +1574,11 @@ def test_bundles_profiles_and_turns_are_private_to_one_resident(pilot):
 def test_bundle_leaves_with_the_flag_and_appears_in_the_export(pilot):
     source(pilot)
     h = auth("learner")
-    gap = flag(pilot)
+    gap = ready_bundle(pilot)
     send(pilot, gap)
-    exported = pilot.get("/api/workspace/export", headers=h).json()["tables"]
-    assert len(exported["gap_bundles"]) == 1 and BODY not in str(exported)
-    assert pilot.patch(f"/api/flags/{gap}", headers=h, json={"status": "addressed"}).status_code == 200
-    assert pilot.get(f"/api/flags/{gap}/bundle", headers=h).status_code == 409
+    exported = lambda: pilot.get("/api/workspace/export", headers=h).json()["tables"]
+    assert [row["status"] for row in exported()["gap_bundles"]] == ["ready", "unchecked"] and BODY not in str(exported())
+    assert pilot.delete(f"/api/flags/{gap}", headers=h).status_code == 204 and exported()["gap_bundles"] == []
+    assert pilot.get(f"/api/flags/{gap}/bundle", headers=h).status_code == 404
     with closing(connect(pilot.app.state.common_database_path)) as db:
         assert "How is anaphylaxis" not in str([tuple(r) for r in db.execute("SELECT * FROM source_proposals")])

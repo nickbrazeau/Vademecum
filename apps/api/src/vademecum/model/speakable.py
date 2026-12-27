@@ -96,6 +96,19 @@ def _year(n: int) -> str:
     return f"{_whole(century)} " + (_whole(rest) if rest > 9 else f"oh {_ONES[rest]}" if rest else "hundred")
 
 
+# "In her 60s", "sodium in the 120s" and "the 1990s". Anywhere else, or after a space, an s is a second. A ribosome's "50S" is neither.
+_DECADE = r"['’]?([1-9]\d{0,2}0)['’]?s\b"
+_DECADES = re.compile(
+    r"(?:\b(?i:his|her|their|your|early|mid|late|low|lower|high|upper|(?:in|into|to|from|through|since|by) the)[ -]"
+    rf"|\b(?=1[7-9]\d0|20\d0)){_DECADE}(?:(?:(?:,|,? (?:and|or|to|through)) |/){_DECADE})*")
+
+
+def _decade(match: re.Match[str]) -> str:
+    n = int(match[1])
+    said = _year(n) if 1700 <= n < 2100 else _whole(n)
+    return said[:-1] + "ies" if said.endswith("y") else said + "s"
+
+
 # --- units -----------------------------------------------------------------------
 
 # Letters that only count as a unit straight after a number or inside "mg/kg/h".
@@ -209,7 +222,9 @@ def speakable(text: str) -> str:
     out = re.sub(r"(\d)\s?([%°])\s?[-–]\s?(?=\d+(?:\.\d+)?\s?\2)", r"\1-", out)  # 30°-45° is 30-45°
     out = re.sub(r"(?<![\w.)%°/])(?<![\d%°]\s)[-–](?=\.?\d)", "minus ", out)   # a T-score of -2.5
     out = re.sub(r"(\d)\s+[-–]\s+(\d)", r"\1-\2", out)                         # a range, not a pause
+    out = re.sub(r"(\ds)\s?[-–]\s?(?=\d+s\b)", r"\1 to ", out)                 # 40s-60s
     out = re.sub(r"\s[-–]\s", " — ", out)
+    out = _DECADES.sub(lambda m: re.sub(_DECADE, _decade, m[0]), out)
     out = _GENERA.sub(lambda m: _BY_SHAPE[re.sub(r"\s", "", m[0])], out)
     for pattern, said in WORDS:
         out = pattern.sub(said, out)

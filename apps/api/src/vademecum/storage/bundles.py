@@ -12,7 +12,8 @@ current guidance by itself, and writes. The server checks what comes back:
 * a card or podcast line names the statements it repeats and shares their label;
 * a second, separate turn looks everything up again before the resident can open
   the bundle. It writes a wrong line again, and what it wrote is checked in turn.
-  A bundle is ready when a check changes nothing;
+  A bundle is ready when a check changes nothing. Until then an older one that
+  passed stays in its place;
 * a line with a figure that no quoted source gives is never shown as if one did,
   not even when the resident's own question gave it.
 """
@@ -29,7 +30,8 @@ from ..db import transaction
 from ..ingest.collection import resident_text
 from ..model.figures import known, stray
 from . import flags, terminology
-from .common import RESULT_BYTES, content_hash, new_id, utc_now, wire
+from .common import RESULT_BYTES, content_hash, fitting, new_id, utc_now, wire
+from .knowledge import is_local
 from .sources import ConflictError
 
 TURN_MINUTES = 30
@@ -71,6 +73,23 @@ _ABOUT_SOURCES = re.compile(
 _ABOUT_RESIDENT = re.compile(
     r"\byou(?:['’]ve| have)? (?:told|said|asked|flagged|mentioned|wrote)\b|\bthis (?:resident|learner)\b"
     r"|\byour (?:question|notes?|flag|exam|boards?|preferences?|learning)\b", re.IGNORECASE)
+# Few residents are enrolled, and their director knows them. So a note speaks of no single person in other words either.
+_ABOUT_SOMEONE = re.compile("|".join((
+    # "The resident froze", "Resident was unsure". Not "a resident of a nursing home" or "the resident flora".
+    r"(?:^|[.;:] |\b(?:(?:the|this|that|my|our|one|another) (?:(?:\w+ year|[\w-]+) )?|an? (?:(?:\w+[- ]year|junior|senior|chief|medical) )?))"
+    r"(?:resident|learner|intern|trainee)\b(?! of\b| (?:in|at) (?:an? |the )?(?:nursing|long|skilled|assisted|care|group)\b"
+    r"| (?:flora|micro\w+|bacteria|macrophages?|memory|tissue|skin|immune|cells?|[TB])\b)",
+    r"\bthe user\b(?! of\b)|\bPGY[- ]?\d",
+    # "She has trouble with it", "my clinic", "I think". Not "he or she", "HER-2", "the bundle of His" or "class I".
+    r"(?<! or )(?<![/)])\b(?-i:[Ss]?[Hh]e|[Hh]im|[Hh]er|his|[Mm]y|[Oo]ur)\b(?! or |/|[-‑ ]?\d)",
+    r"(?-i:(?:^|[.;:] )His (?!bundle|pacing|potential|lead)[a-z])",
+    r"\bI(?:['’](?:m|ve|d|ll)| (?:am|think|thought|saw|asked|told|missed|forgot|know|gave|learned))\b",
+    r"\b(?:yesterday|tonight|last night|this (?:morning|afternoon|evening)|(?<!the )last week(?! of))\b",
+    # "A 54-year-old man". Not "65-year-old women", "45 years old and older" or "a 10-year-old valve".
+    r"\b\d{1,3}(?:[- ]years?[- ]old|[- ]?y/?o) (?:[\w-]+ ){0,2}(?:man|woman|male|female|boy|girl|patient|person)\b",
+    r"\ban? \d{1,3}(?:[- ]year[- ]old|[- ]?y/?o)(?= (?:with|who|on|in|from|was|had|came)\b|[,.]|$)",
+    r"\b\d{1,2} ?(?-i:(?:West|East|North|South)\b(?! [A-Z]))|\b(?:room|bed|ward) \d+|\bthis patient\b(?! (?:population|group)\b)",
+)), re.IGNORECASE)
 # Vademecum opens no address and looks up no article, so a line cannot lean on one.
 _ADDRESS = re.compile(
     r"\bwww\.|\b(?:PMC?ID|DOI)\b|\b(?:PMC?ID|PMC|DOI|NCT|ISRCTN) ?\d{4,}|\b10\.\d{4,}/"
@@ -166,10 +185,34 @@ CHECK_RULES = (
     "point needs a correction.\n"
     "You cannot approve, verify or raise the standing of anything."
 )
+# Added to the rules only when a text on local practice is among the sources, so that every other build and check
+# keeps the wording that was tried with real assistants in December 2026.
+LOCAL_BUILD_RULES = (
+    "\nLocal practice: a source whose title ends in 'Local practice' says how the resident's own hospital does something. "
+    "It is current there even where national guidance differs, and you cannot look it up. Teach it as local practice "
+    "('Local practice is to ...') with its quote. Where national guidance differs, say so in a statement of its own that "
+    "starts with 'National guidance'. Do not list the source as outdated only because it differs. If following it would "
+    "harm a patient, do not teach it: teach current guidance, list the source under 'outdated', and tell the resident "
+    "in your reply to ask before following it."
+)
+LOCAL_CHECK_RULES = (
+    "\nLocal practice: a source whose title ends in 'Local practice' says how the resident's own hospital does something. "
+    "A line that teaches it as local practice and says the same is right even where national guidance differs. Correct "
+    "it only if it does not say that this is local practice, says something else than the source, or would harm a "
+    "patient. If national guidance differs and no line says so, name that under 'missing'."
+)
 
 
 def flag_hash(flag: flags.Flag) -> str:
-    return content_hash(flag.id, flag.text, flag.topic or "", flag.status)
+    """The question itself. Clearing a gap does not change it, and "open" is in every hash that was ever stored."""
+    return content_hash(flag.id, flag.text, flag.topic or "", "open")
+
+
+def refile(db: sqlite3.Connection, before: flags.Flag, after: flags.Flag) -> None:
+    """A first topic only files the question. The question is the same, so its bundle stays."""
+    if not before.topic and after.topic and after.text == before.text:
+        db.execute("UPDATE gap_bundles SET flag_hash = ? WHERE flag_id = ? AND flag_hash = ?",
+                   (flag_hash(after), after.id, flag_hash(before)))
 
 
 # --- the resident's profile ---------------------------------------------------
@@ -253,14 +296,13 @@ def _open_turn(db: sqlite3.Connection, flag: flags.Flag, kind: str, sources: lis
     return {"turn": turn, "expires_at": expires}
 
 
-def _take_turn(tx: sqlite3.Connection, flag: flags.Flag, kind: str, turn: str) -> list[dict]:
+def _take_turn(tx: sqlite3.Connection, flag: flags.Flag, kind: str, turn: str) -> None:
     row = tx.execute(
         "SELECT * FROM gap_bundle_turns WHERE id = ? AND flag_id = ? AND kind = ?", (turn, flag.id, kind),
     ).fetchone()
     if row is None or row["status"] != "pending" or row["expires_at"] < utc_now():
         raise ConflictError("turn_closed", "That request has expired or was already answered. Start it again.")
     tx.execute("UPDATE gap_bundle_turns SET status = 'used' WHERE id = ?", (turn,))
-    return json.loads(row["handles"])
 
 
 def turn_references(db: sqlite3.Connection, flag: flags.Flag, kind: str, turn: str) -> tuple[list[dict], str]:
@@ -289,20 +331,25 @@ def _open_build(db: sqlite3.Connection, flag: flags.Flag, sources: list[dict]) -
     return _open_turn(db, flag, "build", sources, _wishes(profile(db)))
 
 
-def _request(db: sqlite3.Connection, flag: flags.Flag, abbreviations: list[dict]) -> dict:
-    return {"today": _month(), "rules": BUILD_RULES, "gap": _gap(flag, abbreviations), "learner": memory(db, flag)}
+def _request(db: sqlite3.Connection, flag: flags.Flag, abbreviations: list[dict], sources: list[dict]) -> dict:
+    rules = BUILD_RULES + LOCAL_BUILD_RULES * any(is_local(s["title"]) for s in sources)
+    return {"today": _month(), "rules": rules, "gap": _gap(flag, abbreviations), "learner": memory(db, flag)}
 
 
 def room(db: sqlite3.Connection, flag: flags.Flag, abbreviations: list[dict]) -> int:
-    """How many bytes of library text one result can still take beside everything else that a build sends."""
-    return RESULT_BYTES - wire(_request(db, flag, abbreviations))
+    """How many bytes of library text one result can still take beside everything else that a build sends.
+
+    The rule about local practice is not counted, because the texts decide whether it is sent. RESULT_BYTES leaves
+    enough below what an assistant sees for it.
+    """
+    return RESULT_BYTES - wire(_request(db, flag, abbreviations, []))
 
 
 def start_build(
     db: sqlite3.Connection, flag: flags.Flag, sources: list[dict], abbreviations: list[dict],
 ) -> dict:
     return {
-        "status": "ready_to_build", **_open_build(db, flag, sources), **_request(db, flag, abbreviations),
+        "status": "ready_to_build", **_open_build(db, flag, sources), **_request(db, flag, abbreviations, sources),
         "sources": _fenced(sources), **({} if sources else {"next": NOTHING_FOUND}),
     }
 
@@ -361,8 +408,8 @@ def _check_notes(outdated: list[dict], handles: set[str]) -> list[tuple[str, str
     found = []
     if unknown := [o["handle"] for o in outdated if o["handle"] not in handles]:
         found.append(("source_unknown", f"This build has no such source: {_list(unknown)}."))
-    if aside := [o["handle"] for o in outdated if _ABOUT_SOURCES.search(o["note"]) or _ABOUT_RESIDENT.search(o["note"])
-                 or not _plain(o["note"])]:
+    if aside := [o["handle"] for o in outdated if not _plain(o["note"])
+                 or any(about.search(o["note"]) for about in (_ABOUT_SOURCES, _ABOUT_RESIDENT, _ABOUT_SOMEONE))]:
         found.append(("off_topic", (
             f"Give the current fact alone, without the sources, the resident or a link: the outdated note for {_list(aside)}.")))
     return found
@@ -409,48 +456,58 @@ def _list(names: list) -> str:
     return ", ".join(map(str, names))
 
 
+def _written(submission: dict, references: list[dict]) -> dict[str, str]:
+    """What is saved of a bundle that was sent, by column."""
+    titles = {ref["handle"]: ref["title"] for ref in references}
+    explanation = [
+        {"text": s["text"], "basis": s["basis"], "source": titles.get(s.get("handle") or ""),
+         "handle": s.get("handle"), "quote": s.get("quote")}
+        for s in submission["explanation"]
+    ]
+    return {"handles": json.dumps(_noted(references, submission["outdated"])), "explanation": json.dumps(explanation),
+            **{part: json.dumps(submission[part]) for part in ("flashcards", "podcast_script", "pronunciations")}}
+
+
 def submit_build(
     db: sqlite3.Connection, flag: flags.Flag, submission: dict, sources: list[dict] | None,
 ) -> dict:
     """`sources` are the turn's sections re-read from the library, or None if any changed."""
     learner = profile(db)
+    saved = {"status": "needs_check", "next": READ}
     with transaction(db, immediate=True) as tx:
-        expected = turn_references(tx, flag, "build", submission["turn"])[1]
-        references = _take_turn(tx, flag, "build", submission["turn"])
+        references, expected = turn_references(tx, flag, "build", submission["turn"])
+        written, draft = _written(submission, references), _bundle(tx, flag, passed=False)
+        used = tx.execute("SELECT 1 FROM gap_bundle_turns WHERE id = ? AND status = 'used'", (submission["turn"],)).fetchone()
+        if used and draft is not None and draft["status"] == "unchecked" and all(draft[part] == text for part, text in written.items()):
+            return saved  # Only the reply was lost.
+        _take_turn(tx, flag, "build", submission["turn"])
         if sources is None or _material_hash(flag, sources, _wishes(learner)) != expected:
             raise ConflictError("material_changed", "The question, your profile or a source changed. Start the build again.")
         _check_content(submission, sources, learner["podcast_minutes"])
-        titles = {ref["handle"]: ref["title"] for ref in references}
-        references = _noted(references, submission["outdated"])
-        explanation = [
-            {"text": s["text"], "basis": s["basis"], "source": titles.get(s.get("handle") or ""),
-             "handle": s.get("handle"), "quote": s.get("quote")}
-            for s in submission["explanation"]
-        ]
-        bundle = new_id("bundle")
-        tx.execute("DELETE FROM gap_bundles WHERE flag_id = ?", (flag.id,))
+        tx.execute("DELETE FROM gap_bundles WHERE flag_id = ? AND status <> 'ready'", (flag.id,))
         tx.execute(
             "INSERT INTO gap_bundles (id, flag_id, flag_hash, handles, explanation, flashcards, podcast_script,"
-            " pronunciations, podcast_minutes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (bundle, flag.id, flag_hash(flag), json.dumps(references), json.dumps(explanation),
-             json.dumps(submission["flashcards"]), json.dumps(submission["podcast_script"]),
-             json.dumps(submission["pronunciations"]), learner["podcast_minutes"], utc_now()),
+            " pronunciations, podcast_minutes, created_at) VALUES (:id, :flag_id, :flag_hash, :handles, :explanation, :flashcards,"
+            " :podcast_script, :pronunciations, :podcast_minutes, :created_at)",
+            {"id": new_id("bundle"), "flag_id": flag.id, "flag_hash": flag_hash(flag), **written,
+             "podcast_minutes": learner["podcast_minutes"], "created_at": utc_now()},
         )
-    return {"status": "needs_check", "next": READ}
+    return saved
 
 
 # --- second check ----------------------------------------------------------------
 
 
-def _bundle(db: sqlite3.Connection, flag: flags.Flag) -> sqlite3.Row | None:
-    row = db.execute("SELECT * FROM gap_bundles WHERE flag_id = ?", (flag.id,)).fetchone()
+def _bundle(db: sqlite3.Connection, flag: flags.Flag, *, passed: bool) -> sqlite3.Row | None:
+    """The bundle that passed its second check, or the newer one that has not passed it yet. A gap may have both."""
+    row = db.execute("SELECT * FROM gap_bundles WHERE flag_id = ? AND (status = 'ready') = ?", (flag.id, passed)).fetchone()
     # A reworded question is a different question. Its old bundle is not shown.
     return row if row and row["flag_hash"] == flag_hash(flag) else None
 
 
 def _unchecked(db: sqlite3.Connection, flag: flags.Flag) -> sqlite3.Row:
-    row = _bundle(db, flag)
-    if row is not None and row["status"] == "ready":
+    row = _bundle(db, flag, passed=False)
+    if row is None and _bundle(db, flag, passed=True):
         raise ConflictError("already_passed", "This bundle has already passed its check. Read it with get_gap_bundle.")
     if row is None or row["status"] != "unchecked":
         raise ConflictError("nothing_to_check", "There is no unchecked bundle for this gap. Build one first.")
@@ -539,7 +596,8 @@ def start_check(
     """
     with transaction(db, immediate=True) as tx:  # What is read here is what the turn stands for.
         row = _unchecked(tx, flag)
-        if sources is None or _material_hash(flag, sources, "") != _material_hash(flag, json.loads(row["handles"]), ""):
+        references = json.loads(row["handles"])  # With the notes that came with the bundle.
+        if sources is None or _material_hash(flag, sources, "") != _material_hash(flag, references, ""):
             raise ConflictError("material_changed", "A source changed after the bundle was built. Build it again.")
         parts = _parts(row)
         listed = _to_check(_named(parts))
@@ -552,9 +610,10 @@ def start_check(
             lines = lines[[*listed].index(last) + 1:]
         else:
             wanted = _with_corrections(sources, {line.get("handle") for line in listed.values()})
-            result = {"today": _month(), "rules": CHECK_RULES, "gap": _gap(flag, abbreviations),
-                      "sources": [s for s in _fenced(sources) if s["handle"] in wanted]}
-        sent = _fitting(lines, RESULT_BYTES - wire(result))
+            quoted = [s for s in _fenced(sources) if s["handle"] in wanted]
+            rules = CHECK_RULES + LOCAL_CHECK_RULES * any(is_local(s["title"]) for s in quoted)
+            result = {"today": _month(), "rules": rules, "gap": _gap(flag, abbreviations), "sources": quoted}
+        sent = fitting(lines, RESULT_BYTES - wire(result))
         sources_too = "" if after else f"every source ({len(result['sources'])}) and "
         read = f"All of this before you answer: {sources_too}every line ({len(sent)}). From a script, print it uncut and stop there."
         if len(listed) < sum(map(len, parts.values())):
@@ -564,7 +623,7 @@ def start_check(
             last = sent[-1]["line"]
             return {"read": f"{read} This is not everything. Call check_gap_bundle again with after='{_place(row['id'], listed, last)}' for the "
                             f"lines that follow {last}. The turn you need for your answer comes with the last of them.", **result, "lines": sent}
-        return {"read": read, **_open_turn(tx, flag, "check", sources, row["id"]), **result, "lines": sent}
+        return {"read": read, **_open_turn(tx, flag, "check", references, row["id"]), **result, "lines": sent}
 
 
 def _lines(listed: dict[str, dict], given: frozenset[float | str]) -> list[dict]:
@@ -576,15 +635,6 @@ def _lines(listed: dict[str, dict], given: frozenset[float | str]) -> list[dict]
             lines[-1]["rests_on"] = [f"S{n}" for n in line["rests_on"]]
         if _unstated(line, given):
             lines[-1]["look"] = "No statement gives this number."
-    return lines
-
-
-def _fitting(lines: list[dict], room: int) -> list[dict]:
-    """As many lines as one result takes, and never none."""
-    for n, line in enumerate(lines):
-        room -= wire(line) + 1
-        if n and room < 0:
-            return lines[:n]
     return lines
 
 
@@ -644,8 +694,8 @@ def submit_check(
 ) -> tuple[dict, list[dict]]:
     """Returns the outcome and, for a bundle that passed or was sent back, what the director should hear about its sources."""
     with transaction(db, immediate=True) as tx:
-        row = _bundle(tx, flag)
-        if row is not None and row["status"] == "ready" and turn_references(tx, flag, "check", submission["turn"]):
+        row = _bundle(tx, flag, passed=True)
+        if row is not None and _bundle(tx, flag, passed=False) is None and turn_references(tx, flag, "check", submission["turn"]):
             if not _carries(row, submission):
                 raise ConflictError("already_passed", "This check was already answered and the bundle has passed. If something in it is wrong, build it again.")
             return {"status": "ready"}, _offered(json.loads(row["handles"]))  # The reply was lost, and the notes may be, too.
@@ -672,6 +722,7 @@ def submit_check(
         status = "held" if submission["missing"] else "unchecked" if submission["corrections"] else "ready"
         if status == "ready":
             _mark(lines, _given(sources))
+            tx.execute("DELETE FROM gap_bundles WHERE flag_id = ? AND status = 'ready'", (flag.id,))  # Only now the older one goes.
         tx.execute(
             "UPDATE gap_bundles SET status = ?, checked_at = ?, handles = ?, explanation = ?, flashcards = ?, podcast_script = ?,"
             " pronunciations = ? WHERE id = ?",
@@ -690,8 +741,8 @@ def submit_check(
 
 def ready_references(db: sqlite3.Connection, flag: flags.Flag) -> list[dict] | None:
     """The sections a ready bundle was built from, so the caller can recheck them. None if no bundle is ready."""
-    row = _bundle(db, flag)
-    return json.loads(row["handles"]) if row and row["status"] == "ready" else None
+    row = _bundle(db, flag, passed=True)
+    return json.loads(row["handles"]) if row else None
 
 
 def _resting(bundle: dict) -> str:
@@ -713,14 +764,13 @@ def _shown(line: dict) -> dict:
 
 
 def read(db: sqlite3.Connection, flag: flags.Flag, *, current: bool = True) -> dict:
-    """`current` is false when a source the bundle used was held, replaced or changed."""
-    row = _bundle(db, flag)
-    if row is None:
-        return {"status": "none"}
-    if row["status"] != "ready":
-        return {"status": "needs_check" if row["status"] == "unchecked" else "held"}
-    if not current:
-        return {"status": "outdated"}
+    """`current` is false when a source that the ready bundle used was held, replaced or changed."""
+    row = _bundle(db, flag, passed=True)
+    if row is None or not current:  # Then a newer one that is under way counts. No one goes on with it once the gap is cleared.
+        newer = _bundle(db, flag, passed=False)
+        if newer is not None and flag.status == "open":
+            return {"status": "needs_check" if newer["status"] == "unchecked" else "held"}
+        return {"status": "none" if row is None else "outdated"}
     bundle = {name: json.loads(row[name]) for name in ("explanation", "flashcards", "podcast_script")}
     return {
         "status": "ready",
@@ -738,8 +788,8 @@ def read(db: sqlite3.Connection, flag: flags.Flag, *, current: bool = True) -> d
 
 
 def ready_id(db: sqlite3.Connection, flag: flags.Flag) -> str | None:
-    row = _bundle(db, flag)
-    return row["id"] if row and row["status"] == "ready" else None
+    row = _bundle(db, flag, passed=True)
+    return row["id"] if row else None
 
 
 def spoken(db: sqlite3.Connection) -> set[str]:

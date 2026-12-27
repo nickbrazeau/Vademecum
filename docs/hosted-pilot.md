@@ -27,7 +27,7 @@ The launcher checks the local Python environment, builds the desk and starts the
 3. Find **Describe a comparison group** and choose **Add missing material**. Enter “Methods handout”, location “Section 4”, attribution “Original program handout” and the fictional passage “Write down the comparison group before discussing the exercise.” Confirm rights and **Save for review**. Review the passage and choose **Activate source**. The reference sheet now returns four expected results.
 4. In **Sources → Test a gap topic**, enter “Comparison group”. The new section is listed. This page looks up one topic. A resident's assistant names several words and may receive more sections.
 5. Open **New material**. The sample bundle reported that one source is out of date. The note is waiting without the resident or the question. **Stage on hold** turns it into a held source. **Dismiss** closes it.
-6. As the resident, open **Recall before feedback** and choose **Clear this gap**. The topic moves into **ArXive** when no open flag shares it. Reopen the question there. Its bundle is still attached.
+6. As the resident, open **Recall before feedback** and choose **Clear this gap**. The topic moves into **ArXive** when no open flag shares it. Its bundle can still be read, without the recording. Reopen the question there for the next step.
 7. As the director, put **North teaching seminar** on hold. As the resident, choose **Check for a study bundle**. The page now says **A source changed** and the bundle is no longer shown.
 8. In **Settings**, fill in **How you learn** and a podcast length. In **Improvement Map**, add a fictional report area and score. Only flags and report areas affect the map. The footer offers JSON export and confirmed workspace deletion.
 

@@ -438,6 +438,7 @@ def test_applying_every_migration_produces_the_expected_schema(tmp_path: Path) -
         "0024_gap_centered_learning",
         "0025_passage_reviews",
         "0026_gap_bundles",
+        "0027_rebuilt_bundles",
     ]
     assert _tables(connection) == EXPECTED_TABLES
     for table, columns in EXPECTED_COLUMNS.items():
@@ -487,7 +488,7 @@ def test_upgrade_preserves_existing_notes_flags_and_confidence(
     # Reopen as startup does, apply forward-only migrations, and verify repeat startup.
     connection = connect(database)
     applied = apply_migrations(connection)
-    assert applied[-1] == "0026_gap_bundles"
+    assert applied[-1] == "0027_rebuilt_bundles"
     assert apply_migrations(connection) == []
     for name in tables:
         assert [tuple(row) for row in connection.execute(f"SELECT * FROM {name}")] == before[name]
@@ -589,6 +590,40 @@ def test_a_library_in_use_gains_readings_and_keeps_its_open_notes(tmp_path: Path
     for half in (("r2", None, "", None), ("r3", "sound", "", "2026"), ("r4", "sound", "Dr. Reader", None), ("r5", "fine", "Dr. Reader", "2026")):
         with pytest.raises(sqlite3.IntegrityError):  # A reading has a verdict, a reader and a date, or belongs to a sample.
             db.execute(read, half)
+
+
+def test_a_bundle_in_any_state_is_kept_and_a_gap_may_then_have_a_newer_one(tmp_path: Path) -> None:
+    before = tmp_path / "before"
+    before.mkdir()
+    for migration in discover():
+        if migration.version < 27:
+            (before / migration.path.name).write_bytes(migration.path.read_bytes())
+    db = connect(tmp_path / "db.sqlite3")
+    apply_migrations(db, before)
+    for state in ("unchecked", "ready", "held"):
+        db.execute("INSERT INTO knowledge_gap_flags VALUES (?, 'Which dose?', NULL, NULL, 'open', '2026', '2026', NULL)", (f"kgf_{state}",))
+        db.execute("INSERT INTO gap_bundles VALUES (?, ?, 'hash', '[1]', '[2]', '[3]', '[4]', '[5]', 7, ?, '2026-12', ?)",
+                   (f"bundle_{state}", f"kgf_{state}", state, None if state == "unchecked" else "2027-01"))
+    kept = lambda: [dict(row) for row in db.execute("SELECT * FROM gap_bundles ORDER BY rowid")]
+    old = kept()
+
+    assert apply_migrations(db) == ["0027_rebuilt_bundles"]
+    assert kept() == old and len(old) == 3
+    # A gap has one bundle that passed and one that did not. Never two of a kind, and never one without its gap.
+    def add(name: str, gap: str, state: str) -> None:
+        db.execute("INSERT INTO gap_bundles (id, flag_id, flag_hash, handles, explanation, flashcards, podcast_script, podcast_minutes, status, created_at)"
+                   " VALUES (?, ?, 'hash', '[]', '[]', '[]', '[]', 5, ?, '2027')", (name, gap, state))
+
+    for state, twin, other in (("unchecked", "held", "ready"), ("ready", "ready", "unchecked"), ("held", "unchecked", "ready")):
+        with pytest.raises(sqlite3.IntegrityError):
+            add("bundle_twin", f"kgf_{state}", twin)
+        add(f"bundle_newer_{state}", f"kgf_{state}", other)
+    with pytest.raises(sqlite3.IntegrityError):
+        add("bundle_lost", "kgf_none", "ready")
+    db.execute("DELETE FROM knowledge_gap_flags WHERE id <> 'kgf_ready'")
+    assert [row["id"] for row in kept()] == ["bundle_ready", "bundle_newer_ready"]
+    assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    db.close()
 
 
 def test_migration_filenames_are_well_formed() -> None:

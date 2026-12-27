@@ -126,7 +126,7 @@ async def test_request_urls_are_not_logged_by_the_http_client(
     with caplog.at_level(logging.DEBUG):
         await mcp_client.call_tool("list_flags", {"status": "open", "limit": 7})
     assert "HTTP Request:" not in caplog.text
-    assert "limit=7" not in caplog.text
+    assert "status=open" not in caplog.text
 
 
 # --- the documents ------------------------------------------------------------

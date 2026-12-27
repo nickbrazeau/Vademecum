@@ -203,10 +203,11 @@ def save_profile(payload: Profile, connection: Workspace) -> dict:
 
 @resident.get("/flags/{flag_id}/bundle")
 def read_bundle(flag_id: str, connection: Workspace, common: Program, site: Site, own: Own, voice: Voice) -> dict:
-    flag = bundles.require_flag(connection, flag_id)
+    """The bundle of a cleared gap can be read again on the same terms. Its recording went with the clearing."""
+    flag = flags.get_flag(connection, flag_id)
     found = shown(connection, common, site, flag)
     if found["status"] == "ready":
-        found["podcast"]["audio"] = voice.state(own.data_dir, bundles.ready_id(connection, flag))
+        found["podcast"]["audio"] = voice.state(own.data_dir, bundles.ready_id(connection, flag)) if flag.status == "open" else "unavailable"
     return found
 
 

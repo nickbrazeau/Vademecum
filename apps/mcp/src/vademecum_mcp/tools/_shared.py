@@ -11,6 +11,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import ValidationError
 
+from vademecum.storage.common import RESULT_BYTES, fitting
+
 from ..api_client import ApiError
 
 T = TypeVar("T")
@@ -58,3 +60,10 @@ def once(result: dict[str, Any]) -> str:
 def listing(items: list[Any], **extra: Any) -> dict[str, Any]:
     """A list, as an object: structured output wants a top-level object."""
     return {"count": len(items), "items": items, **extra}
+
+
+def newest(items: list[Any], limit: int | None = None) -> str:
+    """As many of the newest as one result holds, and how many older ones there are. The list comes with the newest first."""
+    shown = fitting(items[:limit], RESULT_BYTES - 100)
+    older = len(items) - len(shown)
+    return once(listing(shown, **({"older_not_shown": older} if older else {})))

@@ -1,5 +1,7 @@
 """Exercise actual invitation, OAuth, gateway, operator and resident boundaries."""
 
+import json
+import re
 import shutil
 import sqlite3
 from contextlib import aclosing, asynccontextmanager, closing
@@ -16,6 +18,7 @@ from tests.test_mcp_tenancy import Assistant, _payload, sign_up as register_assi
 from vademecum import pilot
 from vademecum.app import create_app
 from vademecum.config import Settings
+from vademecum.storage.common import wire
 from vademecum.tenancy import SharedStoreResolver
 from vademecum_mcp.api_client import TOKEN_HEADER, ApiClient
 from vademecum_mcp.auth.store import AccessStore
@@ -83,12 +86,12 @@ async def open_view(browser):
     browser.headers["X-Vademecum-View"] = access.headers["x-vademecum-view"]
 
 
-async def publish(director):
+async def publish(director, title="Seminar", body="First record a prediction, then check it."):
     await open_view(director)
     reply = await director.post("/api/director/sources", headers=ORIGIN, json={
-        "title": "Seminar", "source_kind": "note", "license": "institution_owned",
+        "title": title, "source_kind": "note", "license": "institution_owned",
         "attribution": "Faculty teaching team", "rights_confirmed": True,
-        "chunks": [{"locator": "Page 2", "body": "First record a prediction, then check it."}],
+        "chunks": [{"locator": "Page 2", "body": body}],
     })
     assert reply.status_code == 201
     item = reply.json()
@@ -263,7 +266,8 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     assert (await assistant.call("clear_gap", {"flag_id": flag["id"]}))["cleared"]
     assert (await assistant.call("list_learning_events"))["count"] == 1
     assert (await assistant.call("app_request", {"method": "GET", "path": "/api/arxive"}))["body"]["entries"][0]["title"] == "prediction"
-    await assistant.call_expecting_error("get_gap_bundle", {"flag_id": flag["id"]})
+    assert (await assistant.call("get_gap_bundle", {"flag_id": flag["id"]}))["status"] == "ready"  # To read again, and no more.
+    await assistant.call_expecting_error("check_gap_bundle", {"flag_id": flag["id"]})
     # A resident's assistant cannot review proposals. A director's assistant can, and nothing else.
     await assistant.call_expecting_error("review_source_proposals")
     faculty = Assistant(web, token_for_director)
@@ -279,6 +283,80 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     done = await faculty.call("submit_source_proposal_review", verdict(verdict="accept"))
     assert (done["accepted"], done["rejected"], done["waiting"], done["totals"]["accepted"]) == (2, 0, 0, 2)
     await faculty.call_expecting_error("list_flags")
+
+
+async def test_no_result_is_longer_than_what_an_assistant_sees(hosted):
+    """A client that shows 40,000 bytes of one result cuts off the rest. Every text here is as long as it may be."""
+    web, store, _, _ = hosted
+    long = lambda length: ("Observe – " * (length // 10)).strip()  # Every tenth sign takes three bytes.
+    words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel"]
+
+    async def sent(assistant, name, **arguments):
+        result = _payload(await assistant.rpc("tools/call", {"name": name, "arguments": arguments}))["result"]
+        assert not result.get("isError"), result
+        text = result["content"][0]["text"]
+        assert len(text.encode()) + wire(result.get("structuredContent")) < 40_000, name  # Some go out twice.
+        return json.loads(text)
+
+    faculty = Assistant(web, (await register_assistant(web, store, "reviewer", PASSPHRASE))["access_token"])
+    resident = Assistant(web, (await register_assistant(web, store, "resident", PASSPHRASE))["access_token"])
+    enroll("reviewer", "director")
+    enroll("resident")
+    async with aclosing(await register_browser(web, store, "faculty")) as director:
+        enroll("faculty", "director")
+        for word in words:
+            await publish(director, title=f"{word} {long(190)}", body=f"{word} syndrome. {long(2900)}")
+    await faculty.connect()
+    await resident.connect()
+    await sent(resident, "set_learning_profile", preferences=long(1200), podcast_minutes=20)
+    assert (await sent(resident, "get_learning_profile"))["podcast_minutes"] == 20
+    flag = (await sent(resident, "flag_knowledge_gap", text=long(4000), topic=long(120)))["id"]
+    own = next((store.path.parents[1] / "learners").glob("*/vademecum.sqlite3"))
+    with closing(sqlite3.connect(own)) as db, db:
+        db.executemany("INSERT INTO knowledge_gap_flags (id, text, topic, created_at, updated_at) VALUES (?, ?, ?, ?, '')", [
+            (f"kgf_{n}", long(4000), long(120), f"2026-01-{n:02}") for n in range(1, 31)])
+        db.executemany("INSERT INTO learning_events (id, flag_id, event_type, outcome, created_at)"
+                       " VALUES (?, ?, 'review', 'completed', ?)", [(f"evt_{n:032}", flag, f"2026-{n:04}") for n in range(400)])
+        db.executemany("INSERT INTO board_scores (id, exam_name, score_label, taken_on, created_at) VALUES (?, ?, ?, ?, '')", [
+            (f"score_{n:032}", long(200), long(100), f"2026-{n:04}") for n in range(200)])
+
+    # The newest come first, and the result says how many more there are. A list that fits says nothing of the kind.
+    lists = {"list_flags": (31, flag), "list_learning_events": (400, f"evt_{399:032}"), "list_board_scores": (200, f"score_{199:032}")}
+    for name, (every, newest) in lists.items():
+        found = await sent(resident, name)
+        assert found["items"][0]["id"] == newest and found["count"] == len(found["items"]) > 5
+        assert found["count"] + found["older_not_shown"] == every
+    assert (await sent(resident, "list_flags", status="open", limit=2))["older_not_shown"] == 29
+    assert await sent(resident, "list_flags", status="addressed") == {"count": 0, "items": []}
+    assert await sent(resident, "list_learning_events", flag_id="kgf_1") == {"count": 0, "items": []}
+
+    material = (await sent(resident, "build_gap_bundle", flag_id=flag, words=words))["data"]
+    handles = [source["handle"] for source in material["sources"]] * 5
+    await sent(resident, "submit_gap_bundle", flag_id=flag, turn=material["turn"],
+               explanation=[{"text": long(700), "basis": "source", "handle": handle, "quote": long(500)} for handle in handles[:16]],
+               flashcards=[{"front": long(300), "back": long(700), "rests_on": [1]}] * 12,
+               podcast_script=[{"speaker": "A", "text": ("Electrocardiography – " * 54).strip(), "rests_on": [1]}] * 34,
+               outdated=[{"handle": handle, "note": f"{n} {long(390)}"} for n, handle in enumerate(handles[:20])])
+    part = (await sent(resident, "check_gap_bundle", flag_id=flag))["data"]
+    while "turn" not in part:
+        part = (await sent(resident, "check_gap_bundle", flag_id=flag, after=re.search(r"after='(.+?)'", part["read"])[1]))["data"]
+    done = await sent(resident, "submit_gap_bundle_check", flag_id=flag, turn=part["turn"], corrections=[], missing=[])
+    assert done == {"status": "ready"}
+
+    # The podcast's script is left out first, and the cards only if that is not enough. The result says where they are.
+    left_out = []
+    for shorter in (None, "explanation", "podcast_script"):
+        with closing(sqlite3.connect(own)) as db, db:
+            if shorter:
+                db.execute(f"UPDATE gap_bundles SET {shorter} = json_array(json_extract({shorter}, '$[0]'))")
+        bundle = await sent(resident, "get_gap_bundle", flag_id=flag)
+        parts = {"script": bundle["podcast"]["script"], "cards": bundle["flashcards"]}
+        left_out.append([name for name, part in parts.items() if "The resident's desk shows it" in part])
+    assert left_out == [["script", "cards"], ["script"], []]
+
+    while (batch := (await sent(faculty, "review_source_proposals"))["data"])["status"] != "empty":
+        await sent(faculty, "submit_source_proposal_review", turn=batch["turn"], verdicts=[
+            {"handle": proposal["handle"], "verdict": "accept"} for proposal in batch["proposals"]])
 
 
 async def test_a_failure_inside_a_tool_is_not_blamed_on_the_caller():

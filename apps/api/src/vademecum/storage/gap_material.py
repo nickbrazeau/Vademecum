@@ -296,7 +296,13 @@ def sources_for_words(db: sqlite3.Connection, site: str, flag: Flag, words: list
 
 
 def sources_by_reference(db: sqlite3.Connection, site: str, references: list[dict]) -> list[dict] | None:
-    """The same sections again, or None if any was held, replaced, changed or corrected since."""
+    """The same sections again, or None if any was held, replaced, changed or corrected since.
+
+    A bundle that brought a correction itself already says what holds now. The library accepting it changes nothing there.
+    """
+    def even(text: str) -> str:
+        return " ".join(text.split()).casefold()
+
     out, rows = [], []
     with transaction(db):
         for ref in references:
@@ -310,8 +316,11 @@ def sources_by_reference(db: sqlite3.Connection, site: str, references: list[dic
             rows.append(row)
         against = _added(db, site)[1]
         sent = {ref["document_id"] for ref in references}
-        if any(one not in sent and _anchor(db, site, one, 0) for row in rows for one in against(row["doc"], row["body"])):
-            return None
+        told = {(ref["document_id"], even(note)) for ref in references for note in ref.get("outdated", ())}
+        for row in rows:
+            late = (_anchor(db, site, one, 0) for one in against(row["doc"], row["body"]) if one not in sent)
+            if any(new and (row["doc"], even(new["body"])) not in told for new in late):
+                return None
     return out
 
 

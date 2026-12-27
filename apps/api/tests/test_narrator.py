@@ -8,6 +8,7 @@ import json
 import logging
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 from conftest import LOCAL_ORIGIN
@@ -28,7 +29,7 @@ from hosted import (
     submit,
     visibility,
 )
-from vademecum.model import narrate, speech
+from vademecum.model import narrate, narrator, speech
 from vademecum.model.narrator import Narrator
 
 READER = """
@@ -114,7 +115,7 @@ def test_a_checked_bundle_is_read_aloud_for_its_own_resident(desk, monkeypatch):
     assert desk.audio(flag) == "ready" and desk.listen(flag).status_code == 403
 
 
-@pytest.mark.parametrize("change", ["clear", "reword", "address", "delete", "rebuild"])
+@pytest.mark.parametrize("change", ["clear", "reword", "address", "delete"])
 def test_a_recording_goes_when_its_bundle_does(desk, change):
     pilot, h = desk.client, auth("learner")
     flag, other = make_flag(pilot), make_flag(pilot, topic="Another topic")
@@ -128,12 +129,44 @@ def test_a_recording_goes_when_its_bundle_does(desk, change):
         assert pilot.patch(flag, headers=h, json={"text": "Why does masking matter?"}).status_code == 200
     elif change == "address":
         assert pilot.patch(flag, headers=h, json={"status": "addressed"}).status_code == 200
-    elif change == "delete":
-        assert pilot.delete(flag, headers=h).status_code == 204
     else:
-        assert submit(pilot, flag, answer(start(pilot, flag).json())).status_code == 200
+        assert pilot.delete(flag, headers=h).status_code == 204
     assert len(desk.recordings()) == 1 and desk.audio(other) == "ready"
     assert desk.listen(flag).status_code in {404, 409}
+
+
+def test_a_recording_stays_until_a_newer_bundle_has_passed(desk):
+    pilot, flag = desk.client, make_flag(desk.client)
+    ready_bundle(pilot, flag)
+    until(lambda: desk.audio(flag) == "ready")
+    old, = desk.recordings()
+    assert submit(pilot, flag, answer(start(pilot, flag).json(), podcast_script=script(700))).json()["status"] == "needs_check"
+    assert desk.recordings() == [old] and desk.audio(flag) == "ready" and desk.listen(flag).status_code == 200
+    desk.pause()
+    assert check(pilot, flag).json() == {"status": "ready"}
+    assert desk.recordings() == [] and desk.audio(flag) == "preparing"
+    desk.go_on()
+    until(lambda: desk.audio(flag) == "ready")
+    assert len(desk.recordings()) == 1 and json.loads(desk.listen(flag).content)["lines"] == spoken_lines(script(700))
+
+
+def test_a_cleared_gap_is_read_again_without_a_recording(desk):
+    pilot, h, flag = desk.client, auth("learner"), make_flag(desk.client)
+    ready_bundle(pilot, flag)
+    until(lambda: desk.audio(flag) == "ready")
+    pilot.post(flag + "/clear", headers=h, json={})
+    assert desk.audio(flag) == "unavailable" and read(pilot, flag)["podcast"]["script"] == spoken_lines(script())
+    assert desk.listen(flag).status_code == 409 and not desk.recordings() and len(desk.started()) == 1  # No new one is made for it.
+    pilot.patch(flag, headers=h, json={"status": "open"})
+    until(lambda: desk.audio(flag) == "ready")
+
+
+def test_a_first_topic_keeps_the_recording(desk):
+    flag = make_flag(desk.client, topic=None)
+    ready_bundle(desk.client, flag)
+    until(lambda: desk.audio(flag) == "ready")
+    assert desk.client.patch(flag, headers=auth("learner"), json={"topic": "Trial design"}).status_code == 200
+    assert desk.listen(flag).status_code == 200 and len(desk.started()) == 1
 
 
 def test_a_held_source_silences_the_recording(desk):
@@ -188,6 +221,24 @@ def test_a_failed_reading_is_quiet_reported_and_not_repeated(desk, caplog, capfd
     assert "masking masking" not in caplog.text + out.out + out.err
     assert read(desk.client, flag)["podcast"]["script"] == spoken_lines(script())  # The words are still there to read.
     assert desk.audio(flag) == "unavailable" and len(desk.started()) == 1 and not desk.recordings()
+
+
+def test_a_failed_reading_is_tried_again_after_ten_minutes(desk, monkeypatch):
+    now = SimpleNamespace(monotonic=lambda: now.seconds, seconds=0.0)
+    monkeypatch.setattr(narrator, "time", now)
+    (desk.folder / "fail").touch()
+    flag = make_flag(desk.client)
+    ready_bundle(desk.client, flag)
+    for tries in (1, 2):
+        until(lambda: desk.audio(flag) == "unavailable")
+        now.seconds += 599
+        assert {desk.audio(flag) for _ in range(5)} == {"unavailable"} and len(desk.started()) == tries
+        now.seconds += 1
+        if tries == 2:
+            (desk.folder / "fail").unlink()
+        assert desk.audio(flag) == "preparing"
+    until(lambda: desk.audio(flag) == "ready")
+    assert len(desk.started()) == 3 and desk.listen(flag).status_code == 200
 
 
 def test_the_reader_never_repeats_the_script_in_an_error(monkeypatch, capsys, tmp_path):

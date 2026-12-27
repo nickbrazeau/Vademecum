@@ -88,6 +88,14 @@ def own_label(connection: sqlite3.Connection, topic: str) -> str:
     return next((row["topic"] for row in earlier if terminology.same(row["topic"]) == key), topic)
 
 
+def open_flag(connection: sqlite3.Connection, text: str, topic: str | None) -> Flag | None:
+    """The open flag with exactly this question and topic."""
+    row = connection.execute(
+        "SELECT * FROM knowledge_gap_flags WHERE status = 'open' AND text = ? AND topic IS ? ORDER BY created_at, id", (text, topic)
+    ).fetchone()
+    return _flag(row) if row else None
+
+
 def create_flag(
     connection: sqlite3.Connection,
     *,
