@@ -27,7 +27,7 @@ from . import app, build, bundles, dashboard, encyclopedia, folder, gaps, learni
 
 def register(mcp: MCPServer, api: ApiClient, settings: McpSettings | None = None) -> None:
     if settings is not None and settings.pilot_enabled:
-        app.register(mcp, api, pilot=True)
+        app.register(mcp, api, pilot=True, address=settings.resolve_public_url())
         gaps.register(mcp, api, pilot=True)
         learning.register(mcp, api, pilot=True)
         bundles.register(mcp, api)

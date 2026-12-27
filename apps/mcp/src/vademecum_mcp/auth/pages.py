@@ -70,8 +70,21 @@ def hidden(name: str, value: str) -> str:
     return f'<input type="hidden" name="{html.escape(name)}" value="{html.escape(value)}">'
 
 
-def learner_forms(action_path: str, hidden_fields: str, *, approve_label: str, register_label: str, deny: bool) -> str:
-    """Sign in, or register with an invite. Multi tenancy."""
+def learner_forms(
+    action_path: str, hidden_fields: str, *, approve_label: str, register_label: str, deny: bool,
+    typed: dict[str, str] | None = None, error: str = "",
+) -> str:
+    """Sign in, or register with an invite. Multi tenancy.
+
+    After a refusal the reason stands beside the form it is about, and what was typed is still
+    there. A passphrase never is.
+    """
+    typed = typed or {}
+    joining = typed.get("action") == "register"
+
+    def kept(name: str) -> str:
+        return f' value="{html.escape(typed[name][:200])}"' if typed.get(name) else ""
+
     decline = (
         '<button type="submit" name="action" value="deny" class="secondary" formnovalidate>Decline</button>'
         if deny
@@ -81,10 +94,11 @@ def learner_forms(action_path: str, hidden_fields: str, *, approve_label: str, r
 <form method="post" action="{action_path}" autocomplete="off">
   {hidden_fields}
   <h2>Sign in</h2>
+  {"" if joining else notice(error)}
   <label for="handle">Handle</label>
-  <input id="handle" name="handle" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
+  <input id="handle" name="handle" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"{kept("handle")}>
   <label for="passphrase">Passphrase</label>
-  <input id="passphrase" name="passphrase" type="password" autocomplete="current-password">
+  <input id="passphrase" name="passphrase" type="password" autocomplete="current-password"{" autofocus" if error and not joining else ""}>
   <div class="actions">
     <button type="submit" name="action" value="approve">{html.escape(approve_label)}</button>
     {decline}
@@ -93,12 +107,15 @@ def learner_forms(action_path: str, hidden_fields: str, *, approve_label: str, r
 <form method="post" action="{action_path}" autocomplete="off">
   {hidden_fields}
   <h2>First time here?</h2>
+  {notice(error) if joining else ""}
   <p class="muted">You need an invite code from the person who runs this Vademecum. They can also give you one if
   you lost your passphrase. Type the handle you already have with it.</p>
   <label for="invite">Invite code</label>
-  <input id="invite" name="invite" type="text" autocapitalize="none" spellcheck="false">
+  <input id="invite" name="invite" type="text" autocapitalize="none" spellcheck="false"{kept("invite")}{" autofocus" if error and joining else ""}>
   <label for="new_handle">Choose a handle</label>
-  <input id="new_handle" name="new_handle" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
+  <input id="new_handle" name="new_handle" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"
+   aria-describedby="handle-rule"{kept("new_handle")}>
+  <p class="muted" id="handle-rule">3 to 32 small letters or digits. It is a name for signing in. Nobody else on the desk sees it.</p>
   <label for="new_passphrase">Choose a passphrase (at least 12 characters)</label>
   <input id="new_passphrase" name="new_passphrase" type="password" autocomplete="new-password">
   <label for="new_passphrase_again">The same passphrase again</label>
@@ -130,7 +147,7 @@ def notice(error: str) -> str:
     return f'<p class="error" role="alert">{html.escape(error)}</p>' if error else ""
 
 
-def page(content: str, *, status: int = 200, raw: bool = False, headers: dict[str, str] | None = None) -> Response:
+def page(content: str, *, status: int = 200, raw: bool = False, headers: dict[str, str] | None = None, title: str = "") -> Response:
     inner = content if raw else f"<h1>Vademecum</h1><p>{html.escape(content)}</p>"
     document = f"""<!doctype html>
 <html lang="en">
@@ -138,7 +155,7 @@ def page(content: str, *, status: int = 200, raw: bool = False, headers: dict[st
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Vademecum</title>
+<title>{html.escape(title) + " · " if title else ""}Vademecum</title>
 <style>
 :root {{ color-scheme: light dark; --fg: #1d1d1f; --bg: #fbfbfa; --muted: #5c5c60; --accent: #2b5d8c;
   --line: #d9d9de; --error: #a52a2a; }}

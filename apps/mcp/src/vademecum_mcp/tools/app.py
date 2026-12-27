@@ -198,18 +198,20 @@ def _open_personal(mcp: MCPServer) -> None:
         }
 
 
-def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
+def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False, address: str = "") -> None:
     if pilot:
-        @mcp.tool(annotations=READ, meta=tool_meta(APP_URI, invoking="Opening Vademecum…", invoked="Vademecum"))
+        @mcp.tool(title="Open my study desk here", annotations=READ,
+                  meta=tool_meta(APP_URI, invoking="Opening Vademecum…", invoked="Vademecum"))
         async def open_vademecum(
             view: Literal["today", "tutor", "map", "arxive", "settings"] = "today",
         ) -> dict[str, Any]:
             """Open the resident desk here. Tool results become part of this conversation."""
-            return {"app": "vademecum", "view": view}
+            return {"app": "vademecum", "view": view, "in_browser": address}
     else:
         _open_personal(mcp)
 
     @mcp.tool(
+        title="Requests of the desk in this conversation",
         annotations=APP_ONLY,
         meta={"ui": {"visibility": ["app"]}, "openai/widgetAccessible": True},
     )

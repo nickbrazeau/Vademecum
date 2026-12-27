@@ -12,12 +12,12 @@ from ._shared import READ, WRITE, call, listing
 
 
 def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="See my learning plan", annotations=READ)
     async def get_learning_plan() -> dict[str, Any]:
         """Read the resident's own learning plan, including program-required items."""
         return await call(api.get("/api/learning-plan"))
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Add a goal to my plan", annotations=WRITE)
     async def add_learning_plan_item(
         title: Annotated[str, Field(min_length=1, max_length=300)],
         description: Annotated[str, Field(max_length=2000)] = "",
@@ -29,7 +29,7 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
             {"title": title, "description": description, "due_on": due_on},
         ))
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Change a goal in my plan", annotations=WRITE)
     async def update_learning_plan_item(
         item_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")],
         title: Annotated[str | None, Field(min_length=1, max_length=300)] = None,
@@ -89,7 +89,7 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
 
 
 def _history(mcp: MCPServer, api: ApiClient) -> None:
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="See my learning history", annotations=READ)
     async def list_learning_events(
         flag_id: Annotated[str | None, Field(max_length=64)] = None,
     ) -> dict[str, Any]:
@@ -97,13 +97,13 @@ def _history(mcp: MCPServer, api: ApiClient) -> None:
         events = await call(api.get("/api/learning-events", params={"flag_id": flag_id}))
         return listing(events)
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="See my board scores", annotations=READ)
     async def list_board_scores() -> dict[str, Any]:
         """Read recorded board-exam outcomes."""
         scores = await call(api.get("/api/board-scores"))
         return listing(scores)
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save a board score", annotations=WRITE)
     async def record_board_score(
         exam_name: Annotated[str, Field(min_length=1, max_length=200)],
         score_value: Annotated[float | None, Field(ge=0, le=1000)] = None,

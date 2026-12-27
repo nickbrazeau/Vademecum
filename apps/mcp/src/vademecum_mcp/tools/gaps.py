@@ -69,7 +69,7 @@ def _personal(mcp: MCPServer, api: ApiClient) -> None:
 
 
 def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="See my gaps", annotations=READ)
     async def list_flags(
         status: Annotated[FlagStatus | None, Field(description="open or addressed; omit for both.")] = None,
         limit: Annotated[int, Field(ge=1, le=500)] = 50,
@@ -82,7 +82,7 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
         _personal(mcp, api)
         return
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save a gap", annotations=WRITE)
     async def flag_knowledge_gap(
         text: Annotated[str, Field(min_length=1, max_length=4000)],
         topic: Annotated[str | None, Field(min_length=1, max_length=120)] = None,
@@ -94,7 +94,7 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
         """
         return await call(api.post("/api/flags", {"text": text, "topic": topic}))
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Edit or reopen a gap", annotations=WRITE)
     async def update_flag(
         flag_id: Annotated[str, Field(pattern=r"^kgf_[A-Za-z0-9_-]{1,60}$")],
         text: Annotated[str | None, Field(min_length=1, max_length=4000)] = None,

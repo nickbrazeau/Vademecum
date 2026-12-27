@@ -38,6 +38,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from mcp.server.auth.provider import AuthorizationCode, AuthorizationParams
 from mcp.shared.auth import OAuthClientInformationFull
@@ -48,18 +49,26 @@ PENDING_TTL_SECONDS = 600
 CODE_TTL_SECONDS = 300
 INVITE_TTL_SECONDS = 7 * 86400
 
-# Five wrong passphrases in fifteen minutes lock a subject out for the rest
-# of that window. The subject is the owner in single tenancy and a handle in
-# multi, so one learner's mistakes lock nobody else out.
 # A passkey challenge lives this long and is used once (ADR 0036).
 PASSKEY_CHALLENGE_SECONDS = 300
 
+# Five wrong passphrases in fifteen minutes lock a subject out for the rest
+# of that window. The subject is the owner in single tenancy and a handle in
+# multi, so one learner's mistakes lock nobody else out.
 LOCKOUT_ATTEMPTS = 5
 LOCKOUT_WINDOW_SECONDS = 900
+
+# A handle is no secret, and whoever knows one must not be able to keep its owner out by guessing.
+# So the five count only for the network they came from, and this many lock the handle everywhere.
+HANDLE_ATTEMPTS = 50
 
 # One address may be a whole hospital, so it gets far more wrong attempts than one person does.
 ADDRESS_ATTEMPTS = 40
 MAX_ADDRESSES = 10_000
+
+# The answer to a renewal can be lost on the way. The assistant then asks again with the same
+# token, and that must not look like a theft. Later than this, it does.
+RENEW_AGAIN_SECONDS = 60
 
 # An assistant registers itself before anyone signs in, so anybody can register one. Of those
 # nobody has signed in through, only the newest are kept: a flood can neither fill the disk nor
@@ -107,7 +116,8 @@ CREATE TABLE IF NOT EXISTS tokens (
     expires_at INTEGER NOT NULL,
     revoked    INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
-    learner_id TEXT
+    learner_id TEXT,
+    renewed_at REAL
 );
 CREATE INDEX IF NOT EXISTS idx_tokens_family ON tokens (family_id);
 CREATE INDEX IF NOT EXISTS idx_tokens_learner ON tokens (learner_id);
@@ -160,6 +170,7 @@ ADDED_COLUMNS = (
     ("consent_attempts", "subject", "TEXT NOT NULL DEFAULT 'owner'"),
     ("oauth_clients", "used", "INTEGER NOT NULL DEFAULT 1"),
     ("invites", "learner_id", "TEXT"),  # Whose passphrase the code replaces. Empty for someone new.
+    ("tokens", "renewed_at", "REAL"),   # When a refresh token was exchanged for its successor.
 )
 
 
@@ -187,6 +198,16 @@ class IssuedTokens:
 class Pending:
     client_id: str
     params: AuthorizationParams
+
+
+@dataclass(frozen=True)
+class Connection:
+    """One assistant that may use one person's workspace."""
+
+    id: str
+    name: str
+    site: str
+    last_used: str
 
 
 @dataclass(frozen=True)
@@ -280,15 +301,15 @@ class AccessStore:
 
     # --- lockout, per subject ------------------------------------------------
 
-    def lockout_remaining(self, subject: str = OWNER_SUBJECT) -> int:
+    def lockout_remaining(self, subject: str = OWNER_SUBJECT, *, attempts: int = LOCKOUT_ATTEMPTS) -> int:
         """Seconds until the consent page accepts another attempt, or 0."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT at FROM consent_attempts WHERE succeeded = 0 AND subject = ? AND at > ?"
                 " ORDER BY at DESC LIMIT ?",
-                (subject, time.time() - LOCKOUT_WINDOW_SECONDS, LOCKOUT_ATTEMPTS),
+                (subject, time.time() - LOCKOUT_WINDOW_SECONDS, attempts),
             ).fetchall()
-        if len(rows) < LOCKOUT_ATTEMPTS:
+        if len(rows) < attempts:
             return 0
         oldest = rows[-1]["at"]
         return max(0, int(oldest + LOCKOUT_WINDOW_SECONDS - time.time()))
@@ -309,20 +330,30 @@ class AccessStore:
         """A failed sign-in by another means (a passkey): it counts towards the same lockout."""
         self._record_attempt(subject, False)
 
-    def address_lockout(self, address: str) -> int:
-        """Seconds until anyone at this address may try to sign in again, or 0."""
-        now = time.time()
+    def address_lockout(self, address: str, handle: str = "") -> int:
+        """Seconds until anyone at this address may try to sign in again, or to sign in as this person. Or 0."""
+        now, network, wait = time.time(), _network(address), 0
         with self._lock:
-            recent = [at for at in self._failures.get(_network(address), ()) if at > now - LOCKOUT_WINDOW_SECONDS]
-        return max(1, int(recent[0] + LOCKOUT_WINDOW_SECONDS - now)) if len(recent) >= ADDRESS_ATTEMPTS else 0
+            for key, attempts in ((network, ADDRESS_ATTEMPTS), (f"{network} {handle}", LOCKOUT_ATTEMPTS)):
+                recent = [at for at in self._failures.get(key, ()) if at > now - LOCKOUT_WINDOW_SECONDS][-attempts:]
+                if len(recent) == attempts:
+                    wait = max(wait, 1, int(recent[0] + LOCKOUT_WINDOW_SECONDS - now))
+        return wait
 
-    def record_address_failure(self, address: str) -> None:
+    def record_address_failure(self, address: str, handle: str = "") -> None:
         network = _network(address)
         with self._lock:
-            attempts = [*self._failures.pop(network, ()), time.time()]
-            self._failures[network] = attempts[-ADDRESS_ATTEMPTS:]      # Popped first, so the latest comes last.
+            for key in {network, f"{network} {handle}" if handle else network}:
+                attempts = [*self._failures.pop(key, ()), time.time()]
+                self._failures[key] = attempts[-ADDRESS_ATTEMPTS:]      # Popped first, so the latest comes last.
             while len(self._failures) > MAX_ADDRESSES:
                 del self._failures[next(iter(self._failures))]
+
+    def _forgive(self, handle: str) -> None:
+        """Someone chose a new passphrase. What was typed wrong before says nothing any more. Holds the lock."""
+        self._conn.execute("DELETE FROM consent_attempts WHERE subject = ?", (f"handle:{handle}",))
+        for key in [key for key in self._failures if key.endswith(f" {handle}")]:
+            del self._failures[key]
 
     # --- passkeys (ADR 0036) ---------------------------------------------------
 
@@ -464,7 +495,7 @@ class AccessStore:
                     "UPDATE learners SET passphrase = ?, last_sign_in = ? WHERE id = ?", (record, _now_iso(), learner_id)
                 )
                 self._conn.execute("UPDATE tokens SET revoked = 1 WHERE learner_id = ? AND revoked = 0", (learner_id,))
-                self._conn.execute("DELETE FROM consent_attempts WHERE subject = ?", (f"handle:{handle}",))
+                self._forgive(handle)
             elif known is not None:
                 raise InviteError("That handle is already taken. Choose another.")
             else:
@@ -532,7 +563,7 @@ class AccessStore:
             cursor = self._conn.execute(
                 "UPDATE tokens SET revoked = 1 WHERE learner_id = ? AND revoked = 0", (row["id"],)
             )
-            self._conn.execute("DELETE FROM consent_attempts WHERE subject = ?", (f"handle:{handle}",))
+            self._forgive(handle)
             self._conn.commit()
             return int(cursor.rowcount)
 
@@ -761,16 +792,71 @@ class AccessStore:
             )
             self._conn.commit()
 
+    def renew(self, token: str) -> bool:
+        """Take a refresh token out of play for its successor. False when it was used before: a sign of theft.
+
+        A second request with the same token is honoured for a minute, and only while the
+        connection is alive. One that was ended stays ended.
+        """
+        digest, now = _hash(token), time.time()
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            row = self._conn.execute(
+                "SELECT family_id, revoked, renewed_at FROM tokens WHERE token_hash = ? AND kind = 'refresh'", (digest,)
+            ).fetchone()
+            if row is None:
+                return False
+            if not row["revoked"]:
+                self._conn.execute("UPDATE tokens SET revoked = 1, renewed_at = ? WHERE token_hash = ?", (now, digest))
+                return True
+            alive = self._conn.execute(
+                "SELECT 1 FROM tokens WHERE family_id = ? AND kind = 'refresh' AND revoked = 0", (row["family_id"],)
+            ).fetchone()
+            if alive and row["renewed_at"] is not None and now - row["renewed_at"] < RENEW_AGAIN_SECONDS:
+                return True
+            self._conn.execute("UPDATE tokens SET revoked = 1 WHERE family_id = ?", (row["family_id"],))
+            return False
+
     def revoke_family(self, family_id: str) -> None:
         with self._lock:
             self._conn.execute("UPDATE tokens SET revoked = 1 WHERE family_id = ?", (family_id,))
             self._conn.commit()
 
-    def revoke_all(self) -> dict[str, int]:
-        """Every token gone, every client forgotten. Passphrases and learners stay."""
+    def connections(self, learner_id: str) -> list[Connection]:
+        """The assistants one person has let in, the last one used first. The desk is not one."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT t.family_id, max(t.created_at) AS last_used, c.info FROM tokens t"
+                " JOIN oauth_clients c ON c.client_id = t.client_id WHERE t.learner_id = ? GROUP BY t.family_id"
+                " HAVING sum(t.kind = 'refresh' AND t.revoked = 0 AND t.expires_at > ?) > 0"
+                " ORDER BY last_used DESC, t.family_id",
+                (learner_id, int(time.time())),
+            ).fetchall()
+        found = []
+        for row in rows:
+            info = json.loads(row["info"])
+            site = urlsplit(str((info.get("redirect_uris") or [""])[0])).hostname or ""
+            found.append(Connection(row["family_id"], str(info.get("client_name") or "An assistant")[:80], site, row["last_used"]))
+        return found
+
+    def end_connection(self, learner_id: str, connection_id: str) -> bool:
+        """Sign one of this person's own assistants out. Anything else is left as it is."""
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE tokens SET revoked = 1 WHERE learner_id = ? AND family_id = ? AND revoked = 0"
+                " AND client_id IN (SELECT client_id FROM oauth_clients)", (learner_id, connection_id))
+            self._conn.commit()
+            return cursor.rowcount > 0
+
+    def revoke_all(self, *, forget: bool = True) -> dict[str, int]:
+        """Every token gone. Passphrases and learners stay.
+
+        Forgetting the registrations as well makes everyone take the connection out of their
+        assistant and add it again, because it goes on using the registration it has.
+        """
         with self._lock:
             tokens = self._conn.execute("UPDATE tokens SET revoked = 1 WHERE revoked = 0").rowcount
-            clients = self._conn.execute("DELETE FROM oauth_clients").rowcount
+            clients = self._conn.execute("DELETE FROM oauth_clients").rowcount if forget else 0
             self._conn.execute("DELETE FROM pending_authorizations")
             self._conn.execute("DELETE FROM authorization_codes")
             self._conn.commit()
@@ -780,7 +866,7 @@ class AccessStore:
         now = int(time.time())
         with self._lock:
             active = self._conn.execute(
-                "SELECT COUNT(*) FROM tokens WHERE kind = 'refresh' AND revoked = 0 AND expires_at > ?",
+                "SELECT COUNT(DISTINCT family_id) FROM tokens WHERE kind = 'refresh' AND revoked = 0 AND expires_at > ?",
                 (now,),
             ).fetchone()[0]
             learners = self._conn.execute("SELECT COUNT(*) FROM learners WHERE disabled = 0").fetchone()[0]

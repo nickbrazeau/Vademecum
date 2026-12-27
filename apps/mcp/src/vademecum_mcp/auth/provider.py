@@ -22,7 +22,7 @@ from mcp.server.auth.provider import (
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
-from ..config import CONSENT_PATH, SCOPE
+from ..config import CONSENT_PATH, OFFLINE, SCOPE
 from .store import AccessStore
 
 REUSED_REFRESH = (
@@ -110,7 +110,7 @@ class OwnerAuthorizationServer:
             raise TokenError("invalid_target", "token requested for a different resource")
         # The learner the consent page signed in, carried by the code. None in
         # single tenancy, where the token is the owner's and needs no name.
-        return self._issue(client.client_id, family_id=None, learner_id=authorization_code.subject)
+        return self._issue(client.client_id, authorization_code.scopes, family_id=None, learner_id=authorization_code.subject)
 
     # --- refresh --------------------------------------------------------
 
@@ -140,11 +140,9 @@ class OwnerAuthorizationServer:
         record = self.store.load_token(refresh_token.token, "refresh", include_revoked=True)
         if record is None:
             raise TokenError("invalid_grant", "refresh token does not exist")
-        if record.revoked:
-            self.store.revoke_family(record.family_id)
+        if not self.store.renew(refresh_token.token):
             raise TokenError("invalid_grant", REUSED_REFRESH)
-        self.store.revoke_token(refresh_token.token)
-        return self._issue(client.client_id, family_id=record.family_id, learner_id=record.learner_id)
+        return self._issue(client.client_id, scopes, family_id=record.family_id, learner_id=record.learner_id)
 
     # --- verification ---------------------------------------------------
 
@@ -174,11 +172,12 @@ class OwnerAuthorizationServer:
     # --- helpers --------------------------------------------------------
 
     def _issue(
-        self, client_id: str, *, family_id: str | None, learner_id: str | None = None
+        self, client_id: str, asked: list[str], *, family_id: str | None, learner_id: str | None = None
     ) -> OAuthToken:
+        scopes = [SCOPE, OFFLINE] if OFFLINE in asked else [SCOPE]
         issued = self.store.issue_tokens(
             client_id=client_id,
-            scopes=[SCOPE],
+            scopes=scopes,
             resource=self.resource_url,
             access_ttl=self.access_ttl,
             refresh_ttl=self.refresh_ttl,
@@ -189,6 +188,6 @@ class OwnerAuthorizationServer:
             access_token=issued.access_token,
             token_type="Bearer",
             expires_in=issued.expires_in,
-            scope=SCOPE,
+            scope=" ".join(scopes),
             refresh_token=issued.refresh_token,
         )

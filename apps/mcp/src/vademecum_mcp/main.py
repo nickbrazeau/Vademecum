@@ -236,9 +236,13 @@ def _reset(settings: McpSettings, handle: str) -> int:
 def _revoke_all(settings: McpSettings) -> int:
     store = AccessStore(settings.access_db_path)
     try:
-        result = store.revoke_all()
+        # Residents would otherwise have to take Vademecum out of their assistant and add it again.
+        result = store.revoke_all(forget=not settings.pilot_enabled)
     finally:
         store.close()
+    if settings.pilot_enabled:
+        print(f"Revoked {result['tokens_revoked']} token(s). Everyone has to sign in again. Their passphrases are unchanged.")
+        return 0
     print(
         f"Revoked {result['tokens_revoked']} token(s) and removed {result['clients_removed']} "
         "client registration(s). Every assistant has to connect again. The passphrase is unchanged."

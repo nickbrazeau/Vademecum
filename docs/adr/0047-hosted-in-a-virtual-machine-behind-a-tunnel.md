@@ -56,6 +56,7 @@ Making the gateway public needed changes that a private one could do without. Ea
 | Checking passphrases could hold up the whole server | Two at a time, beside the server's other work |
 | The response time told which handles exist | Unknown handles take as long as known ones |
 | Wrong attempts were counted by handle only | Also by network address, in memory and never written down |
+| Someone who knew a handle could keep its owner out | Five wrong attempts lock a handle for the network they came from. Fifty lock it everywhere |
 | Pages carried no instructions for the browser | Nothing loads from elsewhere, and no other site can frame the desk |
 
 ### 6. The same software that was tested
@@ -110,7 +111,7 @@ The full workflow ran over HTTP against the machine with invented people: invita
 
 - **A laptop is not a server.** Closing the lid puts it to sleep. After an unplanned restart the disk stays locked until someone signs in to the Mac, and the desk stays down until then. This suits a first tester or two. It does not suit 150 residents.
 - [Funnel](https://tailscale.com/docs/features/tailscale-funnel) has bandwidth limits that the operator cannot change. The public name appears in public certificate lists.
-- Someone who knows a handle can keep it from signing in for 15 minutes at a time. People already signed in are not affected.
+- Someone who guesses at one handle from ten networks at once can keep it from signing in for 15 minutes at a time. People already signed in are not affected.
 - The director can open anything in the machine, records included. No interface offers it, but nothing technical prevents it. Residents should know that.
 - One person operates this. Nobody is alerted when it stops.
 - No institution has approved it. Duke's network, sign-in and records policies have not been applied.

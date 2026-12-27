@@ -38,11 +38,12 @@ declare global {
 }
 
 const PROTOCOL_VERSION = '2025-11-21'
-const INITIALIZE_TIMEOUT_MS = 4000
+const INITIALIZE_TIMEOUT_MS = 10_000
 
 let marked = false
 let kind: HostKind = 'none'
 let ready: Promise<HostKind> | null = null
+let greeting: Promise<unknown> | null = null
 let nextId = 1
 const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
 const themeListeners = new Set<(theme: 'light' | 'dark') => void>()
@@ -64,6 +65,7 @@ export function resetHost(): void {
   marked = false
   kind = 'none'
   ready = null
+  greeting = null
   pending.clear()
   themeListeners.clear()
   resultListeners.clear()
@@ -144,8 +146,8 @@ function onMessage(event: MessageEvent): void {
 }
 
 /**
- * Find out which host this is. Resolves once; later calls return the same
- * answer. In a browser tab it is `none` and the app uses `fetch`.
+ * Find out which host this is. Once one has answered, later calls return the
+ * same answer. In a browser tab it is `none` and the app uses `fetch`.
  */
 export function detectHost(): Promise<HostKind> {
   if (ready !== null) return ready
@@ -162,17 +164,20 @@ export function detectHost(): Promise<HostKind> {
       return (kind = 'chatgpt')
     }
     if (window.parent === window) return (kind = 'none')
-    window.addEventListener('message', onMessage)
-    const initialised = request('ui/initialize', {
-      protocolVersion: PROTOCOL_VERSION,
-      appInfo: { name: 'Vademecum', version: '1' },
-      appCapabilities: {}
-    })
+    if (greeting === null) {
+      window.addEventListener('message', onMessage)
+      greeting = request('ui/initialize', {
+        protocolVersion: PROTOCOL_VERSION,
+        appInfo: { name: 'Vademecum', version: '1' },
+        appCapabilities: {}
+      })
+    }
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), INITIALIZE_TIMEOUT_MS))
-    const answer = (await Promise.race([initialised, timeout])) as { hostContext?: { theme?: unknown } } | null
+    const answer = (await Promise.race([greeting, timeout])) as { hostContext?: { theme?: unknown } } | null
     if (answer === null) {
-      // No MCP Apps host answered. A frame that is not a host gets fetch, as a
-      // tab would; the request to the parent is harmless.
+      // No MCP Apps host answered yet. The next request looks again: a slow phone
+      // may answer later, and there is no other way to the server from a chat.
+      ready = null
       return (kind = 'none')
     }
     applyTheme(answer.hostContext?.theme)

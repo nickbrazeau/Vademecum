@@ -154,7 +154,10 @@ async def test_wrong_attempts_are_counted_by_address_and_the_address_is_never_wr
     async with at("203.0.113.9") as stranger, at("198.51.100.7") as elsewhere:
         for guess in ("someone", "another"):
             assert (await attempt(stranger, guess)).status_code == 200
-        assert (await attempt(stranger, "", action="register", invite="wrong")).status_code == 200
+        # A typing mistake is no guess at a secret. A hospital full of them locks nobody out.
+        for typed in ({"new_handle": "a b"}, {"new_handle": "newcomer", "new_passphrase": "one", "new_passphrase_again": "two"}):
+            assert (await attempt(stranger, "", action="register", invite="wrong", **typed)).status_code == 200
+        assert (await attempt(stranger, "", action="register", invite="wrong", new_handle="newcomer")).status_code == 200
         locked = await attempt(stranger, "reader")
         assert locked.status_code == 429 and COOKIE not in stranger.cookies
         assert (await attempt(elsewhere, "reader")).status_code == 303
@@ -234,3 +237,28 @@ async def test_signing_out_everywhere_ends_only_ones_own_sessions(gateway):  # n
     assert (await other.get("/api/flags")).status_code == 200
     for client in (one, other, second):
         await client.aclose()
+
+
+async def test_the_health_address_knows_when_the_records_cannot_be_reached(hosted, monkeypatch):  # noqa: F811
+    from vademecum_mcp import server
+    from vademecum_mcp.api_client import ApiClient, ApiError
+
+    web, asked, down = hosted[0], [], False
+    get = ApiClient.get
+
+    async def answer(self, path, **more):
+        asked.append(path)
+        if down:
+            raise ApiError("unreachable", "x", 503)
+        return await get(self, path, **more)
+
+    monkeypatch.setattr(ApiClient, "get", answer)
+    for _ in range(3):
+        assert (await web.get("/health")).json() == {"status": "ok"}
+    assert len(asked) <= 1                                       # However often a stranger asks.
+    monkeypatch.setattr(server, "HEALTH_SECONDS", 0)
+    down = True
+    reply = await web.get("/health")
+    assert reply.status_code == 503 and reply.json() == {"status": "unavailable"}
+    down = False
+    assert (await web.get("/health")).status_code == 200

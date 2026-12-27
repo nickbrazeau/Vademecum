@@ -93,10 +93,22 @@ def tool_meta(uri: str, *, invoking: str, invoked: str, callable_from_card: bool
 def register(mcp: MCPServer, *, domain: str | None = None, pilot: bool = False) -> None:
     if pilot:
         description = "Resident desk with Today, Tutor, Improvement Map, ArXive and Settings."
+        meta = _resource_meta(domain, description)
+        # Claude and ChatGPT each give a card a web address in a form of their own. Naming ours could stop the card.
+        meta["ui"].pop("domain", None)
 
-        @mcp.resource(APP_URI, name="Vademecum", description=description, mime_type=MIME_TYPE,
-                      meta=_resource_meta(domain, description))
+        @mcp.resource(APP_URI, name="Vademecum", description=description, mime_type=MIME_TYPE, meta=meta)
         def resident_desk() -> str:
+            return _read("app.html")
+
+        # After a release an assistant may still ask for the card at its address from before.
+        @mcp.resource(LEGACY_APP_URI, name="Vademecum (earlier address)", description=description, mime_type=MIME_TYPE, meta=meta)
+        def resident_desk_legacy() -> str:
+            return _read("app.html")
+
+        @mcp.resource("ui://vademecum/app-{version}.html", name="Vademecum (any build)", description=description,
+                      mime_type=MIME_TYPE, meta=meta)
+        def resident_desk_any(version: str) -> str:
             return _read("app.html")
         return
 

@@ -9,7 +9,9 @@ with a stricter policy of their own keep it.
 
 from __future__ import annotations
 
-from urllib.parse import urlsplit
+import base64
+import binascii
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
@@ -25,6 +27,7 @@ JSON_BYTES = 2 * 1024 * 1024           # one tool call, one bundle, one source
 UPLOAD_BYTES = 11 * 1024 * 1024        # a director's document, 10 MB at most, in its envelope
 UPLOAD_PATH = "/api/director/extract"
 TOO_MUCH = "That is more than this address accepts."
+TOKEN_PATHS = frozenset({"/token", "/revoke"})
 
 HEADERS = {
     "Content-Security-Policy": (
@@ -60,6 +63,8 @@ class Guard:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        if scope["path"] == MCP_PATH + "/":             # Pasted into an assistant with a slash at the end.
+            scope = {**scope, "path": MCP_PATH, "raw_path": MCP_PATH.encode()}
         sent = Headers(scope=scope)
         limit, taken = self.largest(scope["path"]), 0
         declared, refused = sent.get("content-length", ""), False
@@ -87,8 +92,53 @@ class Guard:
             await _refusal("Invalid Host header", 421)(scope, receive, dressed)
         elif limit is not None and declared.isdigit() and int(declared) > limit:
             await _refusal(TOO_MUCH, 413)(scope, receive, dressed)
+        elif scope["method"] == "POST" and scope["path"] in TOKEN_PATHS:
+            try:
+                scope, whole = await _named(scope, counted)
+            except HTTPException:
+                await _refusal(TOO_MUCH, 413)(scope, receive, dressed)
+            else:
+                await self.app(scope, whole, dressed)
         else:
             await self.app(scope, counted, dressed)
+
+
+async def _named(scope: Scope, receive: Receive) -> tuple[Scope, Receive]:
+    """The same request, with the assistant's own id in the form.
+
+    An assistant may give its id and secret in the header alone, and one without a secret may sign
+    out without mentioning one. Both are standard. The library refuses both, so they are filled in.
+    """
+    body, message = b"", {"more_body": True}
+    while message.get("more_body"):
+        message = await receive()
+        body += message.get("body", b"")
+    if message["type"] == "http.request":                       # Not when the assistant hung up halfway.
+        form, absent = parse_qs(body, keep_blank_values=True), {}
+        if b"client_id" not in form and (client := _in_header(Headers(scope=scope).get("authorization", ""))):
+            absent["client_id"] = client
+        if b"client_secret" not in form and scope["path"] == "/revoke":
+            absent["client_secret"] = ""
+        if absent:
+            body = b"&".join(filter(None, (body, urlencode(absent).encode())))
+            scope = {**scope, "headers": [pair for pair in scope["headers"] if pair[0] != b"content-length"]
+                     + [(b"content-length", str(len(body)).encode())]}
+        message = {"type": "http.request", "body": body}
+    once = iter([message])
+
+    async def whole() -> Message:
+        return next(once, None) or await receive()
+
+    return scope, whole
+
+
+def _in_header(authorization: str) -> str:
+    kind, _, given = authorization.partition(" ")
+    try:
+        pair = base64.b64decode(given, validate=True).decode() if kind.lower() == "basic" else ""
+    except (binascii.Error, UnicodeDecodeError):
+        return ""
+    return unquote(pair.partition(":")[0])
 
 
 def _refusal(text: str, status: int) -> PlainTextResponse:

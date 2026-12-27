@@ -10,6 +10,7 @@ with the process.
 
 from __future__ import annotations
 
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -30,9 +31,11 @@ from .api_client import ApiClient, ApiError
 from .auth import consent
 from .auth.provider import OwnerAuthorizationServer
 from .auth.store import AccessStore
-from .config import MCP_PATH, SCOPE, McpSettings
+from .config import MCP_PATH, OFFLINE, SCOPE, McpSettings
 from .guard import Guard
 from .tools._shared import refusal
+
+HEALTH_SECONDS = 10
 
 # What the host model reads before it uses any tool. The first sentences carry
 # the boundaries; everything after is how the tools fit together.
@@ -143,7 +146,7 @@ def auth_settings(public_url: str) -> AuthSettings:
         required_scopes=[SCOPE],
         validate_token_resource=True,
         client_registration_options=ClientRegistrationOptions(
-            enabled=True, valid_scopes=[SCOPE], default_scopes=[SCOPE]
+            enabled=True, valid_scopes=[SCOPE, OFFLINE], default_scopes=[SCOPE, OFFLINE]
         ),
         revocation_options=RevocationOptions(enabled=True),
     )
@@ -167,9 +170,13 @@ def allowed_hosts(public_url: str, mcp_port: int) -> frozenset[str]:
     return frozenset(host for host in hosts if host)
 
 
-def transport_security(public_url: str, mcp_port: int) -> TransportSecuritySettings:
-    """The SDK's own rebinding check for ``/mcp``, fed the same allowlist."""
-    origins = {public_url, "http://127.0.0.1:*", "http://localhost:*"}
+def transport_security(public_url: str, mcp_port: int, assistants: frozenset[str] = frozenset()) -> TransportSecuritySettings:
+    """The SDK's own rebinding check for ``/mcp``, fed the same allowlist.
+
+    An assistant's own site may name itself as the origin of its requests. That opens nothing:
+    each request still needs the token of someone who let that assistant in.
+    """
+    origins = {public_url, "http://127.0.0.1:*", "http://localhost:*"} | {f"https://{host}" for host in assistants}
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=sorted(allowed_hosts(public_url, mcp_port)),
@@ -197,10 +204,23 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
     )
     consent.register(mcp, store, tenancy=settings.tenancy, public_url=public_url, pilot=settings.pilot_enabled)
 
+    asked, answered = 0.0, True
+
     @mcp.custom_route("/health", methods=["GET"], include_in_schema=False)
     async def health(request: Request) -> Response:
         # Not the version: nothing about this copy is said to someone not signed in (ADR 0036).
-        return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
+        # A hosted copy is only well when the records can be opened. However often a stranger
+        # asks here, the records service is asked once in ten seconds.
+        nonlocal asked, answered
+        if settings.pilot_enabled and time.monotonic() - asked > HEALTH_SECONDS:
+            asked = time.monotonic()
+            try:
+                await api.get("/api/health")
+                answered = True
+            except ApiError:
+                answered = False
+        status, code = ("ok", 200) if answered else ("unavailable", 503)
+        return JSONResponse({"status": status}, status_code=code, headers={"Cache-Control": "no-store"})
 
     # The desk: sign-in, the proxied API, the sync passthrough and the web app
     # at the root (ADR 0011; in single tenancy behind the owner's passphrase,
@@ -229,7 +249,8 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
 
     inner = mcp.streamable_http_app(
         streamable_http_path=MCP_PATH,
-        transport_security=transport_security(public_url, settings.mcp_port),
+        transport_security=transport_security(
+            public_url, settings.mcp_port, settings.assistant_hosts() if settings.pilot_enabled else frozenset()),
         host="127.0.0.1",
     )
 

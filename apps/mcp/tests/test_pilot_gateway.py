@@ -167,6 +167,14 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
         "review_source_proposals", "submit_source_proposal_review",
     }
     assert all(tool["inputSchema"]["additionalProperties"] is False for tool in tools)
+    # What a resident is shown when their assistant asks to use one, and whether it has to ask each time.
+    assert all(tool["title"] and "_" not in tool["title"] for tool in tools)
+    assert {tool["name"] for tool in tools if not tool["annotations"]["readOnlyHint"]} == {
+        "flag_knowledge_gap", "update_flag", "add_learning_plan_item", "update_learning_plan_item", "record_board_score",
+        "app_request", "set_learning_profile", "submit_gap_bundle", "submit_gap_bundle_check", "clear_gap",
+        "submit_source_proposal_review",
+    }
+    assert not any(tool["annotations"]["destructiveHint"] or tool["annotations"]["openWorldHint"] for tool in tools)
     assert (await assistant.call("open_vademecum", {"view": "arxive"}))["view"] == "arxive"
     for path in ("/api/workspace/export", "/api/director/sources", "/api/flags/../director", "/api/piles", "/api/today"):
         result = await assistant.call("app_request", {"method": "GET", "path": path})

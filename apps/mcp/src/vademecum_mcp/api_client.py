@@ -46,6 +46,8 @@ TIMED_OUT = (
     "was in progress it may still complete; check its status before retrying."
 )
 UNEXPECTED = "Vademecum on Source answered in a way this tool could not use."
+# A resident has no Source to look at and nothing to start. The request may have been carried out.
+HOSTED = "Vademecum is not answering right now. Check what was saved, then try again in a few minutes."
 TOO_LARGE = "That file is larger than a tool result can carry. Open it in the web app instead."
 # A picture stored by intake is at most 6 MB; a schematic at most 512 KB.
 MAX_FILE_BYTES = 8 * 1024 * 1024
@@ -96,6 +98,7 @@ class ApiClient:
         # there, which is to start it again. Called at most once per request,
         # then the request is retried once.
         self.recover: Callable[[], Awaitable[None]] | None = None
+        self.hosted = False
 
     @property
     def base_url(self) -> str:
@@ -108,6 +111,11 @@ class ApiClient:
     def require_pilot(self) -> None:
         """Keep both tool calls and streamed requests bound to the hosted profile."""
         self._client.headers["X-Vademecum-Profile"] = "hosted-pilot"
+        self.hosted = True
+
+    def _no_answer(self, code: str = "unreachable") -> ApiError:
+        personal = TIMED_OUT if code == "timeout" else UNREACHABLE
+        return ApiError(code, HOSTED if self.hosted else personal, 0)
 
     async def forward(
         self,
@@ -130,7 +138,7 @@ class ApiClient:
         try:
             response = await self._client.send(upstream_request, stream=True)
         except httpx.HTTPError as exc:
-            raise ApiError("unreachable", UNREACHABLE, 0) from exc
+            raise self._no_answer() from exc
         return Upstream(
             status=response.status_code,
             headers={name.lower(): value for name, value in response.headers.items()},
@@ -188,20 +196,20 @@ class ApiClient:
         try:
             response = await self._client.request(method, path, **kwargs)
         except httpx.TimeoutException as exc:
-            raise ApiError("timeout", TIMED_OUT, 0) from exc
+            raise self._no_answer("timeout") from exc
         except httpx.HTTPError as exc:
             if self.recover is None:
-                raise ApiError("unreachable", UNREACHABLE, 0) from exc
+                raise self._no_answer() from exc
             try:
                 await self.recover()
                 response = await self._client.request(method, path, **kwargs)
             except httpx.TimeoutException as again:
-                raise ApiError("timeout", TIMED_OUT, 0) from again
+                raise self._no_answer("timeout") from again
             except Exception as again:  # noqa: BLE001 - recovery failed; say so plainly
-                raise ApiError("unreachable", UNREACHABLE, 0) from again
+                raise self._no_answer() from again
         if raw and response.is_success:
             return response
-        return _decode(response)
+        return _decode(response, HOSTED if self.hosted else UNEXPECTED)
 
 
 def _clean(params: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -216,7 +224,7 @@ def _counted(field: str) -> str:
     return " ".join(str(int(part) + 1) if part.isdigit() else part for part in field.split("."))
 
 
-def _decode(response: httpx.Response) -> Any:
+def _decode(response: httpx.Response, unexpected: str) -> Any:
     if response.status_code == 204:
         return None
     try:
@@ -225,7 +233,7 @@ def _decode(response: httpx.Response) -> Any:
         body = None
     if response.is_success:
         return body
-    code, message = "error", UNEXPECTED
+    code, message = "error", unexpected
     if isinstance(body, dict):
         error = body.get("error")
         if isinstance(error, dict):

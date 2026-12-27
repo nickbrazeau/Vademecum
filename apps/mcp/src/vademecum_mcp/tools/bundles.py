@@ -79,7 +79,7 @@ class Verdict(_Strict):
 
 
 def register(mcp: MCPServer, api: ApiClient) -> None:
-    @mcp.tool(annotations=WRITE, structured_output=False)
+    @mcp.tool(title="Directors: read notes on outdated sources", annotations=READ, structured_output=False)
     async def review_source_proposals() -> str:
         """Program directors only. Returns up to eight machine-written notes that a program
         source is out of date, each beside the source it is about. You are the second
@@ -89,7 +89,7 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         result = await call(api.post("/api/director/proposals/review/start", {}))
         return once({"notice": NOTICE, "data": result})
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Directors: decide the notes on outdated sources", annotations=WRITE)
     async def submit_source_proposal_review(
         turn: Turn, verdicts: Annotated[list[Verdict], Field(max_length=8)],
     ) -> dict[str, Any]:
@@ -103,12 +103,12 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
             "turn": turn, "verdicts": [v.model_dump() for v in verdicts],
         }))
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="See how I like to learn", annotations=READ)
     async def get_learning_profile() -> dict[str, Any]:
         """How this resident likes to learn and how long their podcasts should run."""
         return await call(api.get("/api/learner-profile"))
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save how I like to learn", annotations=WRITE)
     async def set_learning_profile(
         preferences: Annotated[str, Field(max_length=1200, description="In the resident's own words. No patient details.")],
         podcast_minutes: Annotated[int, Field(ge=2, le=20)] = 5,
@@ -116,7 +116,7 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         """Save learning preferences only when the resident states them."""
         return await call(api.put("/api/learner-profile", {"preferences": preferences, "podcast_minutes": podcast_minutes}))
 
-    @mcp.tool(annotations=WRITE, structured_output=False)
+    @mcp.tool(title="Read the library for a gap", annotations=READ, structured_output=False)
     async def build_gap_bundle(
         flag_id: FlagId,
         words: Annotated[list[Annotated[str, Field(min_length=1, max_length=80)]], Field(min_length=5, max_length=20, description=(
@@ -132,7 +132,7 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         result = await call(api.post(f"/api/flags/{flag_id}/bundle/start", {"words": words}))
         return once({"notice": NOTICE, "data": result})
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save a study bundle", annotations=WRITE)
     async def submit_gap_bundle(
         flag_id: FlagId, turn: Turn,
         explanation: Annotated[list[Statement], Field(min_length=2, max_length=16)],
@@ -154,7 +154,7 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
             "pronunciations": [p.model_dump() for p in pronunciations], "outdated": [o.model_dump() for o in outdated],
         }))
 
-    @mcp.tool(annotations=WRITE, structured_output=False)
+    @mcp.tool(title="Read a study bundle again for its check", annotations=READ, structured_output=False)
     async def check_gap_bundle(
         flag_id: FlagId,
         after: Annotated[str, Field(pattern=r"^[SCP][1-9][0-9]{0,2}-[0-9a-f]{8}$", description=(
@@ -168,7 +168,7 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         result = await call(api.post(f"/api/flags/{flag_id}/bundle/check/start", {"after": after}))
         return once({"notice": NOTICE, "data": result})
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save the check of a study bundle", annotations=WRITE)
     async def submit_gap_bundle_check(
         flag_id: FlagId, turn: Turn,
         corrections: Annotated[list[Correction], Field(max_length=80, description=(
@@ -191,7 +191,7 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
             "outdated": [o.model_dump() for o in outdated], "pronunciations": [p.model_dump() for p in pronunciations],
         }))
 
-    @mcp.tool(annotations=READ, structured_output=False)
+    @mcp.tool(title="Show a checked study bundle", annotations=READ, structured_output=False)
     async def get_gap_bundle(flag_id: FlagId) -> str:
         """The checked bundle for an open gap. Present it with its label: machine written
         and machine checked, not reviewed by faculty. Say which statements quote the program
@@ -201,7 +201,7 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         """
         return once(await call(api.get(f"/api/flags/{flag_id}/bundle")))
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Clear a gap", annotations=WRITE)
     async def clear_gap(flag_id: FlagId) -> dict[str, Any]:
         """Clear a gap only after the resident says to clear that gap. No feedback is required."""
         return await call(api.post(f"/api/flags/{flag_id}/clear", {}))

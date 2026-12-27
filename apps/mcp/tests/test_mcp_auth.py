@@ -18,6 +18,7 @@ import httpx
 import pytest
 from tests.mcp_support import MCP_ORIGIN, PASSPHRASE
 
+from vademecum_mcp.auth import store as store_module
 from vademecum_mcp.auth.store import LOCKOUT_ATTEMPTS, AccessStore
 from vademecum_mcp.server import build_http_app
 
@@ -326,7 +327,7 @@ async def test_a_token_for_another_resource_is_refused_at_authorize(web: httpx.A
     assert query["error"] == ["invalid_target"]
 
 
-async def test_refresh_rotates_and_reuse_signs_the_family_out(web: httpx.AsyncClient) -> None:
+async def test_refresh_rotates_and_reuse_signs_the_family_out(web: httpx.AsyncClient, monkeypatch) -> None:
     client, tokens = await obtain_tokens(web)
     form = {
         "grant_type": "refresh_token",
@@ -340,13 +341,18 @@ async def test_refresh_rotates_and_reuse_signs_the_family_out(web: httpx.AsyncCl
     assert fresh["refresh_token"] != tokens["refresh_token"]
     assert (await initialize(web, fresh["access_token"])).status_code == 200
 
-    # The old refresh token is presented again: a leak. Everything in the
-    # family is revoked, the fresh access token included.
+    # At once, the old refresh token may come again: the answer to the first request was lost.
+    again = await web.post("/token", data=form)
+    assert again.status_code == 200, again.text
+    assert (await initialize(web, fresh["access_token"])).status_code == 200
+
+    # Later it ends the connection. Everything in the family is revoked, the fresh access token included.
+    monkeypatch.setattr(store_module, "RENEW_AGAIN_SECONDS", 0)
     replay = await web.post("/token", data=form)
     assert replay.status_code == 400
     assert replay.json()["error"] == "invalid_grant"
-    assert (await initialize(web, fresh["access_token"])).status_code == 401
-    assert (await initialize(web, tokens["access_token"])).status_code == 401
+    for issued in (fresh, again.json(), tokens):
+        assert (await initialize(web, issued["access_token"])).status_code == 401
 
 
 async def test_revocation_endpoint_signs_a_connection_out(web: httpx.AsyncClient) -> None:

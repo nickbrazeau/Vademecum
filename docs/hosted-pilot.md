@@ -155,6 +155,6 @@ Run the automated recovery drill with isolated synthetic installations using
 apps/api/.venv/bin/python -m pytest -o addopts='' -q apps/mcp/tests/test_pilot_gateway.py -k offline_restore
 ```
 
-On an offline recovery copy only, set `VADEMECUM_DATA_DIR` to the restored directory and run `"$python_bin" -m vademecum_mcp revoke-all` before starting the gateway. This invalidates browser and assistant sessions and clears assistant client registrations. Verify that an old session is refused and sign in afresh. The local drill does not exercise an institution's backup service or its retention rules.
+On an offline recovery copy only, set `VADEMECUM_DATA_DIR` to the restored directory and run `"$python_bin" -m vademecum_mcp revoke-all` before starting the gateway. This ends every browser and assistant session. Assistants stay registered, so residents sign in again and do not have to add Vademecum anew. Verify that an old session is refused and sign in afresh. The local drill does not exercise an institution's backup service or its retention rules.
 
 On the hosted machine, `./scripts/host.sh backup --test` and `./scripts/host.sh restore` do these steps in order.

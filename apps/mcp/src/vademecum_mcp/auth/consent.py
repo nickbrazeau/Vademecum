@@ -31,7 +31,7 @@ from starlette.responses import RedirectResponse, Response
 
 from ..config import CONSENT_PATH
 from . import pages
-from .store import AccessStore, InviteError
+from .store import HANDLE_ATTEMPTS, INVALID_INVITE, AccessStore, InviteError
 
 logger = logging.getLogger("vademecum_mcp.consent")
 
@@ -72,9 +72,9 @@ HASHING = CapacityLimiter(2)
 async def identify(store: AccessStore, request: Request, form: dict[str, str]) -> tuple[str | None, str, int]:
     """Sign a learner in, or register one with an invite. The learner id, or what to say and its status."""
     registering = form.get("action") == "register"
-    handle = form.get("handle", "").strip().lower()
+    handle = "" if registering else form.get("handle", "").strip().lower()[:64]
     address = request.client.host if request.client else ""
-    remaining = max(store.address_lockout(address), 0 if registering else store.lockout_remaining(f"handle:{handle}"))
+    remaining = max(store.address_lockout(address, handle), store.lockout_remaining(f"handle:{handle}", attempts=HANDLE_ATTEMPTS))
     if remaining:
         logger.warning("sign_in_locked_out")
         return None, locked(remaining), 429
@@ -90,7 +90,8 @@ async def identify(store: AccessStore, request: Request, form: dict[str, str]) -
         if found is not None:
             return found, "", 200
         refusal = WRONG_LEARNER
-    store.record_address_failure(address)
+    if refusal in {WRONG_LEARNER, INVALID_INVITE}:  # A guess at a secret. A whole hospital's typing mistakes are none.
+        store.record_address_failure(address, handle)
     logger.info("registration_refused" if registering else "sign_in_refused")
     return None, refusal, 200
 
@@ -122,7 +123,8 @@ def register(
         params = pending.params
 
         def again(error: str, *, status: int = 200) -> Response:
-            return _form(store, request_id, pending.client_id, params.redirect_uri, multi=multi, error=error, status=status, passkey=party is not None, pilot=pilot)
+            return _form(store, request_id, pending.client_id, params.redirect_uri, multi=multi, error=error, status=status,
+                         passkey=party is not None, pilot=pilot, typed=form)
 
         if action == "deny":
             store.consume_pending(request_id)
@@ -187,6 +189,7 @@ def _form(
     status: int = 200,
     passkey: bool = False,
     pilot: bool = False,
+    typed: dict[str, str] | None = None,
 ) -> Response:
     client = store.get_client(client_id)
     name = html.escape((client.client_name if client and client.client_name else "").strip() or "An assistant")
@@ -198,9 +201,12 @@ def _form(
             CONSENT_PATH,
             hidden_fields,
             approve_label="Sign in and approve",
-            register_label="Create my workspace and approve",
+            register_label="Register and approve" if pilot else "Create my workspace and approve",
             deny=True,
+            typed=typed,
+            error=error,
         )
+        error = ""                               # Said beside the form it is about.
     else:
         credentials = pages.owner_form(CONSENT_PATH, hidden_fields)
         if passkey and store.passkeys():
@@ -229,4 +235,4 @@ assistant's conversation with its provider. {pages.BOUNDARY}</p>
 {pages.notice(error)}
 {credentials}
 """
-    return pages.page(body, status=status, raw=True, headers=headers)
+    return pages.page(body, status=status, raw=True, headers=headers, title="Connect an assistant")

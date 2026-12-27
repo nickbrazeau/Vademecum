@@ -15,7 +15,8 @@ from ..api_client import ApiError
 
 T = TypeVar("T")
 
-# Read-only: answers from the Mac, changes nothing, contacts nothing outside it.
+# Read-only: answers from the Mac, changes nothing, contacts nothing outside it. Handing out text to work
+# with is reading, too: the turn it opens changes nothing of the person's, and what comes back is a write.
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 # Writes a record on the Mac. Nothing leaves the machine.
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)

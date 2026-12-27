@@ -17,6 +17,8 @@ the place that knows what a token is -- serves the desk itself:
   never lands in this process's memory. Mutating requests must come from this
   origin, checked against ``Origin`` and ``Sec-Fetch-Site`` on top of the
   cookie's ``SameSite``.
+* ``/api/assistants`` is answered here: which assistants a person has let in,
+  and ending one. The API has no part in sign-ins.
 * The built web app is served at the root, with the shell as the fallback for
   client routes and a redirect to ``/login`` for a browser with no session.
 
@@ -27,9 +29,9 @@ from __future__ import annotations
 
 import hmac
 import logging
-import secrets
+from dataclasses import asdict
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from mcp.server import MCPServer
 from starlette.background import BackgroundTask
@@ -39,7 +41,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from .api_client import TOKEN_HEADER, ApiClient, ApiError
 from .auth import consent, pages, passkeys
 from .auth.store import OWNER_SUBJECT, AccessStore
-from .config import SCOPE
+from .config import MCP_PATH, SCOPE
 
 logger = logging.getLogger("vademecum_mcp.desk")
 
@@ -75,6 +77,7 @@ UNAUTHENTICATED = {
         "fields": [],
     }
 }
+GONE = {"error": {"code": "not_found", "message": "That assistant is not connected any more.", "fields": []}}
 CROSS_ORIGIN = {
     "error": {
         "code": "cross_origin",
@@ -98,9 +101,14 @@ def register(
     origin = public_url.rstrip("/").lower()
     single = tenancy == "single"
     secure = urlsplit(public_url).scheme == "https"
-    # A stale tab must never submit one person's draft under the next person's
-    # session. This per-login correlation value cannot be used as a credential.
-    view_key = secrets.token_bytes(32)
+
+    def view_of(learner_id: str | None) -> str:
+        """What ties an open tab to one person, so that it never submits their draft as the next person's.
+
+        It does not say who that is. It stays the same when they sign in again and after a restart of
+        the gateway, so a tab that was left open goes on with what was typed in it.
+        """
+        return hmac.digest((learner_id or "").encode(), b"desk view", "sha256").hex()
 
     def token_of(request: Request) -> str | None:
         """The desk token in the cookie, if it is live. Never logged."""
@@ -126,7 +134,19 @@ def register(
 
     party = passkeys.Party.of(public_url)
 
-    def login_page(error: str = "", *, status: int = 200) -> Response:
+    def arrived_by_link(request: Request) -> Response | None:
+        """Someone followed a link from their assistant or a mail.
+
+        The browser holds the session back on such a visit, so a signed-in resident would be asked to
+        sign in. This page opens the same address again, and that second visit comes from this site.
+        """
+        if request.headers.get("sec-fetch-site", "").lower() != "cross-site":
+            return None
+        again = "/" + quote(request.url.path.lstrip("/"))
+        return pages.page(
+            f'<h1>Vademecum</h1><p><a href="{again}">Open Vademecum</a></p>', raw=True, headers={"Refresh": f"0; url={again}"})
+
+    def login_page(error: str = "", *, status: int = 200, typed: dict[str, str] | None = None) -> Response:
         headers = None
         if single:
             # One learner, the owner (ADR 0017): Face ID once a passkey is added (ADR 0036),
@@ -140,10 +160,13 @@ def register(
                 headers = pages.PASSKEY_HEADERS
             lead = "Your Vademecum: Today, your sources, the Tutor, the Improvement Map and the Case Series."
         else:
-            form = pages.learner_forms(LOGIN_PATH, "", approve_label="Sign in", register_label="Create my workspace", deny=False)
+            form = pages.learner_forms(
+                LOGIN_PATH, "", approve_label="Sign in",
+                register_label="Register with an invitation" if pilot else "Create my workspace",
+                deny=False, typed=typed, error=error)
+            error = ""                       # Said beside the form it is about.
             lead = "Your desk: upload material, manage your sources, export or delete your workspace."
         if pilot:
-            form = pages.learner_forms(LOGIN_PATH, "", approve_label="Sign in", register_label="Register with an invitation", deny=False)
             lead = ("Your program verifies enrollment before opening your resident or director desk. "
                     "Your assistant’s tool results enter your conversation with that assistant.")
         else:
@@ -154,7 +177,7 @@ def register(
 {pages.notice(error)}
 {form}
 """
-        return pages.page(body, status=status, raw=True, headers=headers)
+        return pages.page(body, status=status, raw=True, headers=headers, title="Sign in")
 
     def session_learner(request: Request) -> str | None:
         token = token_of(request)
@@ -179,7 +202,7 @@ def register(
         if request.method == "GET":
             if token_of(request) is not None:
                 return RedirectResponse("/", status_code=303, headers=pages.SECURITY_HEADERS)
-            return login_page()
+            return arrived_by_link(request) or login_page()
         if not same_origin(request, origin):
             return login_page("That request did not come from this site.", status=403)
         raw = await request.form()
@@ -196,7 +219,7 @@ def register(
         else:
             learner_id, refusal, status = await consent.identify(store, request, form)
             if learner_id is None:
-                return login_page(refusal, status=status)
+                return login_page(refusal, status=status, typed=form)
         logger.info("desk_signed_in")
         return set_session(RedirectResponse("/", status_code=303, headers=pages.SECURITY_HEADERS), mint(learner_id))
 
@@ -363,25 +386,53 @@ def register(
         passed.setdefault("cache-control", "no-store")
         return StreamingResponse(upstream.body, status_code=upstream.status, headers=passed, background=BackgroundTask(upstream.aclose))
 
-    # --- the API, proxied ----------------------------------------------------------
+    def admitted(request: Request, *, first: bool = False) -> str | Response:
+        """The session's token, or the refusal.
 
-    @mcp.custom_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
-    async def proxy(request: Request) -> Response:
+        Only the first screen may ask without saying whose tab it is. Everything personal and
+        everything of the program has to belong to that same person.
+        """
         token = token_of(request)
         if token is None:
             return JSONResponse(UNAUTHENTICATED, status_code=401, headers={"Cache-Control": "no-store"})
         if request.method in MUTATING and not same_origin(request, origin):
             logger.info("desk_cross_origin_refused")
             return JSONResponse(CROSS_ORIGIN, status_code=403, headers={"Cache-Control": "no-store"})
+        presented = request.headers.get("x-vademecum-view")
+        if pilot and presented != view_of(session_learner(request)) and (presented is not None or not first):
+            return JSONResponse(UNAUTHENTICATED, status_code=401, headers={"Cache-Control": "no-store"})
+        return token
+
+    # --- the assistants someone has let in. The sign-ins are here, not in the API ----------
+
+    @mcp.custom_route("/api/assistants", methods=["GET"], include_in_schema=False)
+    async def assistants(request: Request) -> Response:
+        token = admitted(request)
+        if isinstance(token, Response):
+            return token
+        learner_id = session_learner(request) or ""
+        return JSONResponse(
+            {"address": public_url.rstrip("/") + MCP_PATH, "items": [asdict(one) for one in store.connections(learner_id)]},
+            headers={"Cache-Control": "no-store"})
+
+    @mcp.custom_route("/api/assistants/{connection}", methods=["DELETE"], include_in_schema=False)
+    async def end_assistant(request: Request) -> Response:
+        token = admitted(request)
+        if isinstance(token, Response):
+            return token
+        if not store.end_connection(session_learner(request) or "", request.path_params["connection"]):
+            return JSONResponse(GONE, status_code=404, headers={"Cache-Control": "no-store"})
+        logger.info("assistant_signed_out")
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+    # --- the API, proxied ----------------------------------------------------------
+
+    @mcp.custom_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+    async def proxy(request: Request) -> Response:
         path = request.path_params["path"]
-        view = hmac.digest(view_key, token.encode(), "sha256").hex() if pilot else ""
-        if pilot:
-            # Only the initial screen can bootstrap a tab. All personal and
-            # program operations must still belong to that same signed-in view.
-            presented = request.headers.get("x-vademecum-view")
-            bootstrap = request.method == "GET" and path in {"health", "pilot/access"}
-            if presented != view and (presented is not None or not bootstrap):
-                return JSONResponse(UNAUTHENTICATED, status_code=401, headers={"Cache-Control": "no-store"})
+        token = admitted(request, first=request.method == "GET" and path in {"health", "pilot/access"})
+        if isinstance(token, Response):
+            return token
         headers = {name: value for name, value in request.headers.items() if name.lower() in FORWARDED_REQUEST_HEADERS}
         headers[TOKEN_HEADER] = token
         try:
@@ -401,7 +452,7 @@ def register(
         passed = {name: value for name, value in upstream.headers.items() if name in FORWARDED_RESPONSE_HEADERS}
         passed.setdefault("cache-control", "no-store")
         if pilot and path == "pilot/access" and upstream.status == 200:
-            passed["X-Vademecum-View"] = view
+            passed["X-Vademecum-View"] = view_of(session_learner(request))
         return StreamingResponse(
             upstream.body,
             status_code=upstream.status,
@@ -427,7 +478,7 @@ def register(
             )
             return FileResponse(candidate, headers=headers)
         if token_of(request) is None:
-            return RedirectResponse(LOGIN_PATH, status_code=303, headers=pages.SECURITY_HEADERS)
+            return arrived_by_link(request) or RedirectResponse(LOGIN_PATH, status_code=303, headers=pages.SECURITY_HEADERS)
         return FileResponse(root / "index.html", headers={"Cache-Control": "no-store"})
 
 

@@ -44,6 +44,7 @@ beforeEach(() => {
 afterEach(() => {
   resetHost()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 describe('in a browser tab', () => {
@@ -79,6 +80,19 @@ describe('inside an MCP Apps host', () => {
         args: { method: 'POST', path: '/api/flags', body: { text: 'Unsure about vasopressors' } }
       }
     ])
+  })
+
+  it('finds a host that answers late when it is asked again', async () => {
+    vi.useFakeTimers()
+    markInChat()
+    const sent: Sent[] = []
+    vi.spyOn(window, 'parent', 'get').mockReturnValue({ postMessage: (message: Sent) => { sent.push(message) } } as unknown as Window)
+    const early = detectHost()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await early).toBe('none')
+    window.dispatchEvent(new MessageEvent('message', { data: { jsonrpc: '2.0', id: sent[0]?.id, result: {} }, source: window.parent }))
+    expect(await detectHost()).toBe('mcp-app')
+    expect(sent.map((m) => m.method)).toEqual(['ui/initialize', 'ui/notifications/initialized'])
   })
 
   it("turns the API's refusal into the same ApiError the browser would see", async () => {

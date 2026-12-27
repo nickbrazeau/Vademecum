@@ -34,6 +34,9 @@ ACCESS_DB_FILENAME = "access.sqlite3"
 # token carries. One scope, because there is one owner and one workspace.
 MCP_PATH = "/mcp"
 SCOPE = "vademecum"
+# It opens nothing. An assistant asks for it when it wants to stay signed in, which every
+# connection may, and some give up when a server does not know the word.
+OFFLINE = "offline_access"
 
 CONSENT_PATH = "/consent"
 
