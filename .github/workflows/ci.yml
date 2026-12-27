@@ -1,7 +1,5 @@
-# Every push and pull request runs the same checks as a commit on the owner's Mac:
-# the API, MCP and hosting suites, then the web app's types, tests and build.
-# macOS exercises the personal compatibility installation alongside the hosted
-# pilot. The pilot rehearsal uses disposable loopback listeners and synthetic data.
+# The server tests exercise the Mac frameworks as well as the hosted pilot.
+# The web build and tests use Node and jsdom and can run independently on Linux.
 name: CI
 
 on:
@@ -17,7 +15,7 @@ concurrency:
 
 jobs:
   server:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -37,14 +35,14 @@ jobs:
           python -m pip install -c "$RUNNER_TEMP/locked.txt" -e "apps/api[dev,voices]" -e apps/mcp
       - name: Test
         run: >
-          python -m pytest -p no:cacheprovider -o addopts="" -q
+          python -m pytest -p no:cacheprovider -o addopts="" -q -rs
           --ignore=apps/api/tests/test_browser_flows.py
           apps/api/tests apps/mcp/tests deploy/cloudflare/tests deploy/vm/tests
       - name: Exercise the two-site hosted pilot with 150 synthetic residents
         run: python scripts/pilot_demo.py --rehearse
 
   web:
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
       run:

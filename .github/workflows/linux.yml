@@ -1,5 +1,5 @@
-# The hosted copy runs on Debian, in a virtual machine on the director's Mac (ADR 0047), and every
-# other check runs on macOS. This one is started by hand under Actions. It takes Debian's own Python
+# The hosted copy runs on Debian, in a virtual machine on the director's Mac (ADR 0047).
+# This check is started by hand under Actions. It takes Debian's own Python
 # and the machine's own package files, which are built for ARM, and runs what the machine runs.
 #
 # It has never run. It was written where neither GitHub nor Debian could be reached, so its first
