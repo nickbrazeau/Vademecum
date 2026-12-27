@@ -29,7 +29,7 @@ from starlette.routing import Mount
 
 from . import __version__, desk, tools, widgets
 from .api_client import ApiClient, ApiError
-from .auth import consent
+from .auth import consent, pages
 from .auth.provider import OwnerAuthorizationServer
 from .auth.store import AccessStore
 from .config import MCP_PATH, OFFLINE, SCOPE, McpSettings
@@ -204,7 +204,15 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
         public_url=public_url,
         settings=settings,
     )
-    consent.register(mcp, store, tenancy=settings.tenancy, public_url=public_url, pilot=settings.pilot_enabled)
+    about = ""
+    if settings.pilot_enabled:
+        about = pages.about(settings.support_contact, settings.terms_url)
+
+        @mcp.custom_route(pages.KEPT_PATH, methods=["GET"], include_in_schema=False)
+        async def what_is_kept(request: Request) -> Response:
+            return pages.what_is_kept(settings.support_contact, settings.terms_url)
+
+    consent.register(mcp, store, tenancy=settings.tenancy, public_url=public_url, pilot=settings.pilot_enabled, about=about)
 
     asked, answered = 0.0, True
 
@@ -239,6 +247,7 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
         dist=desk_dist,
         tenancy=settings.tenancy,
         pilot=settings.pilot_enabled,
+        about=about,
     )
     if desk_dist is None:
 

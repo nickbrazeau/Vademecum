@@ -9,8 +9,11 @@ external asset, no cookie set by the page itself.
 from __future__ import annotations
 
 import html
+import re
 
 from starlette.responses import HTMLResponse, Response
+
+from vademecum.config import web_address
 
 from .store import HANDLE_RULE
 
@@ -51,6 +54,7 @@ CONSENT_HEADERS = {**SECURITY_HEADERS, "Content-Security-Policy": _csp(FORM_ACTI
 PASSKEY_HEADERS = {**SECURITY_HEADERS, "Content-Security-Policy": _csp(FORM_ACTION_SELF, script=True)}
 CONSENT_PASSKEY_HEADERS = {**SECURITY_HEADERS, "Content-Security-Policy": _csp(FORM_ACTION_CLIENTS, script=True)}
 PASSKEY_SCRIPT = "/auth/passkey.js"
+KEPT_PATH = "/what-is-kept"
 
 
 def passkey_button(label: str, *, options: str, verify: str = "", form: str = "") -> str:
@@ -73,9 +77,81 @@ def hidden(name: str, value: str) -> str:
     return f'<input type="hidden" name="{html.escape(name)}" value="{html.escape(value)}">'
 
 
+# --- the hosted pilot: what is kept, and whom to ask ---------------------------------------
+
+
+def contact_link(contact: str) -> str:
+    """An email address, a phone number or an https address as a link. Anything else stays plain words."""
+    contact = contact.strip()
+    if re.fullmatch(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", contact, re.ASCII):
+        address = f"mailto:{contact}"
+    elif re.fullmatch(r"\+?[\d ().-]{7,20}", contact, re.ASCII):
+        address = "tel:" + re.sub(r"[^\d+]", "", contact)
+    else:
+        address = web_address(contact)
+    return f'<a href="{html.escape(address)}">{html.escape(contact)}</a>' if address else html.escape(contact)
+
+
+def terms_link(terms: str) -> str:
+    """The program's own terms, if they stand at an https address. Otherwise nothing."""
+    address = web_address(terms)
+    return f'<p><a href="{html.escape(address)}" target="_blank">Terms</a></p>' if address else ""
+
+
+def about(contact: str, terms: str) -> str:
+    """The foot of the sign-in and consent pages. What nobody has set is not shown.
+
+    Its links open beside the page, so that an invite code already typed is still there.
+    """
+    ask = f"<p>Questions? Ask {contact_link(contact)}</p>" if contact.strip() else ""
+    return (
+        f'<footer><p><a href="{KEPT_PATH}" target="_blank">What is kept here, and who can open it</a></p>'
+        f"{terms_link(terms)}{ask}</footer>"
+    )
+
+
+def what_is_kept(contact: str, terms: str) -> Response:
+    """The one text about records, for anyone to read before signing in. It states facts and is nobody's approval.
+
+    What it says about copies is what deploy/vm/backup.py and scripts/host.py do.
+    """
+    return page(f"""
+<h1>What is kept here, and who can open it</h1>
+<h2>What Vademecum keeps</h2>
+<p>Your handle, your access dates, when you last signed in and which assistants you connected. Your passphrase is kept
+only in a scrambled form that nobody can read.</p>
+<p>What you write or build here: questions, goals, exam scores, report lines, learning notes, study bundles and your
+settings.</p>
+<h2>Who can open it</h2>
+<p>You, and the assistants you connect.</p>
+<p>No page shows any of it to your program director. If your assistant finds a library text out of date, your director
+sees a note about that text, without your name, question or notes.</p>
+<p>The person who runs this server, who may be your director, sees your handle, dates and last sign-in, and could open
+the stored files.</p>
+<h2>What your assistant gets</h2>
+<p>Whatever it reads here becomes part of your conversation with it, under the terms of your own account with the company
+that makes it. Deleting something here does not delete it there. On its own, Vademecum sends that company nothing.</p>
+<h2>Copies</h2>
+<p>The records are copied every night, in case something breaks. What you delete is gone from the desk at once, but it
+stays in older copies. On the server these are removed after about two weeks.</p>
+<p>The person who runs the server can also keep encrypted copies on another computer. Each stays there for at least two
+weeks, and until three newer ones have been made. A backup of that computer can hold them longer.</p>
+<p>If a copy has to be put back, something you deleted after it was made can return. You can delete it again.</p>
+<h2>What never belongs here</h2>
+<p>Names or other details of patients. Vademecum is for general learning, not for the care of a patient.</p>
+<h2>Leaving</h2>
+<p>You can download or delete your records on the desk, also after your access has ended, but not while it is paused.
+The server notes only the date of the deletion.</p>
+<p>To have your sign-in removed, ask {contact_link(contact) or "the person who invited you"}. After that, only a random
+number is left here, with your access dates and the date of the removal.</p>
+{terms_link(terms)}
+<p><a href="/">Open Vademecum</a></p>
+""", raw=True, title="What is kept")
+
+
 def learner_forms(
     action_path: str, hidden_fields: str, *, approve_label: str, register_label: str, deny: bool,
-    typed: dict[str, str] | None = None, error: str = "",
+    typed: dict[str, str] | None = None, error: str = "", pilot: bool = False,
 ) -> str:
     """Sign in, or register with an invite. Multi tenancy.
 
@@ -91,6 +167,11 @@ def learner_forms(
     decline = (
         '<button type="submit" name="action" value="deny" class="secondary" formnovalidate>Decline</button>'
         if deny
+        else ""
+    )
+    first = (
+        f'<p>Before you register, it is worth reading <a href="{KEPT_PATH}" target="_blank">what is kept here</a>.</p>'
+        if pilot
         else ""
     )
     return f"""
@@ -113,6 +194,7 @@ def learner_forms(
   {notice(error) if joining else ""}
   <p class="muted">You need an invite code from the person who runs this Vademecum. They can also give you one if
   you lost your passphrase. Type the handle you already have with it.</p>
+  {first}
   <label for="invite">Invite code</label>
   <input id="invite" name="invite" type="text" autocapitalize="none" spellcheck="false"{kept("invite")}{" autofocus" if error and joining else ""}>
   <label for="new_handle">Choose a handle</label>
@@ -161,7 +243,7 @@ def page(content: str, *, status: int = 200, raw: bool = False, headers: dict[st
 <title>{html.escape(title) + " · " if title else ""}Vademecum</title>
 <style>
 :root {{ color-scheme: light dark; --fg: #1d1d1f; --bg: #fbfbfa; --muted: #5c5c60; --accent: #2b5d8c;
-  --line: #d9d9de; --error: #a52a2a; }}
+  --line: #d9d9de; --field-line: #767d88; --error: #a52a2a; }}
 @media (prefers-color-scheme: dark) {{ :root {{ --fg: #ececec; --bg: #17181b; --muted: #a9a9b0;
   --accent: #8fb8e8; --line: #34353a; --error: #ff8a80; }} }}
 body {{ margin: 0; padding: 24px 16px 48px; background: var(--bg); color: var(--fg);
@@ -172,17 +254,19 @@ h2 {{ font-size: 1.1rem; margin: 2rem 0 .25rem; }}
 p {{ margin: 0 0 1rem; }}
 h1, p {{ overflow-wrap: anywhere; }}
 .muted {{ color: var(--muted); }}
+a {{ color: var(--accent); }}
+footer {{ border-top: 1px solid var(--line); margin-top: 2rem; padding-top: 1rem; }}
 form + form {{ border-top: 1px solid var(--line); margin-top: 1.5rem; }}
 label {{ display: block; font-weight: 600; margin: 1.25rem 0 .4rem; }}
 details {{ margin-top: 1.5rem; }} summary {{ cursor: pointer; color: var(--accent); font-weight: 600; min-height: 44px; }}
 ul.plain {{ list-style: none; padding: 0; }} ul.plain li {{ display: flex; gap: .75rem; align-items: center; justify-content: space-between;
   border-bottom: 1px solid var(--line); padding: .5rem 0; }}
 input[type=password], input[type=text] {{ width: 100%; box-sizing: border-box; font: inherit;
-  padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: transparent;
+  padding: .7rem .8rem; border: 1px solid var(--field-line); border-radius: 8px; background: transparent;
   color: inherit; }}
 .actions {{ display: flex; gap: .75rem; margin-top: 1.25rem; flex-wrap: wrap; }}
 button {{ font: inherit; font-weight: 600; padding: .75rem 1.1rem; min-height: 44px; border-radius: 8px;
-  border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }}
+  border: 1px solid var(--accent); background: var(--accent); color: var(--bg); cursor: pointer; }}
 button.secondary {{ background: transparent; color: var(--accent); }}
 .error {{ color: var(--error); font-weight: 600; }}
 </style>

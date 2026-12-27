@@ -33,7 +33,9 @@ from vademecum.db import (
 )
 from vademecum.db.migrate import discover
 from vademecum.storage import membership
+from vademecum_mcp.auth import pages
 from vademecum_mcp.auth.store import AccessStore
+from vademecum_mcp.config import McpSettings
 
 from deploy.vm import library as transfer
 from deploy.vm.tests.stand_in import KIT, PASSPHRASE, backup_program, kit, nothing_real, values  # noqa: F401
@@ -102,6 +104,17 @@ def test_the_settings_are_the_pilots_and_hold_no_secret(tmp_path, monkeypatch):
     assert settings.pilot_enabled and settings.tenancy == "multi" and settings.model_provider == "host"
     assert not (settings.literature_enabled or settings.cases_enabled or settings.sources_folder_enabled)
     settings.prepare()
+
+
+def test_the_contact_and_the_terms_wait_in_the_settings_file_and_both_services_read_them(monkeypatch):
+    waiting = dict(re.findall(r"^#(VADEMECUM_\w+)=(.+)$", kit("vademecum.env"), re.MULTILINE))
+    assert list(waiting) == ["VADEMECUM_SUPPORT_CONTACT", "VADEMECUM_TERMS_URL"] and not waiting.keys() & values().keys()
+    for service in (Settings(), McpSettings()):
+        assert (service.support_contact, service.terms_url) == ("", "")
+    for name, value in waiting.items():
+        monkeypatch.setenv(name, value)
+    for service in (Settings(), McpSettings()):
+        assert [service.support_contact, service.terms_url] == list(waiting.values())
 
 
 def test_every_package_is_pinned_to_a_digest_and_is_one_the_code_accepts():
@@ -562,3 +575,11 @@ def test_old_copies_go_but_never_the_last_three(backup, tmp_path):
     host.prune(tmp_path / "mac")
     for folder in (backup.COPIES, tmp_path / "mac"):
         assert [file.name.split("-")[1][0] for file in sorted(folder.iterdir())] == ["2", "3", "4"]
+
+
+def test_what_residents_are_told_about_copies_is_what_happens(backup):
+    told = " ".join(pages.what_is_kept("", "").body.decode().split())
+    assert "copied every night" in told and "OnCalendar=*-*-* 03:30" in kit("vademecum-backup.timer")
+    assert "On the server these are removed after about two weeks." in told and backup.KEEP_DAYS == 14
+    assert "at least two weeks, and until three newer ones have been made. A backup of that computer can hold them longer." in told
+    assert (host.KEEP_DAYS, host.KEEP_AT_LEAST) == (14, 3)

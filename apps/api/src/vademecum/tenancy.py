@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any, Callable, Protocol
 
 from .config import DATA_SUBDIRECTORIES, DATABASE_FILENAME, MODEL_WORKSPACE_DIRNAME, SOURCE_FILES_DIRNAME, Settings
-from .db import apply_migrations, connect
+from .db import apply_migrations, connect, transaction
 from .storage import encyclopedia as encyclopedia_store
 from .storage import jobs
 from .storage import literature as literature_store
@@ -131,6 +131,7 @@ class SharedStoreResolver:
 
     def _open(self) -> sqlite3.Connection:
         connection = sqlite3.connect(str(self._path))
+        connection.execute("PRAGMA secure_delete=ON")
         connection.row_factory = sqlite3.Row
         return connection
 
@@ -248,11 +249,23 @@ class Workspace:
             await self.watcher.aclose()
 
 
+def stop_change_log(connection: sqlite3.Connection) -> None:
+    """The hosted profile syncs with nothing, and the log would keep when each deleted question was asked and removed."""
+    with transaction(connection):
+        for (name,) in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%sync_log%'"
+        ).fetchall():
+            connection.execute(f'DROP TRIGGER "{name}"')
+        connection.execute("DELETE FROM sync_log")
+
+
 def prepare_workspace_database(database_path: Path, settings: Settings) -> None:
     """Bring one workspace's schema up to date and close out interrupted work."""
     connection = connect(database_path)
     try:
         applied = apply_migrations(connection)
+        if settings.pilot_enabled:
+            stop_change_log(connection)
         interrupted = jobs.sweep_interrupted(connection)
         tidied = 0 if settings.pilot_enabled else encyclopedia_store.drop_stored_disclaimers(connection)
         literature_store.seed_settings(connection, interval_hours=settings.literature_interval_hours)

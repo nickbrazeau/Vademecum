@@ -129,12 +129,16 @@ async def test_verified_invites_site_pause_graduation_and_login_change(hosted):
         view = {"X-Vademecum-View": access.headers["x-vademecum-view"]}
         assert (await reader.post("/api/flags", headers=ORIGIN | view, json={"text": "prediction"})).status_code == 201
         assert (await reader.get("/api/workspace/export")).headers["cache-control"] == "no-store"
+        page = await reader.get("/api/workspace/export?format=page")
+        assert page.headers["content-type"].startswith("text/html") and "prediction" in page.text
+        assert page.headers["content-disposition"] == 'attachment; filename="vademecum.html"' and page.headers["cache-control"] == "no-store"
         async with aclosing(await register_browser(web, store, "second")) as other:
             enroll("second")
             await open_view(other)
             assert (await other.post("/api/flags", headers=ORIGIN | view, json={"text": "stale draft"})).status_code == 401
             assert (await other.get("/api/pilot/access", headers=view)).status_code == 401
-            assert (await other.get("/api/workspace/export", headers=view)).status_code == 401
+            for form in ("", "?format=page"):
+                assert (await other.get("/api/workspace/export" + form, headers=view)).status_code == 401
             assert (await other.get("/api/flags")).json() == []
         assert pilot.run(["--site", "east", "site-status", "suspended"]) == 0
         assert (await reader.get("/api/flags")).status_code == 403
@@ -215,10 +219,12 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     }
     assert not any(tool["annotations"]["destructiveHint"] or tool["annotations"]["openWorldHint"] for tool in tools)
     assert (await assistant.call("open_vademecum", {"view": "arxive"}))["view"] == "arxive"
-    for path in ("/api/workspace/export", "/api/director/sources", "/api/flags/../director", "/api/piles", "/api/today"):
+    for path in ("/api/workspace/export", "/api/workspace/export?format=page", "/api/director/sources", "/api/flags/../director",
+                 "/api/piles", "/api/today"):
         result = await assistant.call("app_request", {"method": "GET", "path": path})
         assert not result["ok"] and result["status"] == 403
-    assert (await internal.get("/api/workspace/export", headers={TOKEN_HEADER: token})).status_code == 403
+    for form in ("", "?format=page"):
+        assert (await internal.get("/api/workspace/export" + form, headers={TOKEN_HEADER: token})).status_code == 403
     assert (await internal.request("DELETE", "/api/workspace", headers={TOKEN_HEADER: token},
                                    json={"confirm": "delete everything"})).status_code == 403
     flag = await assistant.call("flag_knowledge_gap", {"text": "prediction"})

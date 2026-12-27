@@ -102,11 +102,7 @@ def read_gap_session(session_id: str, connection: sqlite3.Connection = Depends(g
 
 
 @router.post("/gap-sessions/{session_id}/outcome", response_model=schemas.LearningEvent, status_code=status.HTTP_201_CREATED)
-def record_gap_outcome(request: Request, session_id: str, payload: schemas.LearningOutcome, connection: sqlite3.Connection = Depends(get_connection)) -> dict:
-    if request.app.state.settings.pilot_enabled and (
-        payload.outcome not in {"self_assessed", "completed", "unable_to_grade"} or payload.score is not None
-    ):
-        raise ConflictError("reference_required", "A grade requires a checked question, reference answer and rubric.")
+def record_gap_outcome(session_id: str, payload: schemas.LearningOutcome, connection: sqlite3.Connection = Depends(get_connection)) -> dict:
     try:
         return learning_plan.record_outcome(connection, session_id=session_id, outcome=payload.outcome, score=payload.score)
     except ValueError:

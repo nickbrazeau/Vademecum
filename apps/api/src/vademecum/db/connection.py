@@ -32,6 +32,8 @@ def connect(path: str | Path) -> sqlite3.Connection:
     connection.execute("PRAGMA journal_mode=WAL")
     connection.execute("PRAGMA busy_timeout=5000")
     connection.execute("PRAGMA synchronous=NORMAL")
+    # Deleted words are overwritten in the file. What SQLite does by itself differs between systems.
+    connection.execute("PRAGMA secure_delete=ON")
     return connection
 
 

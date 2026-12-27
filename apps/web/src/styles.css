@@ -11,6 +11,7 @@
   --ink: #1c1e22;
   --muted: #5c6470;
   --line: #dcd7cc;
+  --field-line: #767d88; /* the edge of a field: 3:1 on paper and card, in both themes */
   --card: #fffefb;
   --accent: #2f5d50;
   --accent-ink: #ffffff;
@@ -259,8 +260,14 @@ textarea {
   padding: 0.6rem;
   color: var(--ink);
   background: var(--paper);
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-line);
   border-radius: 8px;
+}
+
+/* The browser's own gray is too pale, and Firefox fades it as well. */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 textarea {
@@ -839,7 +846,6 @@ kbd {
 
 .topic-node {
   cursor: pointer;
-  outline: none;
 }
 
 .topic-node:focus-visible .topic-dot {
@@ -1010,7 +1016,7 @@ kbd {
   padding: 0 0.6rem;
   color: var(--ink);
   background: var(--paper);
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-line);
   border-radius: 8px;
 }
 
@@ -1428,11 +1434,11 @@ details.card-details[open] > summary {
 }
 .badge.strength-weak {
   border-color: #c0504d;
-  color: #c0504d;
+  color: var(--fail);
 }
 .badge.strength-strong {
   border-color: #3f8f5f;
-  color: #3f8f5f;
+  color: var(--accent);
 }
 .strength-topics {
   padding-left: 1rem;
@@ -1470,7 +1476,7 @@ details.card-details[open] > summary {
   background: #3f8f5f;
 }
 .daily-goal.met .daily-goal-line strong {
-  color: #3f8f5f;
+  color: var(--accent);
 }
 
 .watch-group {
@@ -1524,7 +1530,7 @@ details.card-details[open] > summary {
   width: 2.5rem;
   height: 1.4rem;
   border-radius: 0.7rem;
-  background: var(--line);
+  background: var(--field-line);
   position: relative;
   transition: background 0.15s;
 }
@@ -1718,8 +1724,7 @@ details[open].strength-topic > summary::before {
   stroke-dasharray: 3 4;
 }
 .spec-region text {
-  fill: currentColor;
-  fill-opacity: 0.55;
+  fill: var(--muted);
   font-size: 11px;
   font-weight: 600;
 }

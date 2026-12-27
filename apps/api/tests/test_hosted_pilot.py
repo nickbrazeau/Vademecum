@@ -54,6 +54,20 @@ def test_the_health_check_reads_the_common_database_and_nobodys_own(pilot, tmp_p
         pilot.get("/api/health")
 
 
+def test_the_desk_learns_whom_to_ask_and_where_the_terms_are(pilot):
+    settings = pilot.app.state.settings
+    for contact, terms, told in (
+        ("", "", (None, None)),
+        (" help@example.org ", " https://example.org/terms ", ("help@example.org", "https://example.org/terms")),
+        ("(919) 555-0100", "http://example.org/terms", ("(919) 555-0100", None)),
+        ("  ", "javascript:alert(1)", (None, None)),
+    ):
+        pilot.app.state.settings = settings.model_copy(update={"support_contact": contact, "terms_url": terms})
+        for name in ("learner", "faculty"):
+            profile = pilot.get("/api/pilot/access", headers=auth(name)).json()
+            assert (profile["contact"], profile["terms"]) == told
+
+
 def test_resident_preferences_never_enable_a_personal_feed_or_legacy_suggestions(pilot):
     h = auth("learner")
     for path in ("/api/cases/feeds", "/api/cases/refresh", "/api/literature/suggestions"):
@@ -367,7 +381,7 @@ def test_shared_objectives_are_read_only_without_copying_into_resident_records(p
         items = pilot.get("/api/learning-plan", headers=auth(actor)).json()["items"]
         assert len(items) == 1 and items[0]["origin"] == "program" and items[0]["id"] == objective_id
         assert pilot.patch(f"/api/learning-plan/items/{objective_id}", headers=auth(actor), json={"status": "completed"}).status_code == 409
-        assert pilot.get("/api/workspace/export", headers=auth(actor)).json()["tables"]["resident_plan_items"] == []
+        assert "resident_plan_items" not in pilot.get("/api/workspace/export", headers=auth(actor)).json()["tables"]
     assert pilot.delete(f"{url}/{objective_id}", headers=auth("other")).status_code == 404
     assert pilot.delete(f"{url}/{objective_id}", headers=auth("faculty")).status_code == 204
     assert pilot.get("/api/learning-plan", headers=auth("learner")).json()["items"] == []
@@ -548,14 +562,8 @@ def test_reported_areas_are_private_and_scores_and_practice_never_create_weaknes
     assert pilot.delete(report_url, headers=h).status_code == 204
     assert pilot.get(finder, headers=h).json()["topic_count"] == 0
     assert "benchmark" not in pilot.get("/api/workspace/export", headers=h).text
-    flag_url = make_flag(pilot)
-    flag = pilot.get(flag_url, headers=h).json()
-    session = pilot.post("/api/gap-sessions", headers=h, json={"flag_id": flag["id"], "mode": "flashcard"}).json()
-    outcome_url = f"/api/gap-sessions/{session['id']}/outcome"
-    for submitted in ({"outcome": "correct"}, {"outcome": "completed", "score": 100}):
-        assert pilot.post(outcome_url, headers=h, json=submitted).status_code == 409
-    pilot.patch("/api/flags/" + flag["id"], headers=h, json={"text": "Updated question"})
-    assert pilot.post(outcome_url, headers=h, json={"outcome": "self_assessed"}).status_code == 409
+    flag_id = make_flag(pilot).rpartition("/")[2]
+    assert pilot.post("/api/gap-sessions", headers=h, json={"flag_id": flag_id, "mode": "flashcard"}).status_code == 404
     assert pilot.get("/api/learning-events", headers=h).json() == []
 
 

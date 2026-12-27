@@ -1577,8 +1577,8 @@ def test_bundle_leaves_with_the_flag_and_appears_in_the_export(pilot):
     gap = ready_bundle(pilot)
     send(pilot, gap)
     exported = lambda: pilot.get("/api/workspace/export", headers=h).json()["tables"]
-    assert [row["status"] for row in exported()["gap_bundles"]] == ["ready", "unchecked"] and BODY not in str(exported())
-    assert pilot.delete(f"/api/flags/{gap}", headers=h).status_code == 204 and exported()["gap_bundles"] == []
+    assert [row["status"] for row in exported()["gap_bundles"]] == ["ready", "needs_check"] and BODY not in str(exported())
+    assert pilot.delete(f"/api/flags/{gap}", headers=h).status_code == 204 and "gap_bundles" not in exported()
     assert pilot.get(f"/api/flags/{gap}/bundle", headers=h).status_code == 404
     with closing(connect(pilot.app.state.common_database_path)) as db:
         assert "How is anaphylaxis" not in str([tuple(r) for r in db.execute("SELECT * FROM source_proposals")])

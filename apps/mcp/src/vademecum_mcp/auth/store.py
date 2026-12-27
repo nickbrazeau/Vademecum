@@ -266,6 +266,7 @@ class AccessStore:
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode = WAL")
+        self._conn.execute("PRAGMA secure_delete = ON")  # A deleted row can hold a handle, or a passphrase typed in its place.
         self._conn.executescript(SCHEMA)
         for table, column, declaration in ADDED_COLUMNS:
             present = {row["name"] for row in self._conn.execute(f"PRAGMA table_info({table})")}

@@ -9,16 +9,25 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi import Query as Param
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import StrictBool, StringConstraints, field_validator
 
 from .. import review_topics
+from ..config import Settings, web_address
 from ..db import transaction
-from ..storage import flags, learning_plan, maintenance, reports, reviews
+from ..storage import (
+    flags,
+    gap_material,
+    learning_plan,
+    own_records,
+    reports,
+    reviews,
+)
 from ..storage.membership import Membership
 from ..storage.sources import ConflictError
 from ..tenancy import Workspace as Folder
 from . import (
+    records_page,
     routes_bundles,
     routes_cases,
     routes_director,
@@ -33,6 +42,7 @@ from .deps import (
     get_common_connection,
     get_connection,
     get_own_access,
+    get_settings_dep,
     get_site_id,
     get_workspace,
     require_desk,
@@ -49,26 +59,28 @@ Site = Annotated[str, Depends(get_site_id)]
 
 
 @access.get("/pilot/access")
-def access_profile(request: Request, member: Annotated[Membership, Depends(get_own_access)]) -> dict:
-    """Who this person is here, and which optional parts of the desk work on this server."""
-    settings = request.app.state.settings
+def access_profile(
+    member: Annotated[Membership, Depends(get_own_access)], settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> dict:
+    """Who this person is here, which optional parts of the desk work on this server, and whom to ask."""
     return {
         "role": member.role, "program": member.site_name, "access_ends_at": member.access_ends_at,
         "ended": member.standing == "ended",
         "literature": settings.literature_enabled, "review_topics": settings.review_topics_enabled,
+        "contact": settings.support_contact.strip() or None, "terms": web_address(settings.terms_url),
     }
 
 
 @access.get("/workspace/export", dependencies=[Depends(require_own_records)])
-def export_workspace(connection: Workspace) -> JSONResponse:
-    """A direct download for the resident. No export file is left on the server."""
-    # A review and its flag must come from the same snapshot, even with another tab open.
-    with transaction(connection):
-        records = maintenance.export_payload(connection)
-    return JSONResponse(
-        records,
-        headers={"Content-Disposition": 'attachment; filename="vademecum.json"'},
-    )
+def export_workspace(
+    connection: Workspace, common: Program, site: Site, format: Literal["json", "page"] = "json",
+) -> Response:
+    """A direct download for the resident, for a program to read or as a page. No export file is left on the server."""
+    records = own_records.collect(
+        connection, in_use=lambda texts: gap_material.sources_by_reference(common, site, texts) is not None)
+    name = "vademecum.json" if format == "json" else "vademecum.html"
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    return JSONResponse(records, headers=headers) if format == "json" else HTMLResponse(records_page.page(records), headers=headers)
 
 
 class ReportArea(Strict):
@@ -199,9 +211,12 @@ def install(app: FastAPI) -> None:
         part = APIRouter()
         part.routes.extend(route for route in routes_workspace.router.routes if method in route.methods)
         app.include_router(part, prefix="/api", dependencies=[Depends(check) for check in checks])
-    # The compatibility search route must not exist in the hosted profile.
+    # The personal product keeps its library search, its practice sessions and a plan with a title of its own.
+    personal = {"/knowledge/search", "/gap-sessions", "/gap-sessions/{session_id}", "/gap-sessions/{session_id}/outcome"}
     learning = APIRouter()
-    learning.routes.extend(r for r in routes_learning.router.routes if r.path != "/knowledge/search")
+    learning.routes.extend(
+        r for r in routes_learning.router.routes
+        if r.path not in personal and not (r.path == "/learning-plan" and "PATCH" in r.methods))
     app.include_router(learning, prefix="/api", dependencies=[Depends(require_resident)])
 
     # Share handlers while excluding personal-workspace operations on the same routers.
@@ -213,10 +228,7 @@ def install(app: FastAPI) -> None:
             "/literature/topics", "/literature/topics/{topic_id}", "/literature/settings",
             "/literature/updates", "/literature/updates/{update_id}", "/literature/check",
         }),
-        (routes_overview.router, {
-            "/improvement-map", "/improvement-map/strengths",
-            "/improvement-map/positions", "/improvement-map/topics/specialty",
-        }),
+        (routes_overview.router, {"/improvement-map", "/improvement-map/strengths"}),
     ):
         selected.routes.extend(route for route in source.routes if route.path in paths)
     app.include_router(selected, prefix="/api", dependencies=[Depends(require_resident), Depends(tidy_recordings)])

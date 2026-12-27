@@ -54,6 +54,10 @@ The **See what other learners are reviewing** panel is optional. The demo turns 
 
 **Conversation boundary.** In ChatGPT, each tool result becomes part of the resident's conversation under the terms for their edition. That now includes the source sections sent for a build and the resident's learning preferences. Deleting the workspace does not remove that transcript. The assistant can open the resident desk, read or update a plan, work with explicit flags, save stated learning preferences, build and check a bundle for an open gap, and clear a gap when asked. A director's assistant can only review machine-written proposals, and that text enters the director's conversation. Source administration, file uploads, export, workspace deletion and report entry stay in the browser. The server has no model credentials and makes no provider model calls. No production Socratic tool is registered.
 
+**What is kept, deleted and downloaded.** Anyone can read `/what-is-kept` without signing in. It says what Vademecum stores, who can open it, how long copies last and how to leave. The sign-in and consent pages link to it. It states facts and stands in for neither the program's terms nor its approval. `VADEMECUM_SUPPORT_CONTACT` takes an email address, a phone number or a web address, and `VADEMECUM_TERMS_URL` takes an https address. Both appear on these pages once they are set. A release never changes the settings of a machine that already exists, so add the two lines to `/etc/vademecum/vademecum.env` by hand and restart both services.
+
+Deleting a question removes it from the resident's live database. A hosted database keeps no log of changes, and what is deleted is overwritten. Backup copies keep it for as long as the page says. A resident downloads their records in the browser as JSON, or with `?format=page` as one page to read, print and keep. Each question stands with its study bundle, and with one sentence where the desk would not show that bundle. Both forms name what they leave out.
+
 ## Reproducible preflight
 
 ```sh

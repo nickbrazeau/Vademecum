@@ -98,6 +98,7 @@ def register(
     dist: Path | None,
     tenancy: str = "multi",
     pilot: bool = False,
+    about: str = "",
 ) -> None:
     origin = public_url.rstrip("/").lower()
     single = tenancy == "single"
@@ -165,7 +166,7 @@ def register(
             form = pages.learner_forms(
                 LOGIN_PATH, "", approve_label="Sign in",
                 register_label="Register with an invitation" if pilot else "Create my workspace",
-                deny=False, typed=typed, error=error)
+                deny=False, typed=typed, error=error, pilot=pilot)
             error = ""                       # Said beside the form it is about.
             lead = "Your desk: upload material, manage your sources, export or delete your workspace."
         if pilot:
@@ -178,6 +179,7 @@ def register(
 <p>{lead} {pages.BOUNDARY}</p>
 {pages.notice(error)}
 {form}
+{about}
 """
         return pages.page(body, status=status, raw=True, headers=headers, title="Sign in")
 

@@ -863,3 +863,36 @@ def test_a_director_adds_reads_and_holds_texts_on_a_phone(browser):
             shows("Use one to twelve searchable terms.")
         finally:
             tab.context.close()
+
+
+def test_a_saved_page_of_records_opens_offline_on_a_phone_and_prints_dark_on_white(browser, tmp_path):
+    """The download as a resident finds it on their own disk, years later."""
+    from vademecum.api import records_page
+    from vademecum.db import apply_migrations, connect
+    from vademecum.storage import flags, learning_plan, own_records
+
+    with closing(connect(tmp_path / "records.sqlite3")) as db:
+        apply_migrations(db)
+        flags.create_flag(db, text="What does the abbreviation " + "M" * 200 + " stand for?", topic="Trial design")
+        learning_plan.add_board_score(db, exam_name="Sample exam", score_value=88, score_label="", taken_on=None)
+        records = own_records.collect(db, in_use=lambda texts: True)
+    saved = tmp_path / "vademecum.html"
+    saved.write_text(records_page.page(records), encoding="utf-8")
+    context = browser.new_context(viewport={"width": 390, "height": 900}, color_scheme="dark", offline=True)
+    try:
+        tab = context.new_page()
+        asked, said = [], []
+        tab.on("request", lambda request: asked.append(request.url))
+        tab.on("console", lambda line: said.append(line.text))
+        tab.goto(saved.as_uri())
+        colors = "() => { const seen = getComputedStyle(document.body); return [seen.color, seen.backgroundColor] }"
+        assert tab.evaluate(colors) == ["rgb(236, 236, 236)", "rgb(23, 24, 27)"]
+        _no_overflow(tab)
+        tab.get_by_role("link", name="Exam scores").click()
+        expect(tab.get_by_text("Sample exam")).to_be_in_viewport()
+        tab.emulate_media(media="print")
+        assert tab.evaluate(colors) == ["rgb(29, 29, 31)", "rgb(255, 255, 255)"]
+        expect(tab.get_by_role("navigation")).not_to_be_visible()
+        assert {address.partition("#")[0] for address in asked} == {saved.as_uri()} and said == []
+    finally:
+        context.close()

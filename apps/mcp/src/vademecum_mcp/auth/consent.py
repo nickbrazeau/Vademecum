@@ -98,6 +98,7 @@ async def identify(store: AccessStore, request: Request, form: dict[str, str]) -
 
 def register(
     mcp: MCPServer, store: AccessStore, *, tenancy: str = "single", public_url: str = "", pilot: bool = False,
+    about: str = "",
 ) -> None:
     multi = tenancy == "multi"
     from . import passkeys
@@ -111,7 +112,8 @@ def register(
             pending = store.get_pending(request_id)
             if pending is None:
                 return pages.page(EXPIRED, status=400)
-            return _form(store, request_id, pending.client_id, pending.params.redirect_uri, multi=multi, passkey=party is not None, pilot=pilot)
+            return _form(store, request_id, pending.client_id, pending.params.redirect_uri, multi=multi, passkey=party is not None,
+                         pilot=pilot, about=about)
 
         raw = await request.form()
         form = {key: str(value) for key, value in raw.items() if isinstance(value, str)}
@@ -124,7 +126,7 @@ def register(
 
         def again(error: str, *, status: int = 200) -> Response:
             return _form(store, request_id, pending.client_id, params.redirect_uri, multi=multi, error=error, status=status,
-                         passkey=party is not None, pilot=pilot, typed=form)
+                         passkey=party is not None, pilot=pilot, about=about, typed=form)
 
         if action == "deny":
             store.consume_pending(request_id)
@@ -189,6 +191,7 @@ def _form(
     status: int = 200,
     passkey: bool = False,
     pilot: bool = False,
+    about: str = "",
     typed: dict[str, str] | None = None,
 ) -> Response:
     client = store.get_client(client_id)
@@ -205,6 +208,7 @@ def _form(
             deny=True,
             typed=typed,
             error=error,
+            pilot=pilot,
         )
         error = ""                               # Said beside the form it is about.
     else:
@@ -234,5 +238,6 @@ def _form(
 assistant's conversation with its provider. {pages.BOUNDARY}</p>
 {pages.notice(error)}
 {credentials}
+{about}
 """
     return pages.page(body, status=status, raw=True, headers=headers, title="Connect an assistant")

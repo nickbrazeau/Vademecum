@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -117,6 +118,12 @@ def is_loopback(host: str) -> bool:
         return False
 
 
+def web_address(text: str) -> str | None:
+    """An https address that a page may link to, or None for anything else."""
+    found = re.fullmatch(r"https://[\w.-]+(:\d+)?([/?#][^\s<>\"'\\]*)?", text.strip())
+    return found[0] if found else None
+
+
 def find_repo_root(start: Path | None = None) -> Path | None:
     """Walk up from *start* looking for the checkout root, or None."""
     here = (start or Path(__file__)).resolve()
@@ -212,6 +219,10 @@ class Settings(BaseSettings):
         default="default", min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
     )
     site_name: str = Field(default="Vademecum", min_length=1, max_length=200)
+    # Hosted profile only: whom a resident can ask, by email, phone or web address, and the
+    # program's own terms. Both stand on the sign-in pages and the desk. Empty shows nothing.
+    support_contact: str = ""
+    terms_url: str = ""
 
     # --- who does the model work (ADR 0009) ---
     # `codex`: the owner's Mac deployment, through the local Codex child.

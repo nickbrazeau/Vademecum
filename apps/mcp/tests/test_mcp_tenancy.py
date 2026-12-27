@@ -11,6 +11,7 @@ token is the point.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -29,7 +30,7 @@ from vademecum.app import create_app  # noqa: E402
 from vademecum.config import Settings as ApiSettings  # noqa: E402
 from vademecum.tenancy import LEARNERS_DIRNAME, SharedStoreResolver  # noqa: E402
 from vademecum_mcp.api_client import ApiClient  # noqa: E402
-from vademecum_mcp.auth.store import LOCKOUT_ATTEMPTS, AccessStore, InviteError  # noqa: E402
+from vademecum_mcp.auth.store import LOCKOUT_ATTEMPTS, LOCKOUT_WINDOW_SECONDS, AccessStore, InviteError  # noqa: E402
 from vademecum_mcp.config import McpSettings  # noqa: E402
 from vademecum_mcp.server import build_http_app  # noqa: E402
 
@@ -229,6 +230,19 @@ def test_one_invitation_cannot_create_two_accounts_across_connections(store, mul
         results = list(pool.map(register_once, (store, other), ("first", "second")))
     assert [result for result in results if result] == [user.id for user in store.list_learners()]
     assert store.summary()["learners"] == 1
+
+
+def test_what_someone_typed_as_a_handle_leaves_the_file_with_its_row(store, multi_mcp_settings, monkeypatch):
+    """It can be a passphrase in the wrong field. It is kept to count wrong attempts, and overwritten after that."""
+    def on_disk() -> bool:
+        return b"zorvexa" in b"".join(path.read_bytes() for path in multi_mcp_settings.access_db_path.parent.iterdir())
+
+    assert store.authenticate(handle="Zorvexa-quillmark", passphrase="a passphrase nobody has") is None and on_disk()
+    later = time.time() + LOCKOUT_WINDOW_SECONDS + 1
+    monkeypatch.setattr("vademecum_mcp.auth.store.time.time", lambda: later)
+    store.record_failure("handle:reader")  # The next wrong attempt of anyone clears the old ones.
+    store.close()
+    assert not on_disk()
 
 
 async def test_an_invite_is_single_use_and_a_handle_is_unique(stack, store: AccessStore) -> None:

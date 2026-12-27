@@ -154,7 +154,7 @@
   color: var(--ink);
   font: 1rem var(--pilot-ui);
   border-radius: .5rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-line);
   background: var(--paper);
   min-width: 0;
   max-width: 100%;
