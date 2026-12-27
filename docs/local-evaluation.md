@@ -106,5 +106,5 @@ Pass only when all required steps worked. Record omitted optional sections as sk
 
 ### Optional technical checks
 
-- [ ] Run `./scripts/dev.sh --rehearse` separately. Expect 150 synthetic bundle journeys, one shared note on an outdated source, a second-site control, 10,000 additional passages, 50 reference checks and 12 simultaneous pages of 20 flags. Record the reported median and maximum times. This exercises 12 concurrent readers.
+- [ ] Run `./scripts/dev.sh --rehearse` separately. Expect one line for each part of a year with 150 invented residents: residents, library, assistants, restart, copy, people who leave and restored copy. The [table in the rollout guide](hosted-pilot.md#reproducible-preflight) says what each part checks. Record the times, and the median and maximum request times of the library part. This exercises 12 people at once.
 - [ ] Follow the [browser and server checks](hosted-pilot.md#reproducible-preflight) and [offline recovery drill](hosted-pilot.md#withdrawal-and-recovery) for a release candidate.

@@ -68,11 +68,21 @@ apps/api/.venv/bin/python -m pytest -o addopts='' -q apps/api/tests/test_browser
 apps/api/.venv/bin/python -m pytest -o addopts='' -q --ignore=apps/api/tests/test_browser_flows.py apps/api/tests apps/mcp/tests deploy/cloudflare/tests deploy/vm/tests
 ```
 
-The rehearsal creates 150 residents at one site and a control resident at another, with two directors and 12 concurrent clients. Each resident signs in, creates a personal plan item and flag, makes the build and check requests an assistant would make, reads the bundle, clears the gap and checks the archive. No model runs. The run checks that each resident receives only their own site's sections, that 150 identical notes on an outdated source reach the director as one proposal, that another resident's flag is refused, and that suspension and reactivation work.
+The rehearsal goes through a year with invented people and texts in about two minutes. It uses free loopback ports and one temporary folder. No model runs. A stand-in makes the requests that a resident's assistant would make.
 
-The director then activates another 10,000 synthetic passages through the normal review and activation routes. The run checks the first result for 50 known source locations. Twelve residents simultaneously request a page of 20 open questions each. The script checks each resident's own 20 flag identifiers and the expected availability. It reports the median and slowest gateway request for that run. These times exclude sign-in, seeding and browser rendering. Correctness failures exit nonzero. Timing thresholds belong to the program's staging review.
+| Part | What happens and is checked | Seconds |
+| --- | --- | --- |
+| Residents | 150 residents at one site and a control resident at another, twelve at a time. Each signs in, creates a personal plan item and flag, makes the build and check requests an assistant would make, reads the bundle, clears the gap and checks the archive. Each receives only their own site's sections. 150 identical notes on an outdated source reach the director as one proposal. Another resident's flag is refused. Suspension and reactivation work. | 41 |
+| Library | The director activates another 10,000 synthetic passages through the normal review and activation routes. The first result is right for 50 known source locations. Twelve residents at once request a page of their own 20 open questions and then the sections for each. The line gives the median and slowest gateway request, without sign-in, seeding and browser rendering. | 15 |
+| Assistants | Twelve residents connect an assistant at once, with discovery, registration, PKCE, approval in the browser, tokens and their renewal. Each assistant flags, builds, corrects and checks through `/mcp`. It sees only its own resident's flags, and another's is refused. No tool result reaches 40,000 bytes. A reply that was lost is given again. | 10 |
+| Restart | Both services stop and start again on the same folder. Nobody has to sign in again. What was handed out before can still be answered. No bundle is built twice. | 12 |
+| Copy | `deploy/vm/backup.py` makes a copy while twelve residents write. No database is missing from it. | 8 |
+| People who leave | One resident graduates and can only download and delete. One deletes everything. The operator removes one. The other 148 keep their sign-in and every record. | 11 |
+| Restored copy | The copy is restored in a second folder and both services start on it. Everyone has to sign in again and finds exactly the records from the time of the copy. Every source and bundle opens. What was deleted since the copy stays deleted. | 16 |
 
-The separate browser tests use installed Chrome at desktop and 390-pixel widths with external requests blocked. These tests do not establish performance for 150 simultaneous users, a representative clinical library, an actual phone, a hospital network or an institutional login.
+The report has one line for each part, with counts and the time. The seconds above are from one run on a Mac that was also doing other work. A failure ends the run with a nonzero exit. It names the part and what was expected, and shows no record. Timing thresholds belong to the program's staging review.
+
+The separate browser tests use installed Chrome at desktop and 390-pixel widths with external requests blocked. These tests do not establish performance for 150 simultaneous users, a representative clinical library, the real assistant apps, an actual phone, a hospital network or an institutional login.
 
 ### Evaluate the program library
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
+import traceback
 import uuid
 from collections.abc import Awaitable, Callable
 
@@ -20,11 +21,21 @@ CORRELATION_HEADER = "X-Correlation-Id"
 logger = logging.getLogger("vademecum.http")
 
 
+def _without_message(record: logging.LogRecord) -> bool:
+    """An error is logged with its type and where it happened. Its message is left out, because it can carry a flag's text."""
+    if record.exc_info and record.exc_info[0]:
+        record.exc_text = "".join(traceback.format_tb(record.exc_info[2])) + record.exc_info[0].__name__
+    return True
+
+
 def configure_logging(level: int = logging.INFO) -> None:
     logging.basicConfig(
         level=level,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
+    # The web server has a handler of its own, and writes out what `log_requests` raises again.
+    for place in (*logging.getLogger().handlers, logging.getLogger("uvicorn.error")):
+        place.addFilter(_without_message)
 
 
 def new_correlation_id() -> str:

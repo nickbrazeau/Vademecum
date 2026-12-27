@@ -3,38 +3,48 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
+import json
+import logging
+import re
 import secrets
 import socket
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from statistics import median
 from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import uvicorn
 from vademecum.app import create_app
 from vademecum.config import Settings
 from vademecum.db import COMMON_DATABASE_FILENAME, connect
+from vademecum.logging_setup import configure_logging
 from vademecum.storage import membership
+from vademecum.storage.common import wire
 from vademecum_mcp.api_client import ApiClient
 from vademecum_mcp.auth.store import AccessStore
 from vademecum_mcp.config import McpSettings
 from vademecum_mcp.server import build_http_app
 
 LOCAL = "127.0.0.1"
-DIST = Path(__file__).resolve().parents[1] / "apps/web/dist"
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "apps/web/dist"
+APP = "https://chatgpt.com/connector/oauth/rehearsal"  # Where an assistant's sign-in ends. Only compared. Nothing here opens it.
+SEEN = 40_000  # An assistant that works from a script sees no more bytes of one result.
 
 
 @dataclass(frozen=True)
 class Account:
     handle: str
     passphrase: str = field(repr=False)
+    session: dict[str, str] = field(default_factory=dict, repr=False, compare=False)  # What the browser sends once it is signed in.
 
 
 @dataclass
@@ -57,43 +67,165 @@ class Demo:
         return account
 
     @contextmanager
-    def desk(self, account: Account):
-        with httpx.Client(base_url=self.url, headers={"Origin": self.url}, timeout=60, trust_env=False) as session:
-            reply = session.post("/login", data={"handle": account.handle, "passphrase": account.passphrase})
-            require(reply.status_code == 303, "A synthetic sign-in failed")
-            profile = session.get("/api/pilot/access").raise_for_status()
-            session.headers["x-vademecum-view"] = profile.headers["x-vademecum-view"]
-            yield session
+    def desk(self, account: Account, *, again: bool = False):
+        """A browser that signs in, or `again` the one that did so before."""
+        with httpx.Client(base_url=self.url, headers={"Origin": self.url}, timeout=60, trust_env=False) as browser:
+            if not again:
+                reply = browser.post("/login", data={"handle": account.handle, "passphrase": account.passphrase})
+                require(reply.status_code == 303, "an invented person can sign in")
+                profile = browser.get("/api/pilot/access").raise_for_status()
+                account.session.update({"Cookie": reply.headers["set-cookie"].partition(";")[0],
+                                        "X-Vademecum-View": profile.headers["x-vademecum-view"]})
+            browser.headers.update(account.session)
+            yield browser
 
 
-def require(condition: bool, message: str) -> None:
+class Assistant:
+    """What the ChatGPT and Claude apps do for one resident, from the first sign-in on. No model runs here."""
+
+    def __init__(self, web: httpx.Client, address: str, account: Account) -> None:
+        self.web, self.address, self.account = web, address, account
+        self.gaps: list[str] = []  # Those that it flagged.
+        self.largest = 0           # Bytes of its longest result so far.
+
+    def connect(self) -> None:
+        """Find the sign-in through the refusal and register, which is done once. Then sign in."""
+        refused = self.web.post(self.address, json={})
+        require(refused.status_code == 401, "an assistant without a sign-in is refused")
+        about = self.web.get(re.search(r'resource_metadata="([^"]+)"', refused.headers["www-authenticate"])[1]).raise_for_status().json()
+        self.resource = about["resource"]
+        self.server = self.web.get(
+            about["authorization_servers"][0].rstrip("/") + "/.well-known/oauth-authorization-server").raise_for_status().json()
+        self.client_id = self.web.post(self.server["registration_endpoint"], json={
+            "client_name": "ChatGPT", "redirect_uris": [APP], "token_endpoint_auth_method": "none",
+            "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
+        }).raise_for_status().json()["client_id"]
+        self.sign_in()
+
+    def sign_in(self) -> None:
+        """The resident approves it in the browser, and the app exchanges the code for its tokens and renews them."""
+        secret = secrets.token_urlsafe(48)
+        code = self.approval(base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()).decode().rstrip("="))
+        self.tokens = self.fetch(grant_type="authorization_code", code=code, redirect_uri=APP, code_verifier=secret,
+                                 resource=self.resource).raise_for_status().json()
+        self.renew()
+
+    def approval(self, challenge: str) -> str:
+        """The part that takes place in the resident's browser. It ends at the app's own address, with the code."""
+        state = secrets.token_urlsafe(16)
+        with httpx.Client(timeout=60, trust_env=False) as browser:
+            form = browser.get(self.server["authorization_endpoint"], follow_redirects=True, params={
+                "client_id": self.client_id, "redirect_uri": APP, "response_type": "code", "scope": "vademecum offline_access",
+                "code_challenge": challenge, "code_challenge_method": "S256", "state": state, "resource": self.resource})
+            require(form.status_code == 200, "a registered app finds the page where the resident approves it")
+            sent = browser.post(form.url.copy_with(query=None), data={
+                "request": form.url.params["request"], "handle": self.account.handle, "passphrase": self.account.passphrase})
+        address = sent.headers.get("location", "")
+        back = parse_qs(urlsplit(address).query)
+        require(address.startswith(APP) and back["state"] == [state], "an approval goes back to the app that asked")
+        return back["code"][0]
+
+    def fetch(self, **form: str) -> httpx.Response:
+        return self.web.post(self.server["token_endpoint"], data={"client_id": self.client_id, **form})
+
+    def renew(self) -> None:
+        """As every hour. The first reply is lost, so the app asks once more in the same way."""
+        old = self.tokens["refresh_token"]
+        self.fetch(grant_type="refresh_token", refresh_token=old).raise_for_status()
+        self.tokens = self.fetch(grant_type="refresh_token", refresh_token=old).raise_for_status().json()
+
+    def ask(self, method: str, **params) -> httpx.Response:
+        return self.web.post(self.address, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, headers={
+            "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18",
+            "Authorization": f"Bearer {self.tokens['access_token']}"})
+
+    def shut_out(self) -> bool:
+        return (self.ask("tools/list").status_code == 401
+                and self.fetch(grant_type="refresh_token", refresh_token=self.tokens["refresh_token"]).status_code in (400, 401))
+
+    def use(self, tool: str, **arguments) -> tuple[bool, str]:
+        """Whether the tool did it, and what it said."""
+        reply = self.ask("tools/call", name=tool, arguments=arguments).raise_for_status().text
+        result = json.loads(reply[reply.index("{"):])["result"]  # As it is, or as the one event of a stream.
+        said = result["content"][0]["text"]
+        self.largest = max(self.largest, len(said.encode()) + wire(result.get("structuredContent")))  # Some go out twice.
+        require(self.largest < SEEN, "no result of a tool is longer than an assistant sees")
+        return not result.get("isError"), said
+
+    def call(self, tool: str, **arguments) -> dict:
+        done, said = self.use(tool, **arguments)
+        require(done, f"{tool} does what it is asked")
+        return json.loads(said)
+
+    def twice(self, tool: str, **arguments) -> dict:
+        """The first reply is lost, so the app sends the same again."""
+        first = self.call(tool, **arguments)
+        require(self.call(tool, **arguments) == first, f"{tool} answers again when only its reply was lost")
+        return first
+
+    # The four steps of a bundle.
+
+    def read(self, gap: str, words: list[str]) -> dict:
+        found = self.call("build_gap_bundle", flag_id=gap, words=words)["data"]
+        require(found["sources"] and all(set(source) == {"handle", "title", "text"} for source in found["sources"]),
+                "a build gets of each text only its title and words")
+        return found
+
+    def write(self, gap: str, bundle: dict) -> None:
+        sent = self.twice("submit_gap_bundle", flag_id=gap, **bundle)
+        require(sent["status"] == "needs_check" and self.call("get_gap_bundle", flag_id=gap) == {"status": "needs_check"},
+                "no bundle is shown before its second check")
+
+    def check(self, gap: str, lines: list[str]) -> str:
+        """Read every line and return the turn for the answer. A long check comes in parts, each with the place of the next."""
+        part = self.call("check_gap_bundle", flag_id=gap)["data"]
+        names = [line["line"] for line in part["lines"]]
+        while "turn" not in part:
+            part = self.call("check_gap_bundle", flag_id=gap, after=re.search(r"after='([^']+)'", part["read"])[1])["data"]
+            names += [line["line"] for line in part["lines"]]
+        require(names == lines, "a check has every line that was not read since it changed, and no other")
+        return part["turn"]
+
+    def answer(self, gap: str, turn: str) -> None:
+        done = self.twice("submit_gap_bundle_check", flag_id=gap, turn=turn, corrections=[], missing=[])
+        bundle = self.call("get_gap_bundle", flag_id=gap)
+        require(done == {"status": "ready"} and bundle["status"] == "ready" and "Not reviewed by faculty" in bundle["label"],
+                "a bundle is ready once its check changes nothing, and says that no faculty reviewed it")
+
+
+class Unmet(RuntimeError):
+    """What should have happened, in words that name no person and no record."""
+
+
+def require(condition: bool, expected: str) -> None:
     if not condition:
-        raise RuntimeError(message)
+        raise Unmet(expected)
 
 
 @contextmanager
 def serve(app, sock):
+    """Only a duplicate of the listener is closed at the end, so that the next start is found at the same address."""
     server = uvicorn.Server(uvicorn.Config(
         app, host=LOCAL, port=sock.getsockname()[1], access_log=False, log_level="error",
         proxy_headers=False, timeout_graceful_shutdown=10,
     ))
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock.dup()]}, daemon=True)
     thread.start()
     try:
         deadline = time.monotonic() + 30
         while not server.started:
-            require(thread.is_alive() and time.monotonic() < deadline, "The isolated server did not start")
+            require(thread.is_alive() and time.monotonic() < deadline, "both services start")
             thread.join(0.05)
         yield
     finally:
         server.should_exit = True
         thread.join(15)
-        require(not thread.is_alive(), "The isolated server failed to stop")
+        require(not thread.is_alive(), "both services stop")
 
 
 @contextmanager
 def hosted():
-    """Bind the listeners once. Shut down the gateway and API before removing synthetic data."""
+    """Shut down the gateway and API before removing synthetic data."""
     with TemporaryDirectory(prefix="vademecum-demo-") as temporary, local_servers(Path(temporary), synthetic=True) as demo:
         yield demo
 
@@ -101,27 +233,41 @@ def hosted():
 @contextmanager
 def local_servers(root: Path, *, synthetic: bool = False):
     """Loopback pair shared by the disposable demo and the director's local library."""
+    with listeners() as pair, services(root, pair, synthetic=synthetic) as demo:
+        yield demo
+
+
+@contextmanager
+def listeners():
+    """Two free loopback ports. They stay taken while the services stop and start again."""
     with socket.socket() as internal, socket.socket() as web:
         internal.bind((LOCAL, 0))
         web.bind((LOCAL, 0))
-        port, web_port = internal.getsockname()[1], web.getsockname()[1]
-        url = f"http://{LOCAL}:{web_port}"
-        settings = Settings(
-            host=LOCAL, port=port, web_port=web_port, data_dir=root, tenancy="multi",
-            model_provider="host", pilot_enabled=True, literature_enabled=False,
-            cases_enabled=False, sources_folder_enabled=False, parent_pid=None, review_topics_enabled=synthetic,
-        )
-        gateway = McpSettings(
-            host=LOCAL, port=port, data_dir=root, tenancy="multi", pilot_enabled=True,
-            mcp_public_url=url, mcp_port=web_port, mcp_desk_dist=DIST, mcp_listen_all=False,
-        )
-        gateway.prepare()
-        api = create_app(settings)
-        api.state.synthetic_demo = synthetic
-        with closing(AccessStore(gateway.access_db_path)) as store, serve(api, internal):
-            client = ApiClient(gateway.api_base_url, timeout=60)
-            with serve(build_http_app(gateway, client, store), web):
-                yield Demo(url, root, store)
+        yield internal, web
+
+
+@contextmanager
+def services(root: Path, pair: tuple[socket.socket, socket.socket], *, synthetic: bool = False):
+    configure_logging(logging.WARNING)  # As the hosted services do, so that no error is written out with its message.
+    internal, web = pair
+    port, web_port = internal.getsockname()[1], web.getsockname()[1]
+    url = f"http://{LOCAL}:{web_port}"
+    settings = Settings(
+        host=LOCAL, port=port, web_port=web_port, data_dir=root, tenancy="multi",
+        model_provider="host", pilot_enabled=True, literature_enabled=False,
+        cases_enabled=False, sources_folder_enabled=False, parent_pid=None, review_topics_enabled=synthetic,
+    )
+    gateway = McpSettings(
+        host=LOCAL, port=port, data_dir=root, tenancy="multi", pilot_enabled=True,
+        mcp_public_url=url, mcp_port=web_port, mcp_desk_dist=DIST, mcp_listen_all=False,
+    )
+    gateway.prepare()
+    api = create_app(settings)
+    api.state.synthetic_demo = synthetic
+    with closing(AccessStore(gateway.access_db_path)) as store, serve(api, internal):
+        client = ApiClient(gateway.api_base_url, timeout=60)
+        with serve(build_http_app(gateway, client, store), web):
+            yield Demo(url, root, store)
 
 
 def seed(demo: Demo, site: str = "north") -> Account:
@@ -135,70 +281,83 @@ def seed(demo: Demo, site: str = "north") -> Account:
             ("Describe a comparison group", "comparison group"),
         ):
             desk.post("/api/director/objectives", json={"title": title, "terms": terms}).raise_for_status()
-        staged = desk.post("/api/director/sources", json={
-            "title": site.title() + " teaching seminar", "source_kind": "note",
-            "license": "institution_owned", "rights_confirmed": True,
-            "attribution": "Original synthetic teaching example · training use only",
-            "chunks": [
-                {"locator": "Page 1", "body": "Try recall before reading feedback. Write your answer first, then compare it with the example."},
-                {"locator": "Page 2", "body": "Write a prediction before looking at the result."},
-            ],
-        }).raise_for_status().json()
-        desk.patch("/api/director/sources/" + staged["id"], json={
-            "revision": staged["revision"], "status": "active",
-        }).raise_for_status()
+        title = site.title() + " teaching seminar"
+        publish(desk, title, [
+            {"locator": "Page 1", "body": QUOTE + " Write your answer first, then compare it with the example."},
+            {"locator": "Page 2", "body": "Write a prediction before looking at the result."},
+        ])
         objectives = desk.get("/api/director/objectives").raise_for_status().json()
-        require({item["status"] for item in objectives} == {"all_terms", "partial", "none"}, "Unexpected coverage")
+        require({item["status"] for item in objectives} == {"all_terms", "partial", "none"},
+                "objectives have full, partial and no coverage")
         checks = desk.post("/api/director/reference-check", json={"examples": [
-            {"question": "Recall before feedback", "expected": {"title": staged["title"], "version": 1, "locator": "Page 1"}},
-            {"question": "Prediction journal", "expected": {"title": staged["title"], "version": 1, "locator": "Page 2"}},
+            {"question": "Recall before feedback", "expected": {"title": title, "version": 1, "locator": "Page 1"}},
+            {"question": "Prediction journal", "expected": {"title": title, "version": 1, "locator": "Page 2"}},
             {"question": "Comparison group", "expected": None},
         ]}).raise_for_status().json()
-        require(all(item["passed"] for item in checks["results"]), "A faculty reference check failed")
+        require(all(item["passed"] for item in checks["results"]), "each faculty reference check finds its page")
     return director
 
 
+def publish(desk: httpx.Client, title: str, chunks: list[dict]) -> None:
+    """A director's two steps for a text: save it, then release it."""
+    staged = desk.post("/api/director/sources", json={
+        "title": title, "source_kind": "note", "license": "institution_owned", "rights_confirmed": True,
+        "attribution": "Original synthetic teaching example · training use only", "chunks": chunks,
+    }).raise_for_status().json()
+    desk.patch("/api/director/sources/" + staged["id"], json={
+        "revision": staged["revision"], "status": "active",
+    }).raise_for_status()
+
+
+QUOTE = "Try recall before reading feedback."
+CORRECTION = {"line": "C3", "why": "The answer is too short to learn from.", "back": "Recall first, then compare"}
 NEW_STATEMENT = "Spacing the next attempt a day later strengthens recall."
 NOTE = "Compare your answer with two examples, not with one."
 WORDS = ["recall", "recall before feedback", "retrieval practice", "feedback", "self testing"]
 
 
-def assistant_builds(desk: httpx.Client, path: str, site: str) -> dict:
-    """The requests a resident's assistant makes for one flag. No model runs here."""
-    pending = desk.post(path + "/bundle/start", json={"words": WORDS}).raise_for_status().json()
-    sources = pending["sources"]
-    require(pending["status"] == "ready_to_build" and sources
-            and all(set(s) == {"handle", "title", "text"} and s["title"].startswith(site) for s in sources),
-            "Unexpected material or cross-site access")
-    quote = "Try recall before reading feedback."
-    handle = next(s["handle"] for s in sources if quote in s["text"])
-    built = desk.post(path + "/bundle", json={
+def written(pending: dict, turns: int = 16) -> dict:
+    """The bundle an assistant writes from what a build hands out. No model runs here. A long podcast takes more `turns`."""
+    handle = next(s["handle"] for s in pending["sources"] if QUOTE in s["text"])
+    return {
         "turn": pending["turn"],
         "explanation": [
-            {"text": "Answer from memory before you read the feedback.", "basis": "source", "handle": handle, "quote": quote},
+            {"text": "Answer from memory before you read the feedback.", "basis": "source", "handle": handle, "quote": QUOTE},
             {"text": NEW_STATEMENT, "basis": "new"},
         ],
         "flashcards": [{"front": f"Sample prompt {n}", "back": "Recall first", "rests_on": [1]} for n in (1, 2, 3)],
         "podcast_script": [
-            {"speaker": speaker, "text": text, "rests_on": [1]} for _ in range(16) for speaker, text in (
+            {"speaker": speaker, "text": text, "rests_on": [1]} for _ in range(turns) for speaker, text in (
                 ("A", "Close the handout and say what you remember before you read the feedback. Then compare "
                       "your answer with the example and note the one thing you left out."),
                 ("B", "So the order matters. I try to recall it first, and only then do I look at the feedback."),
             )
         ],
         "pronunciations": [{"word": "recall", "sounds_like": "ree KAWL"}],
-    }).raise_for_status().json()
+    }
+
+
+def assistant_builds(desk: httpx.Client, path: str, site: str) -> dict:
+    """The requests a resident's assistant makes for one flag."""
+    pending = desk.post(path + "/bundle/start", json={"words": WORDS}).raise_for_status().json()
+    sources = pending["sources"]
+    require(pending["status"] == "ready_to_build" and sources
+            and all(set(s) == {"handle", "title", "text"} and s["title"].startswith(site) for s in sources),
+            "a build gets the texts of its own site, and of each only its title and words")
+    bundle = written(pending)
+    built = desk.post(path + "/bundle", json=bundle).raise_for_status().json()
     require(built["status"] == "needs_check" and desk.get(path + "/bundle").json() == {"status": "needs_check"},
-            "A bundle was shown before its second check")
+            "no bundle is shown before its second check")
     check = desk.post(path + "/bundle/check/start", json={}).raise_for_status().json()
-    fix = {"line": "C3", "why": "The answer is too short to learn from.", "back": "Recall first, then compare"}
-    again = desk.post(path + "/bundle/check", json={"turn": check["turn"], "corrections": [fix], "missing": []}).raise_for_status().json()
+    again = desk.post(path + "/bundle/check", json={
+        "turn": check["turn"], "corrections": [CORRECTION], "missing": []}).raise_for_status().json()
     require(again["status"] == "needs_check" and desk.get(path + "/bundle").json() == {"status": "needs_check"},
-            "A corrected line was shown before it was read again")
+            "a corrected line is not shown before it was read again")
     check = desk.post(path + "/bundle/check/start", json={}).raise_for_status().json()
-    require([line["line"] for line in check["lines"]] == ["S1", "C3"], "The second look has other lines than those that changed")
+    require([line["line"] for line in check["lines"]] == ["S1", "C3"], "the second look has only the lines that changed")
     desk.post(path + "/bundle/check", json={
-        "turn": check["turn"], "corrections": [], "missing": [], "outdated": [{"handle": handle, "note": NOTE}]}).raise_for_status()
+        "turn": check["turn"], "corrections": [], "missing": [],
+        "outdated": [{"handle": bundle["explanation"][0]["handle"], "note": NOTE}]}).raise_for_status()
     return pending
 
 
@@ -215,151 +374,27 @@ def populate(demo: Demo) -> tuple[Account, Account]:
     return resident, director
 
 
-def rehearse(demo: Demo) -> None:
-    """An isolated workflow check. No learner credentials, bodies or requests are logged."""
-    director = seed(demo)
-    seed(demo, "south")
-    peers = [demo.enroll("north", f"resident-{n:03d}") for n in range(150)]
-    outside = demo.enroll("south", "visitor")
-    print("Running 150 synthetic resident journeys with 12 concurrent clients and a second-site control.", flush=True)
-
-    def exercise(account: Account) -> tuple[str, str]:
-        with demo.desk(account) as desk:
-            goal = "Personal goal " + account.handle
-            desk.post("/api/learning-plan/items", json={"title": goal}).raise_for_status()
-            plan = desk.get("/api/learning-plan").raise_for_status().json()
-            require([item["title"] for item in plan["items"] if item["origin"] == "resident"] == [goal],
-                    "Personal plan isolation failed")
-            require(len(plan["items"]) == 4, "Program objectives missing")
-            flag = desk.post("/api/flags", json={
-                "text": "Recall before feedback", "topic": "Private " + account.handle,
-            }).raise_for_status().json()
-            require(desk.get("/api/flags").raise_for_status().json() == [flag], "Flag isolation failed")
-            path = "/api/flags/" + flag["id"]
-            expected = "South" if account == outside else "North"
-            pending = assistant_builds(desk, path, expected)
-            bundle = desk.get(path + "/bundle").raise_for_status().json()
-            require(bundle["status"] == "ready" and "Not reviewed by faculty" in bundle["label"]
-                    and [line["source"] for line in bundle["explanation"]] == [expected + " teaching seminar", None],
-                    "Unexpected bundle")
-            require(desk.get("/api/knowledge/search?q=recall").status_code == 404, "Resident library access")
-            receipt = desk.post(path + "/clear", json={}).raise_for_status().json()
-            require(receipt["cleared"], "Clearing was lost")
-            records = desk.get("/api/arxive").raise_for_status().json()["entries"]
-            require(len(records) == 1 and records[0]["title"] == flag["topic"], "ArXive isolation failed")
-            require(desk.get("/api/director/sources").status_code == 403, "Unexpected director access")
-            require(desk.get("/api/director/proposals").status_code == 403, "Unexpected director access")
-            return flag["id"], pending["turn"]
-
-    with ThreadPoolExecutor(max_workers=12) as pool:
-        results = list(pool.map(exercise, peers))
-    flag_ids, tokens = zip(*results)
-    require(len(set(flag_ids)) == len(peers) and len(set(tokens)) == len(peers), "Flags and turns must be private")
-    control = exercise(outside)
-    require(control[1] not in tokens, "The second site received the first site's turn")
-    with demo.desk(director) as desk:
-        offered = desk.get("/api/director/proposals").raise_for_status().json()
-        require([item["body"] for item in offered["waiting"]] == [NOTE] and not offered["added"],
-                "150 identical notes must reach the director once, and nothing else")
-        require(set(offered["waiting"][0]) == {"id", "kind", "body", "status", "created_on", "beside", "unsure"},
-                "A proposal carried more than its text, source and date")
-    with demo.desk(peers[0]) as first:
-        require(first.get("/api/flags/" + flag_ids[1]).status_code == 404, "Another resident's flag was accessible")
-        require(first.get("/api/flags/" + control[0]).status_code == 404, "Cross-site flag was accessible")
-        with closing(connect(demo.root / COMMON_DATABASE_FILENAME)) as common:
-            membership.set_status(common, site_id="north", status="suspended")
-            require(first.get("/api/flags").status_code == 403, "Suspended site still active")
-            membership.set_status(common, site_id="north", status="active")
-            require(first.get("/api/flags").status_code == 200, "Reactivation failed")
-    print("Passed 150 bundle journeys, separate-site control, one shared note, access denials and suspension recovery.")
-    rehearse_library(demo, director, peers[:12])
-
-
-def rehearse_library(demo: Demo, director: Account, readers: list[Account]) -> None:
-    """Exercise full, partial and missing coverage while several residents start builds at once.
-
-    Times are observations for this host. Only correctness determines pass/fail.
-    """
-    print("Activating 10,000 synthetic passages and checking 50 known locations.", flush=True)
-    with demo.desk(director) as desk:
-        for number in range(100):
-            draft = desk.post("/api/director/sources", json={
-                "title": f"Workshop {number:03}", "source_kind": "note", "license": "institution_owned",
-                "attribution": "Synthetic training example", "rights_confirmed": True,
-                "chunks": [{
-                    "locator": f"Exercise {k}",
-                    "body": f"Exercise series{number:03} skill{k:03}. Check the comparison, write down one "
-                            "observation and record the steps before looking at feedback.",
-                } for k in range(100)],
-            }).raise_for_status().json()
-            desk.patch("/api/director/sources/" + draft["id"], json={
-                "revision": draft["revision"], "status": "active",
-            }).raise_for_status()
-        examples = [{
-            "question": f"series{j:03} skill{j:03} feedback",
-            "expected": {"title": f"Workshop {j:03}", "version": 1, "locator": f"Exercise {j}"},
-        } for j in range(50)]
-        results = desk.post("/api/director/reference-check", json={"examples": examples}).raise_for_status().json()["results"]
-        require(len(results) == 50 and all(r["passed"] and r["rank"] == 1 for r in results),
-                "An expected reference was missing or outranked")
-
-    start = threading.Barrier(len(readers), timeout=60)
-
-    def load_questions(account: Account) -> list[float]:
-        expected = {}
-        with demo.desk(account) as desk:
-            for j in range(20):
-                phrase = f"series{j:03} skill{j:03} feedback"
-                question = (phrase, phrase + " unanswered", phrase + " series099", f"unlisted{j}")[j % 4]
-                flag = desk.post("/api/flags", json={"text": question}).raise_for_status().json()
-                # Twelve words, as an assistant sends them. The first text answers the first word that has one.
-                words = [question, *(f"series{k:03} skill{k:03}" for k in range(j + 1, j + 12))]
-                expected[flag["id"]] = words, f"Workshop {j if j % 4 < 3 else j + 1:03}"
-            start.wait()
-            timings = []
-
-            def timed(request) -> dict:
-                before = time.monotonic()
-                reply = request().raise_for_status().json()
-                timings.append(time.monotonic() - before)
-                return reply
-
-            page = timed(lambda: desk.get("/api/pilot/gaps?page=0"))
-            require({item["flag"]["id"]: item["bundle"] for item in page["items"]} == dict.fromkeys(expected, "none")
-                    and not page["more"], "Unexpected gap list")
-            for flag_id, (words, title) in expected.items():
-                found = timed(lambda: desk.post(f"/api/flags/{flag_id}/bundle/start", json={"words": words}))  # noqa: B023
-                require(found["sources"][0]["title"] == title, "A gap reached the wrong source")
-            return timings
-
-    with ThreadPoolExecutor(max_workers=len(readers)) as pool:
-        timings = [seconds for each in pool.map(load_questions, readers) for seconds in each]
-    print(f"Passed 50 reference checks and {len(readers) * 20} build requests from {len(readers)} residents at once. "
-          f"Local request time in seconds, median {median(timings):.2f}, maximum {max(timings):.2f}.")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rehearse", action="store_true")
-    args = parser.parse_args()
-    if not args.rehearse:
-        if not (DIST / "index.html").is_file():
-            parser.error("Build the web app first or run ./scripts/dev.sh --pilot")
-        if not sys.stdout.isatty():
-            parser.error("Run in an interactive terminal to see temporary sign-in details.")
+    if parser.parse_args().rehearse:
+        sys.path.insert(0, str(ROOT))  # Started as a file, this folder alone is on the path.
+        from scripts.pilot_rehearsal import rehearse
+        return rehearse()
+    if not (DIST / "index.html").is_file():
+        parser.error("Build the web app first or run ./scripts/dev.sh --pilot")
+    if not sys.stdout.isatty():
+        parser.error("Run in an interactive terminal to see temporary sign-in details.")
     with hosted() as demo:
-        if args.rehearse:
-            rehearse(demo)
-        else:
-            users = populate(demo)
-            print(f"Open {demo.url} in separate browser profiles for each role.")
-            print("Temporary training data only. Do not enter real information. Press Ctrl-C to remove the demo.")
-            for user in users:
-                print(f"Handle {user.handle}    Passphrase {user.passphrase}")
-            try:
-                threading.Event().wait()
-            except KeyboardInterrupt:
-                pass
+        users = populate(demo)
+        print(f"Open {demo.url} in separate browser profiles for each role.")
+        print("Temporary training data only. Do not enter real information. Press Ctrl-C to remove the demo.")
+        for user in users:
+            print(f"Handle {user.handle}    Passphrase {user.passphrase}")
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            pass
     print("Demo closed and temporary workspaces removed.")
 
 

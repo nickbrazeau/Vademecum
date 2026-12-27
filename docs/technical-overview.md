@@ -287,9 +287,10 @@ sign-in. It does not protect the files on a Mac that is running with someone sig
 ## 10. Logs
 
 For each request the API writes the time, a random number, the kind of request, the path, the status and how long it took.
-For an error it adds only the type of the error. The gateway writes events such as "signed in" or "sign-in refused".
-Neither writes a name, a handle, a network address, a question, an answer or a search word. The logs of Debian and of
-Tailscale's program are kept in the same place, and Vademecum does not decide what is in them.
+The gateway writes events such as "signed in" or "sign-in refused". Of an error both write the type and where in the
+program it happened, and not its message, which could quote a question. Neither writes a name, a handle, a network
+address, a question, an answer or a search word. The logs of Debian and of Tailscale's program are kept in the same
+place, and Vademecum does not decide what is in them.
 
 This protects the residents' privacy and limits what an investigation can find:
 
@@ -354,7 +355,8 @@ from their scripts, and no settings, which have to be set again. Moving to a dif
 - What an assistant reads is with its maker afterwards. This includes parts of licensed library texts. The program needs
   the right to use each text in this way.
 - Sign-in was built from the published rules of Claude and ChatGPT. It has not been tried with the real apps.
-- The load of 150 residents was rehearsed with invented people and without assistants. Nobody has seen it in real use.
+- The load of 150 residents was rehearsed with invented people, twelve of them with a stand-in for an assistant. Nobody
+  has seen it in real use.
 - Finished bundles can be wrong. In a
   [trial of two assistants](adr/0048-library-first-then-look-up.md#trial-of-26-december-2026) some still had a serious
   error after the second check. No faculty member has read a bundle yet.

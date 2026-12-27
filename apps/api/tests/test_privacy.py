@@ -13,10 +13,15 @@ import re
 import socket
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from vademecum.config import find_repo_root
+from scripts.pilot_demo import listeners, serve
+from vademecum.app import create_app
+from vademecum.config import Settings, find_repo_root
+from vademecum.logging_setup import configure_logging
+from vademecum.storage import flags
 
 MARKER = "ZZQXMARKERZZ-particular-clinical-detail"
 
@@ -54,6 +59,30 @@ def test_a_failed_request_logs_its_shape_but_not_its_content(
         response = client.post("/api/flags", json={"text": MARKER * 400})
     assert response.status_code == 422
     assert MARKER not in caplog.text
+
+
+def test_an_error_that_nobody_caught_is_logged_without_its_message(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The web server and the libraries write such an error out. Its message can be the text it was raised over."""
+    def fails(*_: object, **__: object) -> None:
+        raise ValueError(MARKER)
+
+    monkeypatch.setattr(flags, "list_flags", fails)
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])  # As in a new process, so that the service sets up its own.
+    configure_logging()
+    with listeners() as (sock, _), serve(create_app(settings), sock):
+        address, here = f"http://127.0.0.1:{sock.getsockname()[1]}/api/flags", {"Host": f"127.0.0.1:{settings.port}"}
+        assert httpx.get(address, headers=here, trust_env=False).status_code == 500
+    try:
+        fails()
+    except ValueError:
+        logging.getLogger("mcp.server").exception("a tool raised")
+
+    logged = capsys.readouterr().err
+    assert MARKER not in logged
+    assert logged.count("in fails") == logged.count("raise ValueError(MARKER)") == 2, "where it happened should still be there"
+    assert "Exception in ASGI application" in logged and "a tool raised" in logged
 
 
 def test_a_validation_error_does_not_echo_the_submitted_text(
