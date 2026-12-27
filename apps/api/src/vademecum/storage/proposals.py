@@ -68,10 +68,12 @@ def _time(**from_now: int) -> str:
 
 
 def record(db: sqlite3.Connection, site: str, items: list[dict]) -> None:
-    """One statement is offered once. The same correction may be needed beside several sources."""
+    """One statement is offered once, and never after a director removed it. The same correction may be needed beside several sources."""
     with transaction(db, immediate=True) as tx:
         for item in items:
             body = " ".join(item["body"].split())
+            if knowledge.removed_on(tx, site, [body]):
+                continue
             same = [body.casefold()] + ([item["document_id"]] if item["kind"] == "correction" else [])
             tx.execute(
                 "INSERT OR IGNORE INTO source_proposals (id, site_id, document_id, chunk_index, kind, body, body_hash, created_on)"
@@ -195,6 +197,11 @@ def _waiting(db: sqlite3.Connection, site: str) -> tuple[int, int]:
         "SELECT count(*) FILTER (WHERE reason = ''), count(*) FILTER (WHERE reason = 'unsure')"
         " FROM source_proposals WHERE site_id = ? AND status = 'proposed'", (site,),
     ).fetchone())
+
+
+def waiting(db: sqlite3.Connection, site: str) -> int:
+    """Both together, for the director's navigation."""
+    return sum(_waiting(db, site))
 
 
 def start_review(db: sqlite3.Connection, site: str) -> dict:

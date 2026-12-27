@@ -66,8 +66,10 @@ function Listen({ flag, audio }: { flag: PastGap; audio: Recording }) {
 const Own = () => <span className="pilot-tag held">From your assistant</span>
 
 function Ready({ flag, bundle }: { flag: PastGap; bundle: Extract<Bundle, { status: 'ready' }> }) {
+  const quoted = new Set(bundle.explanation.flatMap((line) => line.source ?? [])).size
   return <>
-    <p className="pilot-callout small" role="note">{bundle.label}</p>
+    <p className="pilot-callout small" role="note">{bundle.label}{!!bundle.read_by_faculty && <><br /><span>Faculty have read {
+      quoted === 1 ? 'the library text' : `${bundle.read_by_faculty} of the ${quoted} library texts`} quoted here.</span></>}</p>
     <p className="small muted">If a line looks wrong, do not rely on it. Tell your assistant what is wrong and ask it to
       build this bundle again. Do the same for a word the voices say wrong. If the mistake is in a library text, your
       assistant can send your director a note about that text, without your name, question or notes.</p>

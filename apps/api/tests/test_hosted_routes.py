@@ -27,11 +27,12 @@ HOSTED = {
     "director": "POST /director/proposals/review/start, POST /director/proposals/review",
     "director's browser": """
         GET /director/sources, POST /director/sources, GET /director/sources/{document_id}, PATCH /director/sources/{document_id},
+        DELETE /director/sources/{document_id},
         POST /director/extract, POST /director/held-search, POST /director/study-context, GET /director/objectives,
         POST /director/objectives, DELETE /director/objectives/{objective_id}, POST /director/coverage,
         POST /director/reference-check, GET /director/proposals, POST /director/proposals/{proposal_id},
         POST /director/sources/batch, POST /director/sources/hold, POST /director/objectives/batch, GET /director/readings,
-        POST /director/readings/draw, POST /director/sources/{document_id}/readings""",
+        POST /director/readings/draw, POST /director/sources/{document_id}/readings, GET /director/readers, DELETE /director/readers""",
 }
 
 

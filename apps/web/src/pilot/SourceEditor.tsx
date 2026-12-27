@@ -3,7 +3,7 @@ import { PhiWarning } from '../components/PhiWarning'
 import { pairs } from '../lib/paste'
 import { isLocal, pilot, plainTitle, type Chunk, type DocumentDetail, type Draft, type Objective } from '../lib/pilot'
 import { PasteField } from './PasteField'
-import { useAction } from './shared'
+import { PageHeading, useAction } from './shared'
 
 const blank = () => ({ locator: '', body: '' })
 const licenses = {
@@ -52,7 +52,7 @@ export function SourceEditor({ previous, goal, cancel, saved, savedEntries }: {
     if (ready) void run(async () => several ? savedEntries(await pilot.stageEntries(draft, pasted.rows)) : saved(await pilot.stage(draft)))
   }}>
     <div className="pilot-heading">
-      <h2>{previous ? 'Prepare a new version' : 'Add a source'}</h2>
+      <PageHeading>{previous ? 'Prepare a new version' : 'Add a source'}</PageHeading>
       <button type="button" className="button ghost" disabled={busy} onClick={cancel}>Cancel</button>
     </div>
     {!previous && <div className="chips" role="group" aria-label="What to add">

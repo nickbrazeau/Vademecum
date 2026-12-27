@@ -4,7 +4,7 @@ import { pilot, type Objective } from '../lib/pilot'
 import { ReferenceChecks } from './ReferenceChecks'
 import { SeveralObjectives } from './SeveralObjectives'
 import { useLoad } from '../lib/useLoad'
-import { MatchLabel, Pending, Results, useAction } from './shared'
+import { MatchLabel, PageHeading, Pending, Results, useAction, useNextRow } from './shared'
 
 function Inspect({ terms }: { terms: string }) {
   const { result, reload } = useLoad(() => pilot.check(terms), [terms])
@@ -17,7 +17,9 @@ function ObjectiveRow({ goal, addSource, refresh }: {
   const [open, setOpen] = useState(false)
   const [retiring, setRetiring] = useState(false)
   const action = useAction()
-  return <li>
+  const look = open ? 'Hide passages' : 'Inspect matches'
+  const step = retiring ? 'Cancel' : 'Retire'
+  return <li tabIndex={-1}>
     <div className="pilot-heading">
       <h3>{goal.title}</h3>
       <MatchLabel status={goal.status} />
@@ -27,18 +29,16 @@ function ObjectiveRow({ goal, addSource, refresh }: {
       {goal.status === 'none' ? 'Unmatched' : 'Missing from the closest passage'} · {goal.missing.join(' · ')}
     </p>}
     <div className="actions">
-      <button className="button small" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? 'Hide passages' : 'Inspect matches'}
-      </button>
-      {(goal.missing.length > 0 || open) && <button className="button small" onClick={addSource}>Add missing material</button>}
-      <button className="button ghost small" onClick={() => setRetiring(!retiring)}>{retiring ? 'Cancel' : 'Retire'}</button>
+      <button className="button small" aria-expanded={open} aria-label={`${look}: ${goal.title}`}
+        onClick={() => setOpen(!open)}>{look}</button>
+      {(goal.missing.length > 0 || open) && <button className="button small" aria-label={`Add missing material: ${goal.title}`}
+        onClick={addSource}>Add missing material</button>}
+      <button className="button ghost small" aria-label={`${step}: ${goal.title}`} onClick={() => setRetiring(!retiring)}>{step}</button>
     </div>
     {retiring && <div className="pilot-callout">
       <p>Remove this objective from all current program plans? Personal goals and flags will stay in place.</p>
-      <button className="button" disabled={action.busy} onClick={() => void action.run(async () => {
-        await pilot.retire(goal.id)
-        refresh()
-      })}>Retire objective</button>
+      <button className="button" disabled={action.busy} aria-label={`Retire objective: ${goal.title}`}
+        onClick={() => void action.run(async () => { await pilot.retire(goal.id); refresh() })}>Retire objective</button>
       {action.alert}
     </div>}
     {open && <Inspect terms={goal.terms} />}
@@ -47,6 +47,7 @@ function ObjectiveRow({ goal, addSource, refresh }: {
 
 export function Curriculum({ add }: { add: (objective: Objective) => void }) {
   const { result, reload } = useLoad(pilot.objectives)
+  const { heading, rows, gone } = useNextRow(result)
   const [title, setTitle] = useState('')
   const [terms, setTerms] = useState('')
   const [query, setQuery] = useState('')
@@ -55,13 +56,13 @@ export function Curriculum({ add }: { add: (objective: Objective) => void }) {
 
   return <div className="stack">
     <div className="pilot-heading">
-      <h2>Curriculum coverage</h2>
+      <PageHeading>Curriculum coverage</PageHeading>
       <button className="button small" onClick={reload}>Check again</button>
     </div>
     <p className="pilot-lead">Compare program objectives with eligible text using faculty terms. Matches are for source review. A resident’s assistant can receive eligible sections of active sources to build a study bundle.</p>
     <div className="pilot-columns">
       <section className="card">
-        <h3>Program objectives</h3>
+        <h3 ref={heading} tabIndex={-1}>Program objectives</h3>
         {result.state !== 'ready' ? <Pending result={result} reload={reload} /> : result.value.length === 0 ?
           <p className="muted">Add an objective to see where teaching material is missing.</p> : <>
           <label className="pilot-consent">
@@ -70,8 +71,9 @@ export function Curriculum({ add }: { add: (objective: Objective) => void }) {
           </label>
           {needsWork && result.value.every(g => g.status === 'all_terms') &&
             <p className="muted">Every objective has a passage matching all its terms.</p>}
-          <ul className="list">{result.value.filter(g => !needsWork || g.status !== 'all_terms').map(goal =>
-            <ObjectiveRow key={goal.id} goal={goal} addSource={() => add(goal)} refresh={reload} />)}</ul>
+          <ul className="list" ref={rows}>{result.value.filter(g => !needsWork || g.status !== 'all_terms').map((goal, row) =>
+            <ObjectiveRow key={goal.id} goal={goal} addSource={() => add(goal)}
+              refresh={() => { gone.current = row; reload() }} />)}</ul>
         </>}
       </section>
       <form className="card" autoComplete="off" onSubmit={e => {

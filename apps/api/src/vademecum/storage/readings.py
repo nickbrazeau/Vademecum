@@ -5,7 +5,7 @@ The latest reading of a text counts, in every sample as well, so a wrong one is
 corrected by another. A random sample says something about the whole library once
 every text in it was read. Samples stay on record, so nobody can draw again until
 the result looks good. The reader's name is a colleague's personal data: only
-directors of the same site ever see it.
+directors of the same site ever see it, and they can take it off again.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from collections import Counter
 
 from ..db import transaction
 from . import curriculum, knowledge
-from .common import new_id, utc_now
+from .common import NotFoundError, new_id, utc_now
 from .sources import ConflictError
 
 # How this program does something, and what faculty read and found sound.
@@ -94,6 +94,29 @@ def latest(db: sqlite3.Connection, site: str, document_id: str) -> dict | None:
     return dict(row) if row else None
 
 
+def readers(db: sqlite3.Connection, site: str) -> list[str]:
+    """Every name the site keeps, also from a reading that was corrected since and stands on no page."""
+    return [name for name, in db.execute(
+        "SELECT DISTINCT reader COLLATE NOCASE AS name FROM source_readings WHERE site_id = ? AND reader <> '' ORDER BY name", (site,))]
+
+
+def forget_reader(db: sqlite3.Connection, site: str, name: str) -> None:
+    """For a name that was typed wrong, or that someone does not want kept. What was found, the note and the day stay and count."""
+    gone = db.execute("UPDATE source_readings SET reader = '' WHERE site_id = ? AND reader = ? COLLATE NOCASE", (site, name)).rowcount
+    if not gone:
+        raise NotFoundError("reader", "")  # Without the name, because an error can end up in a log.
+    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # Now, and not whenever the journal is next written back.
+
+
+def read_by_faculty(db: sqlite3.Connection, site: str, titles: set[str]) -> int:
+    """How many of these texts faculty read as they stand now. It does not count one in which they last found a serious fault."""
+    return db.execute(
+        "SELECT count(*) FROM knowledge_documents d JOIN latest_readings r ON r.site_id = d.site_id AND r.text_hash = d.content_hash"
+        f" WHERE d.site_id = ? AND d.title IN ({', '.join('?' * len(titles))}) AND d.status = 'active' AND r.verdict <> 'serious_fault'",
+        (site, *titles),
+    ).fetchone()[0]
+
+
 def settled(db: sqlite3.Connection, site: str, document_id: str) -> bool:
     """No machine overrules how this program does something, or a text that faculty read and found sound."""
     return db.execute(_SETTLED + " AND d.id = ?", (site, document_id)).fetchone() is not None
@@ -133,7 +156,8 @@ def _at_most(faults: int, texts: int) -> int:
 def summary(db: sqlite3.Connection, site: str) -> list[dict]:
     """Every sample, the latest first. What it says about the library is worked out only when all its texts were read.
 
-    If it took every text in use, nothing is left to estimate.
+    If it took every text in use, nothing is left to estimate. A text that was removed for good took its reading along,
+    so nothing can be worked out any more. Otherwise removing the faults would make the library look sound.
     """
     samples = []
     for sample in db.execute(
@@ -144,11 +168,11 @@ def summary(db: sqlite3.Connection, site: str) -> list[dict]:
             " LEFT JOIN latest_readings last ON r.verdict IS NOT NULL AND last.site_id = r.site_id AND last.text_hash = r.text_hash"
             " WHERE r.draw_id = ? ORDER BY d.title COLLATE NOCASE, d.id", (sample["id"],),
         ).fetchall()
-        found = Counter(text["verdict"] for text in texts)
+        found, drawn = Counter(text["verdict"] for text in texts), min(sample["asked"], sample["in_use"])
         samples.append({
-            "drawn_at": sample["drawn_at"], "asked": sample["asked"], "texts": len(texts),
+            "drawn_at": sample["drawn_at"], "asked": sample["asked"], "texts": drawn, "removed": drawn - len(texts),
             "sound": found["sound"], "small_fault": found["small_fault"], "serious_fault": found["serious_fault"],
             "unread": [{"document_id": text["document_id"], "title": text["title"]} for text in texts if not text["verdict"]],
-            "at_most": None if found[None] or len(texts) == sample["in_use"] else _at_most(found["serious_fault"], len(texts)),
+            "at_most": None if found[None] or len(texts) < drawn or drawn == sample["in_use"] else _at_most(found["serious_fault"], drawn),
         })
     return samples

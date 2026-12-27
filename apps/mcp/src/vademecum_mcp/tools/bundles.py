@@ -215,7 +215,9 @@ def register(mcp: MCPServer, api: ApiClient) -> None:
         If the status is outdated, the program changed or withdrew a source it used: build it again.
         The podcast plays on the resident's desk in a browser, not in this conversation.
         """
-        return once(_shortened(await call(api.get(f"/api/flags/{flag_id}/bundle"))))
+        bundle = await call(api.get(f"/api/flags/{flag_id}/bundle"))
+        bundle.pop("read_by_faculty", None)  # Only the resident's page says how many of the library texts faculty read.
+        return once(_shortened(bundle))
 
     @mcp.tool(title="Clear a gap", annotations=WRITE)
     async def clear_gap(flag_id: FlagId) -> dict[str, Any]:

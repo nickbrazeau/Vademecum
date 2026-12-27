@@ -46,7 +46,7 @@ Capitalization and common question introductions are normalized. A section quali
 
 ## Review new material
 
-When a resident's assistant finds that a source is out of date, a note with the current fact arrives on **New material** once the bundle has passed its second check, or was sent back because a part was missing. It shows a date and the source it disputes. Select the title to open that source at the section in question. The note carries no resident, question or time of day. What a bundle teaches beyond the sources stays with the resident and is not offered to the library. Statements from earlier versions that still wait are listed here too.
+When a resident's assistant finds that a source is out of date, a note with the current fact arrives on **New material** once the bundle has passed its second check, or was sent back because a part was missing. The navigation says how many wait. A note shows a date and the source it disputes. Select the title to open that source at the section in question. The note carries no resident, question or time of day. What a bundle teaches beyond the sources stays with the resident and is not offered to the library. Statements from earlier versions that still wait are listed here too.
 
 - Ask your own assistant, signed in on your director account, to review new material. It acts as a second reviewer. What it accepts becomes an active source at once, titled with "· Addition" or "· Correction" and attributed as machine written and not reviewed by faculty. What it rejects is closed with a reason.
 - Decide yourself on what is marked **Left for you**. The second assistant was unsure of it, or never saw it because it is about local practice or a text that faculty read and found sound. That includes the same words in another source, and a correction you chose for such a text. No machine overrules any of these.
@@ -54,7 +54,7 @@ When a resident's assistant finds that a source is out of date, a note with the 
 - Let an assistant from another maker do the review. If most residents use Claude, review with ChatGPT, and the other way round. In the [December 2026 trial](adr/0045-gap-bundles-built-from-sources.md#the-assistant-trial-of-december-2026) Claude accepted a wrong statement that Claude had written, every time it was asked.
 - **Added to the library** lists what the second assistant accepted without a person and what a director staged, each with its status. Start your periodic source audit there. Open an item to read it, activate it or put it on hold.
 
-A correction is added beside the source it disputes. The original stays active until you hold or replace it, and from then on it is never sent to a build without its correction. A new version of the source keeps the correction. If the new version settles the point, put the correction on hold. The local preparation copy has no residents and no assistant, so this page stays empty there.
+A correction is added beside the source it disputes. The original stays active until you hold or replace it, and from then on it is never sent to a build without its correction. A new version of the source keeps the correction. The page of the source lists it under **Always sent with this text**, also before you activate a new version. If the new version settles the point, open the correction there and put it on hold. The local preparation copy has no residents and no assistant, so this page stays empty there.
 
 For a full-text check before activation, expand **Search held passages** and choose **Find passages**. This director-only search checks all held documents independently of the title and specialty filters. It shows up to 15 matches where all search words occur together in a single passage. An exact subject title comes first, including titles with an added section or specialty after a middle dot. Choose a result to jump to the section. Search terms are not saved.
 
@@ -66,13 +66,28 @@ Nobody can read the whole library. A random sample shows how sound it is.
 2. Open each source on the list and read it. Under **After reading**, enter who read it, what they found and a short note. A serious fault puts an active source on hold at once. To correct a reading, save another one on the same page. The latest counts, in every sample that has the text. A source that went on hold by mistake stays there until you activate it again.
 3. When all were read, one sentence tells you what the sample means for the library, such as "At most about 3 in 100 texts in use then are likely to have a serious fault." This is the exact upper 95 percent confidence limit, one-sided. Without a serious fault it is 14 in 100 after 20 sources, 6 after 50 and 3 after 100. In a small library where every source was drawn, the counts say it all.
 
-Every sample stays on the list, whatever it showed. You can also read a source outside a sample. Its page then names the reader, the date and the result. A new version starts again as **Not read by faculty**. A note that disputes a text found sound waits for you, as with local practice. Only directors of your program see the names of readers.
+Every sample stays on the list, whatever it showed. You can also read a source outside a sample. Its page then names the reader, the date and the result. A new version starts again as **Not read by faculty**. A note that disputes a text found sound waits for you, as with local practice. Only directors of your program see the names of readers. **Remove this name**, on the page of the source or under **Random sample → Names of readers**, takes a name off every reading that has it, while what was found, the notes and the dates stay. A resident's study bundle says only how many of the library texts it quotes faculty have read.
 
 ## Take a list out of use
 
 1. Open **Sources → Hold a list** and paste one full title per line, up to 5,000. A local practice title ends in "· Local practice". Capital letters, extra spaces and the way an accent is stored make no difference.
 2. Choose **Check the list**. It counts the active sources that would go on hold and the titles already on hold. It names each title it does not know. Nothing has changed yet.
 3. Confirm. The sources go on hold together and every bundle that used one is withdrawn. A list cannot be activated. Open a source to use it again.
+
+## Remove a text for good
+
+A source on hold keeps its words in the library. Remove a text that the program may no longer keep, for example because its owner withdraws permission.
+
+1. Open the source and put it on hold. Its earlier versions and every correction or addition beside it have to be on hold, too. The desk names those that are not.
+2. Choose **Remove for good**, read what it does and confirm.
+
+Every version goes, with its readings, the notes about it and what was added beside it. This cannot be undone. Only a random number, the date and a fingerprint of the words stay. The desk uses the fingerprint to refuse the same words later, under any title. Add a corrected text as a new source.
+
+- A source that was imported from a file is not removed on the desk, because its original is kept on purpose. Leave it on hold. The person who runs the server can remove both.
+- The same words under another title are a source of their own. Remove that one as well. The library on your Mac and the hosted one do not sync, so remove the text in both.
+- Bundles built on it stay withdrawn. What they quoted stays in the resident's own records, which you cannot open, until a new bundle takes their place or the resident deletes the question.
+- Backup copies keep the text until they expire. If one has to be put back, the text is removed from it again.
+- A random sample that had the text counts it as removed and says nothing about the library any more.
 
 ## Bring in a folder
 

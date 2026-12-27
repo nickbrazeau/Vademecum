@@ -12,6 +12,7 @@ import sqlite3
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
+from datetime import date
 from typing import Any
 
 from ..db import transaction
@@ -48,6 +49,19 @@ def kept_title(source_kind: str, title: str) -> str:
 def as_seen(title: str) -> str:
     """One form for titles that look the same. A Mac spells the accents in file names another way than most documents do."""
     return " ".join(unicodedata.normalize("NFC", title).split()).casefold()
+
+
+def fingerprint(bodies: list[str]) -> str:
+    """The same for the same words, whatever their title, credit or division into passages."""
+    return content_hash(as_seen(" ".join(bodies)))
+
+
+def removed_on(db: sqlite3.Connection, site_id: str, bodies: list[str]) -> str | None:
+    """The day a director removed exactly these words for good."""
+    row = db.execute(
+        "SELECT removed_on FROM removed_sources WHERE site_id = ? AND text_hash = ?", (site_id, fingerprint(bodies)),
+    ).fetchone()
+    return row[0] if row else None
 
 
 @dataclass(frozen=True)
@@ -154,6 +168,10 @@ def add_document(
         raise ValueError("Provide attribution for the source.")
     digest = content_hash(title, source_kind, license, attribution, *(part for chunk in chunks for part in chunk))
     with transaction(connection, immediate=True) as tx:
+        if removed := removed_on(tx, site_id, [body for _, body in chunks]):
+            day = date.fromisoformat(removed)
+            raise ConflictError("removed_source", f"This text was removed for good on {day:%B} {day.day}, {day.year}. "
+                                                  "It can only be added again in other words.")
         previous = tx.execute(
             "SELECT id, version, content_hash, study_area FROM knowledge_documents"
             " WHERE site_id = ? AND title = ? COLLATE NOCASE ORDER BY version DESC LIMIT 1",
@@ -225,6 +243,8 @@ def add_entries(
                 refused[f"shorten the topic to {limit} characters or the text to {MAX_ENTRY:,}"].append(number)
             elif not resident_text(title, text):
                 refused["remove the link, slide or picture"].append(number)
+            elif removed_on(tx, site_id, [text]):
+                refused["this text was removed for good"].append(number)
             elif listed[name] > 1:
                 refused["list each topic once"].append(number)
             elif name in known:

@@ -623,7 +623,8 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             check_examples(1)
             expect(director.get_by_text("Missing from the first five")).to_be_visible()
             goal = director.get_by_role("listitem").filter(has_text="Describe a comparison group")
-            button(goal, "Add missing material").click()
+            button(goal, "Add missing material: Describe a comparison group").click()
+            expect(director.get_by_role("heading", name="Add a source")).to_be_focused()
             director.get_by_label("Title", exact=True).fill("Methods handout")
             director.get_by_label("Attribution and permission").fill("Original program handout")
             director.get_by_label("Location", exact=True).fill("Section 4")
@@ -692,8 +693,9 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
 
             # What the assistant wrote itself stays with the resident. Its note about a source reaches the
             # director without the resident or the question.
-            button(director, "New material").click()
+            director.get_by_role("button", name=re.compile("^New material")).click()
             expect(director.get_by_text("Waiting for review · 2", exact=True)).to_be_visible()
+            expect(button(director, "New material (2)")).to_be_visible()
             expect(director.get_by_text(newer, exact=True)).to_be_visible()
             expect(director.get_by_text(beyond, exact=True)).to_have_count(0)
             expect(director.get_by_text("Trial design")).to_have_count(0)
@@ -724,7 +726,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             button(director, "Sources").click()
             button(director, "Methods handout").click()
             button(director, "Put on hold").click()
-            expect(button(director, "Activate source")).to_be_visible()
+            expect(button(director, "Activate source")).to_be_focused()  # It was out of use while it worked.
             button(resident, "Check for a study bundle").click()
             expect(resident.get_by_role("heading", name="A source changed")).to_be_visible()
             expect(resident.get_by_text(study, exact=True)).to_have_count(0)
@@ -916,12 +918,20 @@ def test_a_director_adds_reads_and_holds_texts_on_a_phone(browser):
             press("Save reading")
             shows("Read by Dr. Quill on")
             shows("On hold")
+            press("Remove this name: Dr. Quill")
+            press("Remove it from every reading: Dr. Quill")
+            shows("Name removed. Read by faculty on")
+            expect(tab).to_have_title("Source · Vademecum")
             press("Back to library")
+            expect(tab.get_by_role("heading", name="Program library")).to_be_focused()
+            expect(tab).to_have_title("Sources · Vademecum")
             shows("Read so far: 1 · Sound: 0 · Small fault: 0 · Serious fault: 1")
 
-            press("New material")
-            press("Stage on hold")
+            press("New material (1)")
+            press("Stage on hold: Compare your answer with two examples, not with one.")
             shows("staged by a director")
+            expect(tab.get_by_role("heading", name="Waiting for review · 0")).to_be_focused()
+            press("New material")
             tab.get_by_role("button", name="North teaching seminar", exact=True).click()
             shows("Disputed section")
 

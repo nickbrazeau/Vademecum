@@ -56,10 +56,12 @@ it('is the same page for a director, who comes back to the page they were on', a
   }
   expect(await screen.findByText('No assistant is connected.')).toBeVisible()
   expect(screen.getByText(address)).toBeVisible()
+  expect(document.title).toBe('Your sign-in · Vademecum')
   const user = userEvent.setup()
   await user.click(nav.getByRole('button', { name: 'New material' }))
   expect(await screen.findByRole('heading', { name: 'New material' })).toBeVisible()
   expect(window.location.pathname).toBe('/')
+  expect(document.title).toBe('New material · Vademecum')
   await user.click(screen.getByRole('button', { name: 'Your sign-in' }))
   expect(await screen.findByRole('heading', { name: 'Your sign-in' })).toBeVisible()
   window.history.back()

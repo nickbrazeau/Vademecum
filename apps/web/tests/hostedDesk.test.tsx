@@ -533,6 +533,27 @@ describe('what the pages say', () => {
       'director a note about that text, without your name, question or notes.')
   })
 
+  it('says how many of the quoted library texts faculty read, and nothing when they read none', async () => {
+    const quoting = (read: number, ...titles: string[]) => ({
+      ...READY, read_by_faculty: read, explanation: titles.map((source, n) => ({ text: `Line ${n + 1}.`, source, quote: 'Quoted.' }))
+    })
+    const server = hostedServer({ '/api/flags/kgf_one/bundle': quoting(0, 'Anaphylaxis', 'Asthma') })
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: FLAG.text }))
+    const label = await screen.findByText(READY.label)
+    expect(screen.queryByText(/faculty have read/i)).toBeNull()
+    for (const [read, titles, said] of [
+      [1, ['Anaphylaxis', 'Asthma', 'Asthma'], 'Faculty have read 1 of the 2 library texts quoted here.'],
+      [2, ['Anaphylaxis', 'Asthma'], 'Faculty have read 2 of the 2 library texts quoted here.'],
+      [1, ['Asthma', 'Asthma'], 'Faculty have read the library text quoted here.']
+    ] as const) {
+      server.answers['/api/flags/kgf_one/bundle'] = quoting(read, ...titles)
+      await user.click(screen.getByRole('button', { name: 'Check for a study bundle' }))
+      expect(label).toContainElement(await screen.findByText(said))
+    }
+  })
+
   it('speaks only of what the map uses, and of a bundle that was read', async () => {
     watchMoves('/map')
     const cleared = { ...FLAG, status: 'addressed' }

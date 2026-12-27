@@ -146,20 +146,22 @@ def _rarest(db: sqlite3.Connection, site: str, question: Question, allowed: Allo
     return fewest if len(fewest) <= RARE else []
 
 
-def _added(db: sqlite3.Connection, site: str) -> tuple[dict[str, str], Callable[[str, str], list[str]]]:
+def _added(db: sqlite3.Connection, site: str, opened: str | None = None) -> tuple[dict[str, str], Callable[[str, str], list[str]]]:
     """The statements accepted from earlier bundles with their kind, and which corrections hold for a section now.
 
     A correction holds under the title of the source it disputes, also once a director has reworded that source or the
     correction. It holds for the disputed words, too, wherever else they stand: under a second title, and also when the
     first copy is on hold. A correction that was itself corrected gives way to the later one. The words alone never
-    lead a correction that a machine accepted to a text that no machine overrules.
+    lead a correction that a machine accepted to a text that no machine overrules. A version that a director has
+    `opened` stands in for the one in use under its title.
     """
-    in_use = "JOIN knowledge_documents {0} ON {0}.site_id = {1}.site_id AND {0}.title = {1}.title COLLATE NOCASE AND {0}.status = 'active'"
+    in_use = ("JOIN knowledge_documents {0} ON {0}.site_id = {1}.site_id AND {0}.title = {1}.title COLLATE NOCASE AND iif({0}.title = "
+              "(SELECT title FROM knowledge_documents WHERE id = :opened) COLLATE NOCASE, {0}.id = :opened, {0}.status = 'active')")
     rows = db.execute(
         "SELECT p.kind, p.status, statement.id, p.document_id AS disputed, source.id AS beside FROM source_proposals p"
         f" JOIN knowledge_documents a ON a.id = p.added_document_id {in_use.format('statement', 'a')}"
         f" LEFT JOIN knowledge_documents b ON b.id = p.document_id LEFT {in_use.format('source', 'b')}"
-        " WHERE p.site_id = ? ORDER BY p.decided_on, p.id", (site,),
+        " WHERE p.site_id = :site ORDER BY p.decided_on, p.id", {"site": site, "opened": opened},
     ).fetchall()
 
     def words(document: str | None) -> list[str]:
@@ -248,6 +250,26 @@ def preview(db: sqlite3.Connection, site: str, topic: str) -> dict:
                 for a in _chosen(db, site, [topic], PREVIEW, RESULT_BYTES)
             ],
         }
+
+
+def corrections(db: sqlite3.Connection, site: str, source: dict) -> dict:
+    """What always goes with a source that a director has open, or `instead` of one that is a correction itself.
+
+    A version that was replaced, or that has a later one, is never sent again. Nothing goes with it.
+    """
+    if source["status"] == "superseded" or source["status"] == "held" and source["version"] < source["latest_version"]:
+        return {"instead": False, "items": []}
+    with transaction(db):
+        statements, against = _added(db, site, source["id"])
+        found = dict.fromkeys(one for part in source["chunks"] for one in against(source["id"], part["body"]) if one != source["id"])
+        rows = [row for one in found if (row := _anchor(db, site, one, 0))]
+        return {"instead": statements.get(source["id"]) == "correction", "items": [{
+            "document_id": row["doc"], "title": row["title"], "body": row["body"],
+            "decided_on": db.execute(  # Its first version is the one that was accepted or staged.
+                "SELECT max(p.decided_on) FROM knowledge_documents a JOIN source_proposals p ON p.added_document_id = a.id"
+                " WHERE a.site_id = ? AND a.title = ? COLLATE NOCASE", (site, row["title"]),
+            ).fetchone()[0],
+        } for row in rows]}
 
 
 def _parts(body: str) -> list[str]:

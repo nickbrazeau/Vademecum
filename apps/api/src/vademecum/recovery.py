@@ -18,7 +18,8 @@ from contextlib import closing
 from pathlib import Path
 
 from .config import get_settings
-from .db import COMMON_DATABASE_FILENAME, connect, transaction
+from .db import COMMON_DATABASE_FILENAME, connect, prepare_common_database, transaction
+from .storage import removal
 from .storage.common import utc_now
 from .tenancy import LEARNERS_DIRNAME, SharedStoreResolver, deleted_since, deletions_known
 
@@ -55,6 +56,24 @@ def repeat_deletions(copy: Path, records: Path, made: str) -> int:
                 common.execute("UPDATE site_residents SET status = 'graduated' WHERE resident_id = ?", (account,))
             SharedStoreResolver(copy / SIGN_INS).forget(account)
     return len(gone)
+
+
+def repeat_removals(copy: Path, records: Path) -> int:
+    """Library texts and names of readers that a director removed for good. Records that do not open, or are from before that, have none."""
+    try:
+        with closing(sqlite3.connect(read_only(records / COMMON_DATABASE_FILENAME), uri=True)) as db:
+            removed = db.execute("SELECT document_id, site_id, text_hash, removed_on FROM removed_sources").fetchall()
+            nameless = db.execute("SELECT id FROM source_readings WHERE verdict IS NOT NULL AND reader = ''").fetchall()
+    except sqlite3.Error:
+        return 0
+    if not removed and not nameless:
+        return 0
+    prepare_common_database(copy / COMMON_DATABASE_FILENAME)  # An older copy has no place for what stays of them.
+    with closing(connect(copy / COMMON_DATABASE_FILENAME)) as common:
+        names = {name for one in nameless
+                 for name, in common.execute("SELECT reader FROM source_readings WHERE id = ? AND reader <> ''", one)}
+        common.executemany("UPDATE source_readings SET reader = '' WHERE id = ?", nameless)
+        return removal.repeat(common, removed) + len(names)
 
 
 def repeat_sign_ins(copy: Path, records: Path) -> tuple[dict[str, str], bool]:
@@ -115,7 +134,7 @@ def repeat_endings(copy: Path, records: Path) -> tuple[int, int, list[str], bool
 
 def main(records: str, made: str) -> None:
     copy, live = get_settings().resolve_data_dir(), Path(records)
-    deletions = repeat_deletions(copy, live, made)
+    deletions = repeat_deletions(copy, live, made) + repeat_removals(copy, live)  # Before the rest, which asks what the records know.
     people, sign_ins_known = repeat_sign_ins(copy, live)
     endings, holds, shut_out, known = repeat_endings(copy, live)
     known = known and sign_ins_known and (not people or deletions_known(live, made))

@@ -8,7 +8,9 @@ from contextlib import closing
 import pytest
 from hosted import (  # noqa: F401
     DRAFT,
+    answer,
     auth,
+    check,
     make_flag,
     pilot,
     publish,
@@ -16,8 +18,10 @@ from hosted import (  # noqa: F401
     ready_bundle,
     stage,
     start,
+    submit,
     visibility,
 )
+from test_deletion_leaves_nothing import everything, tables
 from vademecum.db import connect
 from vademecum.storage import coverage, curriculum, knowledge, proposals, readings
 from vademecum.storage.common import RESULT_BYTES, NotFoundError, wire
@@ -440,6 +444,119 @@ def test_a_readers_name_reaches_no_resident_no_assistant_and_no_log(pilot, caplo
     assert "http_request" in caplog.text and "Quill" not in caplog.text
 
 
+def names(pilot, actor="faculty"):
+    return ask(pilot, "readers", None, actor, "GET").json()
+
+
+def forget(pilot, name, actor="faculty"):
+    return ask(pilot, "readers", {"reader": name}, actor, "DELETE")
+
+
+def test_a_name_goes_from_every_reading_and_from_the_file_and_what_was_found_stays_and_counts(pilot, common, tmp_path):
+    docs = three_texts(pilot)
+    assert names(pilot) == [] and draw(pilot).status_code == 201
+    judge(pilot, docs[0], "small_fault", "Page 4 says days.", reader="Dr. Tindercress")
+    judge(pilot, docs[1], reader="dr. tindercress")
+    judge(pilot, docs[2], reader="Dr. Osierbeck")  # Corrected below, so this name stands on no page.
+    for n in range(40):  # Enough that the readings fill several pages of the file.
+        judge(pilot, docs[2], "small_fault", "Brantwick " * n, reader="Dr. Ploverdene" if n % 2 else "Dr. Tindercress")
+    before = [reading(pilot, doc) for doc in docs]
+    sample, library = samples(pilot), tmp_path / "pilot"
+    assert names(pilot) == ["Dr. Osierbeck", "Dr. Ploverdene", "Dr. Tindercress"] and "tindercress" in everything(library)
+
+    for name in ("Dr. Osierbeck", " Dr. Tindercress "):
+        assert forget(pilot, name).status_code == 204
+    left = everything(library)
+    assert "tindercress" not in left and "osierbeck" not in left and "ploverdene" in left and "brantwick" in left
+    assert [reading(pilot, doc) for doc in docs] == [{**before[0], "reader": ""}, {**before[1], "reader": ""}, before[2]]
+    assert samples(pilot) == sample and (sample[0]["sound"], sample[0]["small_fault"]) == (1, 2)
+    assert names(pilot) == ["Dr. Ploverdene"]
+    judge(pilot, docs[0], reader="Dr. Ink")  # Such a reading is corrected like any other.
+    assert reading(pilot, docs[0])["reader"] == "Dr. Ink"
+
+
+def test_a_note_about_a_text_found_sound_still_waits_for_the_director_once_the_readers_name_is_gone(pilot, common):
+    doc = publish(pilot, title="Trial design")
+    judge(pilot, doc)
+    forget(pilot, READER)
+    dispute(common, doc, 0)
+    assert left(pilot) == ({NOTE}, set())
+
+
+def test_a_readers_name_is_removed_only_by_a_director_of_its_site_in_the_browser(pilot, monkeypatch, caplog):
+    doc = publish(pilot, title="Trial design")
+    judge(pilot, doc)
+    twin = ask(pilot, "sources", {**DRAFT, "title": "Trial design"}, "other").json()
+    before = tables(pilot.app.state.common_database_path)
+    with caplog.at_level(logging.DEBUG):
+        for actor in ("learner", "unassigned"):
+            assert forget(pilot, READER, actor).status_code == ask(pilot, "readers", None, actor, "GET").status_code == 403
+        with monkeypatch.context() as assistant:
+            assistant.setattr(pilot.app.state.token_resolver, "is_desk_token", lambda _: False)
+            assert forget(pilot, READER).status_code == ask(pilot, "readers", None, method="GET").status_code == 403
+        assert names(pilot, "other") == [] and forget(pilot, READER, "other").status_code == 404
+        for name, refusal in (("Quill", 404), (" ", 422), ("Quill\nInk", 422), ("Quill" * 21, 422)):
+            refused = forget(pilot, name)
+            assert refused.status_code == refusal and "Quill" not in refused.text
+        assert tables(pilot.app.state.common_database_path) == before
+        # The same person may read for two programs. Each of them decides for itself.
+        judge(pilot, twin, actor="other")
+        assert forget(pilot, READER, "other").status_code == 204
+    assert names(pilot, "other") == [] and names(pilot) == [READER] and reading(pilot, doc)["reader"] == READER
+    assert "http_request" in caplog.text and "Quill" not in caplog.text
+
+
+def bundle_quoting(pilot, flag, *titles):
+    """What a resident reads in a new bundle with a line from each of these texts and two lines that quote nothing."""
+    pending = start(pilot, flag).json()
+    sent = {source["title"]: source for source in pending["sources"]}
+    lines = [{"text": f"A line from {title}.", "basis": "source", "handle": sent[title]["handle"], "quote": sent[title]["text"]}
+             for title in titles]
+    submit(pilot, flag, answer(pending, explanation=[*lines, *[{"text": "A line of its own.", "basis": "new"}] * 2]))
+    assert check(pilot, flag).json() == {"status": "ready"}
+    return read(pilot, flag)
+
+
+def three_texts(pilot):
+    return [publish(pilot, title=title, chunks=sections(f"{title} speaks of masking."))
+            for title in ("Trial design", "Follow-up", "Cohorts")]
+
+
+def test_a_resident_learns_how_many_of_the_quoted_texts_faculty_read_and_nothing_else_about_it(pilot):
+    first, second, third = three_texts(pilot)
+    flag = make_flag(pilot, "masking", topic=None)
+    unread = bundle_quoting(pilot, flag, "Trial design", "Trial design", "Follow-up")
+    assert unread["read_by_faculty"] == 0
+    judge(pilot, third)  # It was sent, and no line quotes it.
+    assert read(pilot, flag) == unread
+    for verdict in ("small_fault", "sound"):  # The text is read once or twice. It is one text.
+        judge(pilot, first, verdict, "Page 4 is hard to read.")
+        assert read(pilot, flag) == {**unread, "read_by_faculty": 1}
+    judge(pilot, second)
+    assert read(pilot, flag) == {**unread, "read_by_faculty": 2}
+    pilot.post(flag + "/clear", headers=auth("learner"), json={})
+    assert read(pilot, flag)["read_by_faculty"] == 2
+    assert bundle_quoting(pilot, make_flag(pilot, "masking", topic=None))["read_by_faculty"] == 0
+
+
+def test_only_a_reading_of_the_very_text_at_this_program_is_told_and_none_that_found_a_serious_fault(pilot):
+    first, second, _ = three_texts(pilot)
+    twin = ask(pilot, "sources", {**DRAFT, "title": "Trial design", "chunks": sections("Trial design speaks of masking.")}, "other").json()
+    judge(pilot, twin, actor="other")
+    judge(pilot, second)
+    flag = make_flag(pilot, "masking", topic=None)
+    assert bundle_quoting(pilot, flag, "Trial design", "Follow-up")["read_by_faculty"] == 1
+    # A new version is another text, and nobody has read it yet.
+    later = publish(pilot, title="Follow-up", replaces_id=second["id"], chunks=sections("Follow-up speaks of masking in a year."))
+    assert read(pilot, flag)["status"] == "outdated"
+    assert bundle_quoting(pilot, flag, "Trial design", "Follow-up")["read_by_faculty"] == 0
+    judge(pilot, later)
+    assert read(pilot, flag)["read_by_faculty"] == 1
+    judge(pilot, first, "serious_fault")
+    visibility(pilot, opened(pilot, first).json(), "active")  # The director uses it all the same.
+    assert bundle_quoting(pilot, flag, "Trial design", "Follow-up")["read_by_faculty"] == 1
+
+
 # --- what no machine overrules --------------------------------------------------------
 
 
@@ -466,6 +583,25 @@ def test_a_note_about_local_practice_waits_for_the_director_from_the_start(pilot
     assert (done["waiting"], done["totals"]["waiting_for_the_director"]) == (0, 1)
     waiting, = material(pilot)["waiting"]
     assert ask(pilot, "proposals/" + waiting["id"], {"action": "stage"}).json()["status"] == "staged"
+
+
+def test_a_director_and_no_resident_learns_how_many_notes_wait_and_nothing_else_about_them(pilot, common):
+    def profile(actor):
+        return pilot.get("/api/pilot/access", headers=auth(actor)).json()
+
+    assert profile("faculty")["waiting"] == 0
+    doc = publish(pilot, title="Trial design")
+    dispute(common, publish(pilot, title="Night calls", source_kind="local", chunks=sections("Call Ward 4.")), 0)
+    dispute(common, doc, 0)
+    dispute(common, doc, 0, OTHER_NOTE)
+    assert left(pilot) == ({NOTE}, {NOTE, OTHER_NOTE})  # One is left for the director. The others are not judged yet.
+    faculty = profile("faculty")
+    assert faculty["waiting"] == 3 and profile("other")["waiting"] == 0
+    assert faculty.keys() - profile("learner").keys() == {"waiting"}
+    first, second, _ = material(pilot)["waiting"]
+    for item, action in ((first, "stage"), (second, "dismiss")):
+        ask(pilot, "proposals/" + item["id"], {"action": action})
+    assert profile("faculty")["waiting"] == 1
 
 
 def test_a_note_about_a_text_found_sound_waits_for_the_director_whether_it_came_before_or_after(pilot, common):
@@ -582,6 +718,88 @@ def test_a_text_at_another_program_settles_nothing_here(pilot, common):
     ask(pilot, "sources", {**DRAFT, "title": "Ward trials", "source_kind": "local"}, "other")
     dispute(common, doc, 0)
     assert left(pilot) == (set(), {NOTE})
+
+
+# --- what goes with a text --------------------------------------------------------------
+
+
+HIDES = "Masking hides the treatment."
+
+
+def opened(pilot, doc, actor="faculty"):
+    return ask(pilot, "sources/" + doc["id"], None, actor, "GET")
+
+
+def goes_along(pilot, doc, actor="faculty"):
+    """The corrections that the page of a source names."""
+    return [item["body"] for item in opened(pilot, doc, actor).json()["corrections"]["items"]]
+
+
+def received(pilot, word="masking"):
+    """What a resident's assistant gets for a word."""
+    return [source["text"] for source in start(pilot, make_flag(pilot, word, topic=None)).json()["sources"]]
+
+
+def test_the_page_of_a_source_lists_each_correction_that_is_sent_with_it(pilot, common):
+    doc = publish(pilot, title="Trial design", chunks=sections(HIDES))
+    dispute(common, doc, 0)
+    assert opened(pilot, doc).json()["corrections"] == {"instead": False, "items": []}  # A note that waits is not sent.
+    chosen = choose(pilot, NOTE)
+    listed = {"document_id": chosen["id"], "title": chosen["title"], "body": NOTE, "decided_on": material(pilot)["added"][0]["decided_on"]}
+    assert opened(pilot, doc).json()["corrections"] == {"instead": False, "items": [listed]}
+    assert received(pilot) == [HIDES, NOTE]
+    visibility(pilot, chosen, "held")
+    assert goes_along(pilot, doc) == [] and received(pilot) == [HIDES]
+
+
+def test_a_new_version_says_before_it_is_used_what_will_still_be_sent_with_it(pilot, common):
+    first = publish(pilot, title="Trial design", chunks=sections(HIDES))
+    dispute(common, first, 0)
+    choose(pilot, NOTE)
+    second = stage(pilot, title="Trial design", replaces_id=first["id"], chunks=sections("Masking is also called blinding."))
+    assert goes_along(pilot, first) == goes_along(pilot, second) == [NOTE]
+    third = stage(pilot, title="Trial design", replaces_id=second["id"], chunks=sections("Masking comes in several forms."))
+    assert goes_along(pilot, third) == [NOTE] and goes_along(pilot, second) == []  # An earlier draft cannot be activated.
+    visibility(pilot, third, "active")
+    assert received(pilot) == ["Masking comes in several forms.", NOTE]
+    assert goes_along(pilot, third) == [NOTE] and goes_along(pilot, first) == []
+
+
+def test_a_source_on_hold_lists_no_corrections_of_another_one(pilot, common):
+    docs = []
+    for title, note in (("Trial design", NOTE), ("Follow-up", OTHER_NOTE)):
+        docs.append(publish(pilot, title=title, chunks=sections(f"All about {title}.")))
+        dispute(common, docs[-1], 0, note)
+        choose(pilot, note)
+    for doc in docs:
+        visibility(pilot, doc, "held")
+    assert [goes_along(pilot, doc) for doc in docs] == [[NOTE], [OTHER_NOTE]]
+
+
+def test_a_correction_that_was_corrected_itself_gives_way_on_every_page(pilot, common):
+    doc = publish(pilot, title="Trial design", chunks=sections(HIDES))
+    dispute(common, doc, 0)
+    first = choose(pilot, NOTE)
+    dispute(common, first, 0, OTHER_NOTE)
+    second = choose(pilot, OTHER_NOTE)
+    assert received(pilot) == [HIDES, OTHER_NOTE] and goes_along(pilot, doc) == goes_along(pilot, first) == [OTHER_NOTE]
+    assert [opened(pilot, one).json()["corrections"]["instead"] for one in (doc, first)] == [False, True]
+    dispute(common, second, 0, NOTE)  # Back to the first words. No text is listed as sent instead of itself.
+    third = choose(pilot, NOTE)
+    assert [item["document_id"] for item in opened(pilot, doc).json()["corrections"]["items"]] == [third["id"]]
+    assert goes_along(pilot, first) == [NOTE] and goes_along(pilot, third) == []
+
+
+def test_the_page_follows_the_same_words_to_another_title_as_a_build_does(pilot, common):
+    dispute(common, publish(pilot, title="Kits", chunks=sections(KIT)), 0, ONE_PEN)
+    turn = ask(pilot, "proposals/review/start", {}).json()["turn"]
+    ask(pilot, "proposals/review", {"turn": turn, "verdicts": [{"handle": "P1", "verdict": "accept"}]})
+    copy = publish(pilot, title="Kits elsewhere", chunks=sections("Each kit is checked every month.", KIT))
+    assert goes_along(pilot, copy) == [ONE_PEN]
+    assert goes_along(pilot, settle(pilot, "local")) == []  # No machine overrules it.
+    twin = ask(pilot, "sources", {**DRAFT, "title": "Kits", "chunks": sections(KIT)}, "other").json()
+    assert goes_along(pilot, twin, "other") == []
+    assert opened(pilot, copy, "other").status_code == 404 and opened(pilot, copy, "learner").status_code == 403
 
 
 # --- several short entries at once ----------------------------------------------------

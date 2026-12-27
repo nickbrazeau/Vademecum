@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from pydantic import Field, StringConstraints, model_validator
 
 from ..model.narrator import Narrator, recording
-from ..storage import bundles, flags, gap_material, proposals, reviews
+from ..storage import bundles, flags, gap_material, proposals, readings, reviews
 from ..tenancy import Workspace as Folder
 from .deps import (
     get_common_connection,
@@ -208,6 +208,8 @@ def read_bundle(flag_id: str, connection: Workspace, common: Program, site: Site
     found = shown(connection, common, site, flag)
     if found["status"] == "ready":
         found["podcast"]["audio"] = voice.state(own.data_dir, bundles.ready_id(connection, flag)) if flag.status == "open" else "unavailable"
+        quoted = {line["source"] for line in found["explanation"] if line["source"]}
+        found["read_by_faculty"] = readings.read_by_faculty(common, site, quoted)
     return found
 
 

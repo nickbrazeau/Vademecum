@@ -1,4 +1,4 @@
--- 0011 what faculty read, and where a note disputes a source.
+-- 0011 what faculty read, where a note disputes a source, and what a director removed.
 -- A reading belongs to one exact text by its hash, so a new version starts
 -- unread. The reader's name is a colleague's personal data. Only directors of
 -- the same site ever see it.
@@ -26,7 +26,8 @@ CREATE TABLE source_readings (
     read_at     TEXT,
     UNIQUE (draw_id, document_id),
     CHECK (verdict IS NOT NULL OR draw_id IS NOT NULL),
-    CHECK ((verdict IS NULL) = (read_at IS NULL) AND (verdict IS NULL) = (reader = ''))
+    -- The name can be taken off again. What was found stays.
+    CHECK ((verdict IS NULL) = (read_at IS NULL) AND (verdict IS NOT NULL OR reader = ''))
 );
 CREATE INDEX idx_source_readings_text ON source_readings (site_id, text_hash);
 
@@ -42,3 +43,12 @@ ALTER TABLE source_proposals ADD COLUMN chunk_index INTEGER;
 
 -- From a text that was added back to the source it was added beside.
 CREATE INDEX idx_source_proposals_added ON source_proposals (added_document_id);
+
+-- All that stays of a text a director removed for good. The hash is of its words alone, without the title, so that the
+-- same text is not added again unnoticed. The id takes it out of a restored copy as well.
+CREATE TABLE removed_sources (
+    document_id TEXT PRIMARY KEY,
+    site_id     TEXT NOT NULL REFERENCES sites (id),
+    text_hash   TEXT NOT NULL,
+    removed_on  TEXT NOT NULL
+);

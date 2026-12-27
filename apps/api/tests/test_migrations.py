@@ -586,10 +586,16 @@ def test_a_library_in_use_gains_readings_and_keeps_its_open_notes(tmp_path: Path
     kept = db.execute("SELECT body, reason, created_on, chunk_index FROM source_proposals").fetchone()
     assert tuple(kept) == ("A waiting note", "unsure", "2026-12-01", None)
     read = "INSERT INTO source_readings (id, site_id, document_id, text_hash, verdict, reader, read_at) VALUES (?, 'east', 'd', 'h', ?, ?, ?)"
-    db.execute(read, ("r1", "sound", "Dr. Reader", "2026"))
-    for half in (("r2", None, "", None), ("r3", "sound", "", "2026"), ("r4", "sound", "Dr. Reader", None), ("r5", "fine", "Dr. Reader", "2026")):
-        with pytest.raises(sqlite3.IntegrityError):  # A reading has a verdict, a reader and a date, or belongs to a sample.
+    for whole in (("r1", "sound", "Dr. Reader", "2026"), ("r2", "sound", "", "2026")):
+        db.execute(read, whole)  # The name can be taken off again.
+    for half in (("r3", None, "", None), ("r4", "sound", "Dr. Reader", None), ("r5", "fine", "Dr. Reader", "2026")):
+        with pytest.raises(sqlite3.IntegrityError):  # A reading has a verdict and a date, or belongs to a sample.
             db.execute(read, half)
+    db.execute("INSERT INTO reading_draws VALUES ('s', 'east', 20, 1, '2026')")
+    drawn = "INSERT INTO source_readings (id, site_id, document_id, text_hash, draw_id, reader) VALUES ('r6', 'east', 'd', 'h', 's', ?)"
+    with pytest.raises(sqlite3.IntegrityError):  # A text that waits to be read has no reader yet.
+        db.execute(drawn, ("Dr. Reader",))
+    db.execute(drawn, ("",))
 
 
 def test_a_bundle_in_any_state_is_kept_and_a_gap_may_then_have_a_newer_one(tmp_path: Path) -> None:

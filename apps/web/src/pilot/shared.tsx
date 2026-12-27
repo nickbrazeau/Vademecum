@@ -45,8 +45,15 @@ export function Failure({ error }: { error: ApiError }) {
 export function useAction() {
   const [error, setError] = useState<ApiError | null>(null)
   const [busy, setBusy] = useState(false)
+  const pressed = useRef<Element | null>(null)
+  // A button is out of use while it works, which takes the focus from it. It gets it back unless something else has it by then.
+  useEffect(() => {
+    if (busy || document.activeElement !== document.body) return
+    if (pressed.current instanceof HTMLButtonElement) pressed.current.focus({ preventScroll: true })
+  }, [busy])
   async function run(task: () => Promise<void>) {
     if (busy) return
+    pressed.current = document.activeElement
     setBusy(true)
     setError(null)
     try {
@@ -76,11 +83,53 @@ export function TwoSteps({ first, second, name, busy, run }: {
   </>
 }
 
+/** The same where the page has to say first what the second button does. Only for a director, whose pages no chat shows. */
+export function AskFirst({ first, second, name, act, children }: {
+  first: string; second: string; name?: string; act: () => Promise<void>; children: ReactNode
+}) {
+  const [asked, setAsked] = useState(false)
+  const { busy, run, alert } = useAction()
+  const step = asked ? 'Cancel' : first
+  const label = (words: string) => name && `${words}: ${name}`
+  return <>
+    <div className="actions">
+      <button className="button ghost small" aria-label={label(step)} onClick={() => setAsked(!asked)}>{step}</button>
+    </div>
+    {asked && <div className="pilot-callout">
+      <p>{children}</p>
+      <button className="button" aria-label={label(second)} disabled={busy} onClick={() => void run(act)}>{second}</button>
+      {alert}
+    </div>}
+  </>
+}
+
 /** Where to go on after something opened or was saved. A keyboard or a screen reader starts again from here. */
-export function useFocus<T extends HTMLElement>() {
+export function useFocus<T extends HTMLElement>(needed = true) {
   const place = useRef<T>(null)
-  useEffect(() => place.current?.focus(), [])
+  useEffect(() => { if (needed) place.current?.focus() }, [needed])
   return place
+}
+
+/** The same for a list that loses a row, and the button in it, once the row was dealt with. After the last row it is the heading. */
+export function useNextRow(result: unknown) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  const rows = useRef<HTMLUListElement>(null)
+  const gone = useRef<number | null>(null)
+  useEffect(() => {
+    if (gone.current === null) return
+    const next = (rows.current?.children[gone.current] ?? heading.current) as HTMLElement | null
+    next?.focus()
+    gone.current = null
+  }, [result])
+  return { heading, rows, gone }
+}
+
+/** Whether a step on another page led to this one. The navigation keeps the focus itself, and the first page takes none. */
+export const Arrived = createContext(false)
+
+/** The heading of a page, where the focus goes on after such a step. */
+export function PageHeading({ children }: { children: ReactNode }) {
+  return <h2 ref={useFocus<HTMLHeadingElement>(useContext(Arrived))} tabIndex={-1}>{children}</h2>
 }
 
 export function Pending({ result, reload }: {

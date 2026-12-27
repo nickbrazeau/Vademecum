@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { asApiError } from '../lib/api'
 import { pilot, plainTitle, type DocumentDetail } from '../lib/pilot'
-import { Visibility, problem } from './shared'
+import { PageHeading, Visibility, problem } from './shared'
 
 /** Entries that were saved together, in full. Each is activated by itself, so one that fails does not stop the others. */
 export function Entries({ saved, back }: { saved: DocumentDetail[]; back: () => void }) {
@@ -26,7 +26,7 @@ export function Entries({ saved, back }: { saved: DocumentDetail[]; back: () => 
     setBusy(false)
   }
   return <div className="stack">
-    <div className="pilot-heading"><h2>{docs.length === 1 ? '1 entry' : `${docs.length} entries`} saved on hold</h2></div>
+    <div className="pilot-heading"><PageHeading>{docs.length === 1 ? '1 entry' : `${docs.length} entries`} saved on hold</PageHeading></div>
     <p className="pilot-lead">Read each entry here and activate them together. In the library you can only activate one at a time.</p>
     <p className="muted small">Attribution · {docs[0]!.attribution}</p>
     {docs.map(doc => <article className="card pilot-passage" key={doc.id}>

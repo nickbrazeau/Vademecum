@@ -283,7 +283,7 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     sent = _payload(await assistant.rpc("tools/call", {"name": "get_gap_bundle", "arguments": {"flag_id": flag["id"]}}))["result"]
     assert len(sent["content"]) == 1 and "structuredContent" not in sent
     bundle = await assistant.call("get_gap_bundle", {"flag_id": flag["id"]})
-    assert bundle["status"] == "ready" and bundle["explanation"][0]["source"] == "Seminar"
+    assert bundle["status"] == "ready" and bundle["explanation"][0]["source"] == "Seminar" and "read_by_faculty" not in bundle
     assert [card.get("beyond") for card in bundle["flashcards"]] == [None, True, None]
     # The recording plays in the resident's own browser. An assistant never receives it.
     sound = f"/api/flags/{flag['id']}/bundle/podcast"
@@ -293,7 +293,8 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     login = await web.post("/login", data={"handle": "resident", "passphrase": PASSPHRASE}, headers=ORIGIN)
     assert login.status_code == 303
     await open_view(web)
-    assert (await web.get(f"/api/flags/{flag['id']}/bundle")).json()["podcast"]["audio"] == "unavailable"
+    page = (await web.get(f"/api/flags/{flag['id']}/bundle")).json()
+    assert page["podcast"]["audio"] == "unavailable" and page["read_by_faculty"] == 0
     assert (await web.get(sound)).status_code == 404
     own = next((store.path.parents[1] / "learners").glob("*/vademecum.sqlite3"))
     with closing(sqlite3.connect(own)) as db:

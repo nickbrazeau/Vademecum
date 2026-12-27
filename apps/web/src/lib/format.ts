@@ -28,6 +28,9 @@ export function momentLabel(value: string | null): string {
   })
 }
 
+/** A number and its noun: "1 source", "4,034 sources". */
+export const count = (n: number, one: string, more: string) => `${n.toLocaleString()} ${n === 1 ? one : more}`
+
 export function byteLabel(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`

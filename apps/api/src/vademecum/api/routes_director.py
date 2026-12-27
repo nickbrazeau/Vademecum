@@ -27,6 +27,7 @@ from ..storage import (
     knowledge,
     library_imports,
     readings,
+    removal,
 )
 from ..storage.library_imports import MAX_CHARACTERS, MAX_CHUNKS
 from ..storage.sources import ConflictError
@@ -100,6 +101,10 @@ class Visibility(Strict):
     review_confirmed: StrictBool = False
 
 
+class Removal(Strict):
+    revision: int = Field(ge=1, strict=True)
+
+
 class HoldList(Strict):
     """Titles to take out of use together. Until it is confirmed the list is only counted."""
 
@@ -111,10 +116,15 @@ class Draw(Strict):
     texts: Literal[20, 50, 100]
 
 
-class Reading(Strict):
-    """What a person found in a source. The name is a colleague's and stays with the directors of this site."""
+class Reader(Strict):
+    """The name of a colleague, which stays with the directors of this site. It is never part of an address."""
 
     reader: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100), AfterValidator(one_line)]
+
+
+class Reading(Reader):
+    """What a person found in a source."""
+
     verdict: Literal["sound", "small_fault", "serious_fault"]
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
 
@@ -211,7 +221,8 @@ def study_context(payload: Search, db: Database, site: Site) -> dict:
 
 @router.get("/sources/{document_id}")
 def source(document_id: str, db: Database, site: Site) -> dict:
-    return {**curriculum.document(db, site, document_id), "reading": readings.latest(db, site, document_id)}
+    detail = curriculum.document(db, site, document_id)
+    return {**detail, "reading": readings.latest(db, site, document_id), "corrections": gap_material.corrections(db, site, detail)}
 
 
 @router.post("/sources", status_code=201)
@@ -236,6 +247,11 @@ def change_visibility(document_id: str, payload: Visibility, db: Database, site:
     return curriculum.change_status(db, site, document_id, **payload.model_dump())
 
 
+@router.delete("/sources/{document_id}", status_code=204)
+def remove_source(document_id: str, payload: Removal, db: Database, site: Site) -> None:
+    removal.remove(db, site, document_id, payload.revision)
+
+
 @router.post("/sources/hold")
 def hold_sources(payload: HoldList, db: Database, site: Site) -> dict:
     return curriculum.hold_titles(db, site, payload.titles, confirmed=payload.confirmed)
@@ -256,6 +272,16 @@ def samples(db: Database, site: Site) -> list[dict]:
 def draw_sample(payload: Draw, db: Database, site: Site) -> list[dict]:
     readings.draw(db, site, payload.texts)
     return readings.summary(db, site)
+
+
+@router.get("/readers")
+def readers(db: Database, site: Site) -> list[str]:
+    return readings.readers(db, site)
+
+
+@router.delete("/readers", status_code=204)
+def forget_reader(payload: Reader, db: Database, site: Site) -> None:
+    readings.forget_reader(db, site, payload.reader)
 
 
 @router.get("/objectives")

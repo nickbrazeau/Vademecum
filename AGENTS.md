@@ -23,7 +23,9 @@ historical text citations for directors. Only a legacy card's sole title-line re
 list may cover the whole original note. On revision carry credits only for unambiguous,
 unchanged text. Exclude incomplete and media citations. Never import, publish, serve or use
 slides, decks, article figures or patient material in this workflow. Block
-withdrawn originals on repeat imports. Do not add resident library sign-in.
+withdrawn originals on repeat imports. A director can remove for good only a source on hold that did
+not come from a file. Never clear `removed_sources`: new texts and restored copies are checked against it.
+Do not add resident library sign-in.
 [ADR 0045](docs/adr/0045-gap-bundles-built-from-sources.md) and
 [ADR 0048](docs/adr/0048-library-first-then-look-up.md) govern what reaches a
 resident. Never return a pre-written note. For each open flag the resident's assistant

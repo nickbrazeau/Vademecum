@@ -334,7 +334,7 @@ it('lists new material for the director with no resident detail and opens what w
   expect(screen.getByText('Left for you')).toBeVisible()
   expect(screen.getByRole('heading', { name: 'Added to the library · 640' })).toBeVisible()
   expect(screen.getByText(/The latest 1 are listed\. The second assistant rejected 3 others/)).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+  await user.click(screen.getByRole('button', { name: 'Dismiss: A newer guideline changed the dose.' }))
   await waitFor(() => expect(paths).toContain('/api/director/proposals/prop_1'))
   await user.click(screen.getByRole('button', { name: doc.title }))
   expect(await screen.findByRole('button', { name: 'Put on hold' })).toBeVisible()

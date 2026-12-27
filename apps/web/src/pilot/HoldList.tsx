@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import { PhiWarning } from '../components/PhiWarning'
+import { count } from '../lib/format'
 import { pilot, type HeldList } from '../lib/pilot'
-import { useAction } from './shared'
-
-const count = (n: number, one: string, more: string) => `${n.toLocaleString()} ${n === 1 ? one : more}`
+import { useAction, useFocus } from './shared'
 
 /** Take many sources out of use by title. The list is counted first and held only on a second press. */
 export function HoldList({ held }: { held: () => void }) {
   const [list, setList] = useState('')
   const [result, setResult] = useState<HeldList & { done: boolean }>()
   const { busy, run, alert } = useAction()
+  const told = useFocus<HTMLParagraphElement>(!!result?.done)  // By then the button that confirmed it is gone.
   // A file name from a Mac spells an accent as a second character. That alone must not make a title too long.
   const lines = list.split(/\r?\n/).map(line => line.trim().normalize())
   const titles = lines.filter(Boolean)
@@ -33,7 +33,7 @@ export function HoldList({ held }: { held: () => void }) {
       onClick={() => send(false)}>{busy ? 'Checking…' : 'Check the list'}</button>
     {alert}
     {result && <>
-      <p role="status">{result.done ? `${count(result.held, 'source', 'sources')} put on hold.`
+      <p role="status" ref={told} tabIndex={-1}>{result.done ? `${count(result.held, 'source', 'sources')} put on hold.`
         : `${count(result.held, 'active source', 'active sources')} would go on hold.`}
         {result.already_held > 0 && ` ${count(result.already_held, 'title was', 'titles were')} already on hold.`}
         {result.not_found.length > 0 && ` ${count(result.not_found.length, 'title is', 'titles are')} not in the library.`}</p>

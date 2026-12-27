@@ -130,7 +130,7 @@ export function PilotDesk({ quickFlagShortcut }: { quickFlagShortcut: (event: Ke
     {access.ended ? <Ended access={access} />
       : resident ? <ResidentDesk access={access} quickFlagShortcut={quickFlagShortcut} />
       : chat ? <main id="main"><InBrowser>Open the browser desk to manage your program.</InBrowser></main>
-      : <DirectorDesk access={access} />}
+      : <DirectorDesk access={access} reload={reload} />}
     <footer className="footer">
       {resident && !chat && <RecordControls />}
       {lasts && <div className="small muted">{resident && chat

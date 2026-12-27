@@ -3,15 +3,32 @@ import { PhiWarning } from '../components/PhiWarning'
 import { dateLabel } from '../lib/format'
 import { pilot, plainTitle, type DocumentDetail, type Reading, type Sample, type Verdict } from '../lib/pilot'
 import { useLoad } from '../lib/useLoad'
-import { LocalTag, Pending, useAction } from './shared'
+import { AskFirst, LocalTag, Pending, useAction, useFocus, useNextRow } from './shared'
 
 const verdicts: Record<Verdict, string> = { sound: 'sound', small_fault: 'small fault', serious_fault: 'serious fault' }
 const sources = (n: number) => `${n} source${n === 1 ? '' : 's'}`
 
+/** For a name that was typed wrong, or that someone does not want kept. */
+function RemoveName({ name, removed }: { name: string; removed: () => void }) {
+  return <AskFirst first="Remove this name" second="Remove it from every reading" name={name} act={async () => {
+    await pilot.removeReader(name)
+    removed()
+  }}>
+    This takes the name off every reading that has it. What was found, the notes and the dates stay as they are and count as before.
+    It cannot be undone. Backup copies keep the name until they expire.
+  </AskFirst>
+}
+
 /** Whether a person read exactly this version. A machine's review is no reading. */
-export function ReadBy({ reading }: { reading?: Reading | null }) {
+export function ReadBy({ reading, removed }: { reading?: Reading | null; removed: () => void }) {
+  const [asked, setAsked] = useState(false)
+  const line = useFocus<HTMLParagraphElement>(asked && !reading?.reader)
   if (!reading) return <p>Not read by faculty</p>
-  return <p>Read by {reading.reader} on {dateLabel(reading.read_at)}: {verdicts[reading.verdict]}{reading.note && `. ${reading.note}`}</p>
+  return <>
+    <p ref={line} tabIndex={-1}>{reading.reader ? `Read by ${reading.reader}` : 'Name removed. Read by faculty'} on {
+      dateLabel(reading.read_at)}: {verdicts[reading.verdict]}{reading.note && `. ${reading.note}`}</p>
+    {reading.reader && <RemoveName name={reading.reader} removed={() => { setAsked(true); removed() }} />}
+  </>
 }
 
 /** The reader's name is kept by the desk while it is open, so that it is typed once for a whole sample. */
@@ -60,7 +77,7 @@ export function ReadingForm({ doc, reader, setReader, saved }: {
 }
 
 function Drawn({ sample, open }: { sample: Sample; open: (id: string) => void }) {
-  const { unread } = sample
+  const { unread, removed = 0 } = sample
   const links = (texts: Sample['unread']) => <ul>{texts.map(text => <li key={text.document_id}>
     <button className="pilot-link" onClick={() => open(text.document_id)}>{plainTitle(text.title)}</button> <LocalTag title={text.title} />
   </li>)}</ul>
@@ -68,9 +85,11 @@ function Drawn({ sample, open }: { sample: Sample; open: (id: string) => void })
     <strong>{sources(sample.texts)} drawn on {dateLabel(sample.drawn_at)}</strong>
     <p className="small muted">
       {sample.texts < sample.asked && 'There were no more in use. '}
-      Read so far: {sample.texts - unread.length} · Sound: {sample.sound} · Small fault: {sample.small_fault} · Serious fault: {sample.serious_fault}
+      Read so far: {sample.texts - removed - unread.length} · Sound: {sample.sound} · Small fault: {sample.small_fault} · Serious
+      fault: {sample.serious_fault}{removed > 0 && ` · Removed since then: ${removed}`}
     </p>
-    {unread.length === 0 && <p>{sample.at_most === null ? 'Every text in use then was read, so these counts are exact.'
+    {removed > 0 && <p>Without what was removed, this sample says nothing about the library. Draw another one.</p>}
+    {!removed && unread.length === 0 && <p>{sample.at_most === null ? 'Every text in use then was read, so these counts are exact.'
       : `At most about ${sample.at_most} in 100 texts in use then are likely to have a serious fault.`}</p>}
     {unread.length > 0 && <>
       <p>Still to read: {unread.length}</p>
@@ -83,15 +102,19 @@ function Drawn({ sample, open }: { sample: Sample; open: (id: string) => void })
   </li>
 }
 
+const samplesAndReaders = () => Promise.all([pilot.samples(), pilot.readers()])
+
 /** Sources drawn by chance for faculty to read. Every sample stays listed, whatever it showed. */
-export function RandomSample({ open }: { open: (id: string) => void }) {
-  const { result, reload } = useLoad(pilot.samples)
+export function RandomSample({ open, setReader }: { open: (id: string) => void; setReader: (name: string) => void }) {
+  const { result, reload } = useLoad(samplesAndReaders)
+  const { heading, rows, gone } = useNextRow(result)
   const [texts, setTexts] = useState(50)
   const [drawn, setDrawn] = useState<Sample>()
   const { busy, run, alert } = useAction()
   if (result.state !== 'ready') return <Pending result={result} reload={reload} />
+  const [samples, readers] = result.value
   return <div className="card">
-    <h3>Random sample</h3>
+    <h3 ref={heading} tabIndex={-1}>Random sample</h3>
     <p className="small muted">Nobody can read the whole library. Read sources drawn by chance to learn how sound it is. Every sample stays on this list.</p>
     <div className="actions">
       <label className="pilot-row"><span className="small">Sources to draw</span>
@@ -107,6 +130,14 @@ export function RandomSample({ open }: { open: (id: string) => void }) {
     </div>
     {alert}
     {drawn && <p role="status" className="small muted">{sources(drawn.texts)} drawn.</p>}
-    <ul className="list">{result.value.map(sample => <Drawn key={sample.drawn_at} sample={sample} open={open} />)}</ul>
+    <ul className="list">{samples.map(sample => <Drawn key={sample.drawn_at} sample={sample} open={open} />)}</ul>
+    {readers.length > 0 && <details className="pilot-details">
+      <summary>Names of readers</summary>
+      <p className="small muted">Every name that is kept with a reading, also with one that was corrected since.</p>
+      <ul className="list" ref={rows}>{readers.map((name, row) => <li key={name} tabIndex={-1}>
+        {name}
+        <RemoveName name={name} removed={() => { gone.current = row; setReader(''); reload() }} />
+      </li>)}</ul>
+    </details>}
   </div>
 }

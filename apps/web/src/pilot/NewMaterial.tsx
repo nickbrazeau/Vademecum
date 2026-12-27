@@ -1,6 +1,8 @@
+import { useEffect } from 'react'
+import { dayLabel } from '../lib/format'
 import { pilot, plainTitle, type Proposal, type Proposals } from '../lib/pilot'
 import { useLoad } from '../lib/useLoad'
-import { LocalTag, Pending, states, useAction } from './shared'
+import { LocalTag, PageHeading, Pending, states, useAction, useNextRow } from './shared'
 
 type Open = (id: string, index?: number) => void
 const kinds = { addition: 'New statement', correction: 'Possible correction' }
@@ -23,42 +25,47 @@ function Waiting({ item, open, reload }: { item: Proposals['waiting'][number]; o
     await pilot.decideProposal(item.id, choice)
     reload()
   })
-  return <li>
+  return <li tabIndex={-1}>
     <div className="pilot-row">
       <span className="pilot-tag">{kinds[item.kind]}</span>
       {item.unsure ? <span className="pilot-tag held">Left for you</span> : null}
-      <Origin words={item.created_on} beside={item.beside} open={open} />
+      <Origin words={dayLabel(item.created_on)} beside={item.beside} open={open} />
     </div>
     <p>{item.body}</p>
     <div className="actions">
-      <button className="button small" disabled={action.busy} onClick={() => decide('stage')}>Stage on hold</button>
-      <button className="button small ghost" disabled={action.busy} onClick={() => decide('dismiss')}>Dismiss</button>
+      <button className="button small" disabled={action.busy} aria-label={`Stage on hold: ${item.body}`}
+        onClick={() => decide('stage')}>Stage on hold</button>
+      <button className="button small ghost" disabled={action.busy} aria-label={`Dismiss: ${item.body}`}
+        onClick={() => decide('dismiss')}>Dismiss</button>
     </div>
     {action.alert}
   </li>
 }
 
 /** Machine-written text offered to the library. No resident, question or time of day is shown. */
-export function NewMaterial({ open }: { open: Open }) {
+export function NewMaterial({ open, loaded }: { open: Open; loaded: () => void }) {
   const { result, reload } = useLoad(pilot.proposals)
+  const { heading, rows, gone } = useNextRow(result)
+  useEffect(() => { if (result.state === 'ready') loaded() }, [result, loaded])  // The number in the navigation follows this list.
   if (result.state !== 'ready') return <Pending result={result} reload={reload} />
   const { waiting, added, counts } = result.value
   const latest = (list: unknown[], all: number) => all > list.length && ` The latest ${list.length} are listed.`
   return <section className="stack">
     <div className="pilot-heading">
-      <h2>New material</h2>
+      <PageHeading>New material</PageHeading>
       <button className="button ghost" onClick={reload}>Refresh</button>
     </div>
     <p className="pilot-lead">When a resident’s assistant finds a source out of date, its note comes here without the
       resident or their question. A second assistant reviews it. What it accepts becomes a correction that is always
       sent with that source, labelled as machine written and not reviewed by faculty.</p>
     <div className="card">
-      <h3>Waiting for review · {counts.waiting}</h3>
+      <h3 ref={heading} tabIndex={-1}>Waiting for review · {counts.waiting}</h3>
       <p className="small muted">Ask your own assistant to review new material, or decide here. It is never asked about
         local practice or a text that faculty found sound. Those notes, and any it was unsure of, are left for you. A
         staged text is listed below. It stays on hold until you open and activate it.{latest(waiting, counts.waiting)}</p>
       {waiting.length === 0 && <p className="muted">Nothing is waiting.</p>}
-      <ul className="list">{waiting.map(item => <Waiting key={item.id} item={item} open={open} reload={reload} />)}</ul>
+      <ul className="list" ref={rows}>{waiting.map((item, row) => <Waiting key={item.id} item={item} open={open}
+        reload={() => { gone.current = row; reload() }} />)}</ul>
     </div>
     <div className="card">
       <h3>Added to the library · {counts.added}</h3>
@@ -72,7 +79,7 @@ export function NewMaterial({ open }: { open: Open }) {
           <button className="pilot-link" onClick={() => open(item.document_id)}>{item.title}</button>
           <p>{item.body}</p>
           <div className="pilot-row"><Origin beside={item.beside} open={open}
-            words={`${kinds[item.kind]} · ${chosen[item.status]} · ${item.decided_on}`} /></div>
+            words={`${kinds[item.kind]} · ${chosen[item.status]} · ${dayLabel(item.decided_on)}`} /></div>
         </div>
         <span className={'pilot-tag ' + item.source_status}>{states[item.source_status]}</span>
       </li>)}</ul>

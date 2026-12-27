@@ -20,6 +20,7 @@ from ..storage import (
     gap_material,
     learning_plan,
     own_records,
+    proposals,
     reports,
     reviews,
 )
@@ -60,14 +61,18 @@ Site = Annotated[str, Depends(get_site_id)]
 
 @access.get("/pilot/access")
 def access_profile(
-    member: Annotated[Membership, Depends(get_own_access)], settings: Annotated[Settings, Depends(get_settings_dep)],
+    member: Annotated[Membership, Depends(get_own_access)], settings: Annotated[Settings, Depends(get_settings_dep)], common: Program,
 ) -> dict:
-    """Who this person is here, which optional parts of the desk work on this server, and whom to ask."""
+    """Who this person is here, which optional parts of the desk work on this server, and whom to ask.
+
+    A director also learns how many notes about sources wait, and nothing else about them.
+    """
     return {
         "role": member.role, "program": member.site_name, "last_day": member.last_day,
         "ended": member.standing == "ended",
         "literature": settings.literature_enabled, "review_topics": settings.review_topics_enabled,
         "contact": settings.support_contact.strip() or None, "terms": web_address(settings.terms_url),
+        **({"waiting": proposals.waiting(common, member.site_id)} if member.role == "director" else {}),
     }
 
 

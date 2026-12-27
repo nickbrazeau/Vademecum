@@ -12,6 +12,8 @@ The operator explicitly selects a folder and confirms rights and attribution. No
 
 An exported study note becomes an attributed source with an editorial specialty label. The page ids of the personal workspace and embedded image links never enter the search index. Director-only citations and figure references are linked by section and paragraph. Images are stored by content digest outside the checkout. A preview checks the site and digest and removes embedded file metadata. Historical sources are not evidence judgments. Each imported note and revision requires explicit article and rights review at publication. No publication copies material to a deployed program.
 
+A hold keeps the words. When the program may no longer keep a text, for example because its owner withdraws permission, a director can remove it for good if it was typed, pasted or came as a proposal, once all its versions and everything added beside it are on hold. Then the words are gone from every table, the search index and the database file. Its id, the date and a hash of the words without the title stay, so the same text is not added again unnoticed and a restored copy loses it as well. An imported source cannot be removed on the desk, because its original is preserved on purpose.
+
 ## Optional topics on Today
 
 Only the authenticated resident browser can request the panel. Opening it contributes nothing. A resident with a completed passage review this UTC week can explicitly pick one topic from a fixed list. The eligibility query tests existence inside that resident's database. No topic is inferred from a private flag or its source. No personal text, passage key, score or report enters the summary.

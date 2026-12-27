@@ -16,6 +16,8 @@ export interface Access {
   /** Whom to ask, as the program wrote it, and the https address of its terms. */
   contact: string | null
   terms: string | null
+  /** For a director, how many notes about sources wait under New material. */
+  waiting?: number
 }
 
 /** Where a contact leads, by the rules of the sign-in page. Null where it is only words. */
@@ -55,12 +57,15 @@ export interface Publication extends Pick<Draft, 'title' | 'license' | 'attribut
 }
 
 export type Verdict = 'sound' | 'small_fault' | 'serious_fault'
+/** `reader` is empty once the name was removed. */
 export interface Reading { reader: string; verdict: Verdict; note: string; read_at: string }
 /** Sources drawn by chance. Once all were read, `at_most` is how many in 100 may have a serious fault. None if all in use were drawn. */
 export interface Sample extends Record<Verdict, number> {
   drawn_at: string
   asked: number
   texts: number
+  /** How many of them were removed for good since. They took their readings along. */
+  removed?: number
   unread: { document_id: string; title: string }[]
   at_most: number | null
 }
@@ -68,6 +73,8 @@ export interface Sample extends Record<Verdict, number> {
 export type DocumentDetail = Publication & {
   chunks: Chunk[]
   reading?: Reading | null
+  /** Sent with this text wherever it goes, or `instead` of it when the text is a correction itself. */
+  corrections?: { instead: boolean; items: { document_id: string; title: string; body: string; decided_on: string }[] }
   credits?: { chunk_index: number; paragraph: number; credit: string }[]
   note_reference_list?: boolean
   eligible: number[]
@@ -138,6 +145,7 @@ export type Bundle = { status: 'none' | 'needs_check' | 'held' | 'outdated' } | 
   abbreviations: { short: string; full: string }[]
   flashcards: { front: string; back: string; beyond?: true }[]
   podcast: { minutes: number; script: { speaker: 'A' | 'B'; text: string; beyond?: true }[]; audio: Recording }
+  read_by_faculty?: number  // So many of the library texts that the explanation quotes.
 }
 export interface LearnerProfile { preferences: string; podcast_minutes: number }
 /** Where an assistant connects, and the ones this person has let in. */
@@ -194,8 +202,13 @@ export const pilot = {
     send<DocumentDetail>('/director/sources/' + doc.id, {
       status, revision: doc.revision, review_confirmed: reviewConfirmed
     }, 'PATCH'),
+  /** Every version, for good. */
+  removeSource: (doc: Publication) => send<void>('/director/sources/' + doc.id, { revision: doc.revision }, 'DELETE'),
   recordReading: (id: string, reading: Omit<Reading, 'read_at'>) =>
     send<DocumentDetail>('/director/sources/' + id + '/readings', reading),
+  readers: () => request<string[]>('/director/readers'),
+  /** Off every reading. */
+  removeReader: (reader: string) => send<void>('/director/readers', { reader }, 'DELETE'),
   samples: () => request<Sample[]>('/director/readings'),
   drawSample: (texts: number) => send<Sample[]>('/director/readings/draw', { texts }),
   holdTitles: (titles: string[], confirmed: boolean) => send<HeldList>('/director/sources/hold', { titles, confirmed }),

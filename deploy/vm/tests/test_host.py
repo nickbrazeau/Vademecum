@@ -595,7 +595,7 @@ def test_what_residents_are_told_about_copies_and_the_log_is_what_happens(backup
     assert "copied every night" in told and "OnCalendar=*-*-* 03:30" in kit("vademecum-backup.timer")
     assert "On the server these are removed after about two weeks." in told and backup.KEEP_DAYS == 14
     assert "encrypted copies outside it, on another computer or a separate disk." in told
-    assert "at least two weeks, and until three newer ones are there. A backup of that computer can hold them longer." in told
+    assert "at least two weeks, and until newer ones are there. A backup of that computer can hold them longer." in told
     assert (host.KEEP_DAYS, host.KEEP_AT_LEAST) == (14, 3)
     # An assistant's sign-in is stored with its time until it would have ended.
     assert "For about a month the server also keeps" in told and "MaxRetentionSec=30day" in kit("provision.sh")

@@ -143,6 +143,7 @@
   line-height: 1.62;
 }
 .pilot .pilot-callout { background: var(--accent-tint); border-left: 3px solid var(--accent); padding: .8rem 1rem; }
+.pilot .actions + .pilot-callout { margin-top: .75rem; }
 .pilot .pilot-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; }
 .pilot .pilot-filters > label { min-width: 0; }
 @media (min-width: 46rem) {
