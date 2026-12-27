@@ -1,5 +1,7 @@
 """The few settings that can be changed without an editor. Nothing else in the file is touched or shown."""
 
+import itertools
+import os
 import re
 
 import pytest
@@ -56,8 +58,8 @@ def test_a_value_arrives_whole_in_both_services_and_can_be_changed_and_taken_awa
     assert vm.settings.read_text() == f"{before}{host.CHOICES[name].variable}={value.strip()}\n"         # The only line that is new.
     capsys.readouterr()
     assert host.main(["setting"]) == 0 and re.search(rf"^{name} +{re.escape(value.strip())}$", capsys.readouterr().out, re.MULTILINE)
-    assert host.main(["setting", name, value]) == 0 and restarts(vm) == 2 and "Nothing changed" in capsys.readouterr().out
-    assert host.main(["setting", name, ""]) == 0 and vm.settings.read_text() == before and restarts(vm) == 3
+    assert host.main(["setting", name, value]) == 0 and restarts(vm) == 3 and f"Done. {name}: {value.strip()}" in capsys.readouterr().out
+    assert host.main(["setting", name, ""]) == 0 and vm.settings.read_text() == before and restarts(vm) == 4
 
 
 def test_a_contact_that_is_no_link_is_told(vm, capsys):
@@ -76,7 +78,7 @@ def test_a_switch_says_what_comes_first_only_when_it_is_turned_on(vm, monkeypatc
     for word in ("off", ""):
         assert host.main(["setting", "topics", word]) == 0
     said = capsys.readouterr().out
-    assert "approve" not in said and "Done. topics: off" in said and "Nothing changed" in said
+    assert "approve" not in said and said.count("Done. topics: off") == 2
     assert vm.settings.read_text() == before and read(vm, monkeypatch)[0].review_topics_enabled is False
 
 
@@ -132,12 +134,59 @@ def test_the_old_value_comes_back_when_the_desk_does_not_start_with_the_new_one(
     assert vm.settings.read_text() == before
 
 
+@pytest.mark.parametrize("cut", ["Ctrl-C", "no connection"])
+def test_a_change_that_was_cut_off_anywhere_is_completed_by_the_same_command(vm, monkeypatch, cut):
+    whole, before, change = vm.inside, vm.settings.read_text(), ["setting", "contact", "name@example.org"]
+    for point in itertools.count(1):
+        vm.settings.write_text(before)
+        left, said = point, ""
+
+        def inside(words, sent):
+            nonlocal left
+            left -= 1
+            if left == 0 and "restart" in words:
+                vm.active.clear()                             # They were stopped, and nobody saw them start again.
+            if left == 0 and cut == "Ctrl-C":
+                raise KeyboardInterrupt
+            return whole(words, sent) if left > 0 else (255, "", "the connection was lost")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(vm, "inside", inside)
+            try:
+                host.main(change)
+            except (KeyboardInterrupt, host.Stop) as reason:
+                said = str(reason)
+        if left > 0:
+            break
+        untouched = vm.settings.read_text() == before and vm.active == SERVING
+        assert untouched or said.endswith("The desk may be off. Run the same command again."), point
+        assert host.main(change) == 0 and vm.active == SERVING and "=name@example.org\n" in vm.settings.read_text(), point
+    assert point > 7 and "Done." not in said
+
+
+def test_the_same_value_again_is_no_success_while_the_desk_does_not_start(vm, monkeypatch):
+    assert host.main(["setting", "contact", "name@example.org"]) == 0
+    monkeypatch.setattr(vm, "may_start", lambda: "name@example.org" not in vm.settings.read_text())
+    with pytest.raises(host.Stop, match=r"^It was set like that before, and the desk does not start with it\. Set another value"):
+        host.main(["setting", "contact", "name@example.org"])
+    assert host.main(["setting", "contact", ""]) == 0 and vm.active == SERVING               # Which helps.
+
+
 def test_a_desk_that_starts_and_does_not_answer_counts_as_one_that_did_not_start(vm):
     before = vm.settings.read_text()
     vm.fails.add("curl -fsS")
     with pytest.raises(host.Stop, match="so the old value is back"):
         host.main(["setting", "topics", "on"])
     assert vm.settings.read_text() == before
+
+
+def test_the_file_keeps_the_mode_it_was_installed_with(vm):
+    usual = os.umask(0o077)
+    try:
+        assert host.main(["setting", "contact", "name@example.org"]) == 0
+    finally:
+        os.umask(usual)
+    assert "put 0644 vademecum.env " in kit("provision.sh") and vm.settings.stat().st_mode & 0o777 == 0o644
 
 
 def test_a_file_that_arrives_in_part_does_not_replace_the_settings(vm, monkeypatch):
@@ -173,3 +222,8 @@ def test_the_guides_name_the_command_and_never_the_file(guide):
     """A slip in an editor would keep the desk off, and nothing would put the old value back."""
     text = (host.ROOT / "docs" / guide).read_text()
     assert all(f"./scripts/host.sh setting {name} " in text for name in ("contact", "terms", "topics")) and "/etc/vademecum" not in text
+
+
+def test_whoever_approves_the_terms_is_told_the_command_too():
+    text = " ".join((host.ROOT / "docs/terms-draft.md").read_text().split())
+    assert all(f"`./scripts/host.sh setting {name}`" in text for name in ("contact", "terms")) and "VADEMECUM_" not in text

@@ -32,6 +32,8 @@ logger = logging.getLogger("vademecum_mcp")
 # Let the front proxy retire idle connections first (Tailscale currently allows 90 seconds).
 # This reduces races with reuse. It does not extend a request's execution time.
 KEEP_ALIVE_SECONDS = 150
+# How long a stop waits for answers still on their way. Without a limit, one of them holds up a release.
+STOP_SECONDS = 10
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -450,8 +452,9 @@ def _serve_http(settings: McpSettings, data_dir) -> int:
     try:
         bind = "0.0.0.0" if settings.mcp_listen_all else settings.host  # noqa: S104 - a container's private network
         # uvicorn believes X-Forwarded-For from this machine only: the tunnel's word for who is calling.
+        limits = {"timeout_keep_alive": KEEP_ALIVE_SECONDS, "timeout_graceful_shutdown": STOP_SECONDS}
         uvicorn.run(app, host=bind, port=settings.mcp_port, access_log=False, server_header=False, limit_concurrency=500,
-                    **({"timeout_keep_alive": KEEP_ALIVE_SECONDS} if settings.pilot_enabled else {}))
+                    **(limits if settings.pilot_enabled else {}))
     finally:
         store.close()
     return 0

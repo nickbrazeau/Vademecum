@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import StrictBool, StringConstraints, field_validator
 
 from .. import review_topics
-from ..config import Settings, web_address
+from ..config import Settings
 from ..db import transaction
 from ..storage import (
     flags,
@@ -50,6 +50,7 @@ from .deps import (
     require_desk,
     require_own_records,
     require_resident,
+    whom_to_ask,
 )
 from .schemas import Flag, Strict, Title
 
@@ -72,7 +73,7 @@ def access_profile(
         "role": member.role, "program": member.site_name, "last_day": member.last_day,
         "ended": member.standing == "ended",
         "literature": settings.literature_enabled, "review_topics": settings.review_topics_enabled,
-        "contact": settings.support_contact.strip() or None, "terms": web_address(settings.terms_url),
+        **whom_to_ask(settings),
         **({"waiting": proposals.waiting(common, member.site_id)} if member.role == "director" else {}),
     }
 

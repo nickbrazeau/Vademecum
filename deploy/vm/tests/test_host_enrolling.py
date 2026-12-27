@@ -112,6 +112,19 @@ def test_a_second_director_needs_a_yes_and_a_renewal_or_a_resident_none(vm, caps
     assert host.main(["enroll", "director", "chief"]) == 0 and host.main(["enroll", "resident", "reader", *THROUGH]) == 0
     vm.typing = ["yes"]
     assert host.main(["enroll", "director", "newcomer"]) == 0 and vm.standing()["newcomer"] == "active"
+    assert host.main(["enroll", "director", "chief"]) == 0                     # Still a renewal, now that there are two.
+
+
+def test_only_who_would_become_a_director_is_counted_and_each_once(new, capsys):
+    new.typing = ["yes"]
+    assert host.main(["enroll", "director", "chief", "chief"]) == 0 and "directors" not in capsys.readouterr().out
+    assert host.main(["enroll", "resident", "reader", *THROUGH]) == 0
+    for handle in ("reader", "nobody"):                                       # Both are refused, so nobody is asked.
+        assert host.main(["enroll", "director", handle]) == 1
+    new.typing = ["no"]
+    with pytest.raises(host.Stop, match="Nobody was enrolled"):
+        host.main(["enroll", "director", "second", "reader", "chief", "second", "nobody"])
+    assert "This makes 2 directors: chief, second." in capsys.readouterr().out and new.standing().keys() == {"chief", "reader"}
 
 
 def test_two_directors_at_once_are_asked_for_even_when_the_site_has_none(new, capsys):

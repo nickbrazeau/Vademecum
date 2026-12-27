@@ -213,6 +213,27 @@ def _usable(page) -> None:
     assert not faults, [(fault["id"], [node["html"][:120] for node in fault["nodes"]]) for fault in faults]
 
 
+def _cut_words(page) -> list[str]:
+    """Words of the navigation with a line break inside, on the smallest phone and with text at twice its size."""
+    window, cut = page.viewport_size, []
+    for width, size in ((320, "100%"), (390, "200%")):
+        page.set_viewport_size({"width": width, "height": window["height"]})
+        page.evaluate("size => { document.documentElement.style.fontSize = size }", size)
+        cut += page.locator("nav").locator("a, button").evaluate_all("""links => links.flatMap(link => {
+            const text = link.firstChild, range = document.createRange();
+            let at = 0;
+            return text.data.split(' ').filter(word => {
+                range.setStart(text, at);
+                range.setEnd(text, at + word.length);
+                at += word.length + 1;
+                return new Set([...range.getClientRects()].map(box => box.top)).size > 1;
+            });
+        })""")
+    page.set_viewport_size(window)
+    page.evaluate("() => { document.documentElement.style.fontSize = '' }")
+    return cut
+
+
 def _api_read(page, path: str):
     return page.evaluate(
         "async path => { const r = await fetch(path, {cache:'no-store'}); "
@@ -465,6 +486,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
     """Two actual browser sessions. No real credentials, content, or external requests."""
     import json
 
+    from mcp.shared.auth import OAuthClientInformationFull
     from scripts.pilot_demo import hosted, populate
     from vademecum.db import COMMON_DATABASE_FILENAME, connect
     from vademecum.storage import membership
@@ -521,6 +543,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(resident.get_by_role("heading", name="Literature")).to_have_count(0)
             expect(resident.locator(".flag-button kbd")).to_be_visible(visible=width > 600)
             _usable(resident)
+            assert _cut_words(resident) == _cut_words(director) == []
             resident.screenshot(path=str(tmp_path / "pilot-today.png"), full_page=True)
             resident.keyboard.press("Tab")
             expect(resident.get_by_role("link", name="Skip to content")).to_be_focused()
@@ -543,6 +566,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(resident.get_by_text("Keep a prediction record")).to_be_visible()
             resident.get_by_label("Personal goal").fill("Outline a seminar")
             button(resident, "Add goal").click()
+            expect(resident.get_by_text("Saved.", exact=True)).to_be_focused()  # The emptied form keeps its button out of use.
             button(resident, "Remove: Outline a seminar").click()
             _usable(resident)
             button(resident, "Delete goal: Outline a seminar").click()
@@ -582,7 +606,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             button(resident, "Prediction journal").click()
             expect(resident.get_by_role("heading", name="No study bundle yet")).to_be_visible()
             button(resident, "Clear this gap").click()
-            expect(resident.get_by_text("Gap cleared. It had no study bundle. You can reopen it here.", exact=True)).to_be_focused()
+            expect(resident.get_by_text("Gap cleared. It had no finished study bundle. You can reopen it here.", exact=True)).to_be_focused()
             expect(resident.get_by_role("heading", name="Improvement Map")).to_be_visible()
             _usable(resident)
             button(resident, "Reopen: Prediction journal").click()
@@ -732,11 +756,13 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(resident.get_by_text(study, exact=True)).to_have_count(0)
 
             # It reaches someone who had read the bundle and cleared the question, too. Nothing reopens by itself.
+            director.wait_for_timeout(600)  # Any sooner, a click in the same place is the second half of a double click.
             button(director, "Activate source").click()
             expect(button(director, "Put on hold")).to_be_visible()
             button(resident, "Check for a study bundle").click()
             button(resident, "Clear this gap").click()
             expect(resident.get_by_text("Gap cleared.", exact=False)).to_be_visible()
+            director.wait_for_timeout(600)
             button(director, "Put on hold").click()
             expect(button(director, "Activate source")).to_be_visible()
             nav.get_by_text("Today").click()
@@ -779,10 +805,19 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
                 expect(resident.get_by_text(label, exact=True)).to_have_count(0)
             _usable(resident)
 
-            # Another passphrase, on the page that both roles have. The open desk goes on with it.
-            button(resident, "Open your sign-in").click()
-            expect(resident.get_by_role("heading", name="Your sign-in")).to_be_visible()
+            # The page that both roles have, by keyboard. Each step takes the pressed button away and goes on from another place.
+            claude = OAuthClientInformationFull(client_id="app", client_name="Claude", redirect_uris=["https://claude.ai/callback"])
+            demo.store.save_client(claude)
+            demo.store.issue_tokens(client_id="app", scopes=["vademecum"], resource=None, access_ttl=600, refresh_ttl=600,
+                                    learner_id=next(person.id for person in demo.store.list_learners() if person.handle == student.handle))
+            button(resident, "Open your sign-in").press("Enter")
+            expect(resident.get_by_role("heading", name="Your sign-in")).to_be_focused()
             assert resident.url == demo.url + "/sign-in"
+            for step in ("Disconnect", "Disconnect now"):
+                resident.get_by_role("button", name=re.compile(f"^{step}: Claude")).press("Enter")
+            expect(resident.get_by_text("Claude was disconnected.", exact=True)).to_be_focused()
+            _usable(resident)
+            # Another passphrase. The open desk goes on with it.
             fields = ("Current passphrase", "New passphrase (at least 12 characters)", "The new passphrase again")
             for field, secret in zip(fields, ("not the passphrase", "a new demo passphrase", "a new demo passphrase"), strict=True):
                 resident.get_by_label(field, exact=True).fill(secret)
@@ -884,6 +919,18 @@ def test_a_director_adds_reads_and_holds_texts_on_a_phone(browser):
             expect(tab.get_by_text(text, exact=False).first).to_be_visible()
             _usable(tab)
 
+        def lean_on(label, done, after=None):
+            """Enter goes down and stays down until the button has the focus back. By then the keyboard repeats the key."""
+            tab.get_by_role("button", name=label, exact=True).focus()
+            tab.keyboard.down("Enter")
+            shows(done)
+            expect(tab.get_by_role("button", name=after or label, exact=True)).to_be_focused()
+            tab.keyboard.down("Enter")
+            tab.keyboard.up("Enter")
+
+        changes = []
+        tab.on("request", lambda request: changes.append(request.post_data_json["status"]) if request.method == "PATCH"
+               else request.url.endswith("/readings/draw") and changes.append("drawn"))
         try:
             press("Sign in")
             press("Add source")
@@ -910,8 +957,7 @@ def test_a_director_adds_reads_and_holds_texts_on_a_phone(browser):
             shows("1 source put on hold.")
 
             tab.get_by_label("Sources to draw").select_option("20")
-            press("Draw a sample")
-            shows("Still to read: 2")
+            lean_on("Draw a sample", "Still to read: 2")
             tab.locator("li", has_text="Still to read").get_by_role("button", name="Seminar room", exact=True).click()
             tab.get_by_label("Read by").fill("Dr. Quill")
             tab.get_by_label("What you found").select_option("serious_fault")
@@ -934,13 +980,89 @@ def test_a_director_adds_reads_and_holds_texts_on_a_phone(browser):
             press("New material")
             tab.get_by_role("button", name="North teaching seminar", exact=True).click()
             shows("Disputed section")
+            lean_on("Put on hold", "On hold", after="Activate source")
 
             press("Curriculum coverage")
+            first = tab.get_by_label("Learning objective", exact=True)
+            first.fill("Judge a survey")
+            tab.get_by_label("Search terms", exact=True).fill("survey")
+            first.evaluate("field => field.scrollIntoView({ block: 'end' })")
+            tab.keyboard.press("Enter")
+            expect(tab.get_by_role("heading", name="Judge a survey")).to_be_attached()
+            expect(first).to_be_focused()
+            expect(first).to_be_in_viewport()  # Although the list above it got longer.
             tab.get_by_text("Add several objectives", exact=True).click()
             tab.get_by_label("Objectives and search terms").fill("Plan a seminar\tseminar\nplan a SEMINAR\troom\nWeigh a cohort\tthe of")
             press("Add these objectives")
             shows("Added: 1 · Already there: 1 · Not added: 1")
             shows("Use one to twelve searchable terms.")
+            assert changes == ["active", "active", "drawn", "held"]  # Each key that stayed down counted once.
+        finally:
+            tab.context.close()
+
+
+def test_a_double_click_does_a_thing_once_and_does_not_take_it_back(browser):
+    """The answer arrives between the two clicks and puts another button where the first one was."""
+    from scripts.pilot_demo import hosted, populate
+    from vademecum.db import COMMON_DATABASE_FILENAME, connect
+    from vademecum.storage import knowledge, proposals
+
+    with hosted() as demo:
+        _, faculty = populate(demo)
+        with closing(connect(demo.root / COMMON_DATABASE_FILENAME)) as db:
+            chapter, *_ = [knowledge.add_document(
+                db, site_id="north", title=f"Chapter {n}", source_kind="note", license="institution_owned", attribution="Teaching team",
+                chunks=[("Page 1", f"Invented text {n}.")], staged=True) for n in range(80)]
+            proposals.record(db, "north", [
+                {"kind": "correction", "document_id": chapter, "chunk_index": 0, "body": f"Invented note {n}."} for n in range(3)])
+        tab = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        tab.set_default_timeout(8000)
+        tab.clock.install()
+        changes = []
+        tab.on("request", lambda request: request.method in ("PATCH", "POST") and "/api/director/" in request.url
+               and changes.append(request.post_data_json.get("status") or request.post_data_json.get("action")))
+
+        def button(label):
+            return tab.get_by_role("button", name=label, exact=True)
+
+        def twice(press, answered):
+            """The clock stands still, however long the answer takes."""
+            press()
+            expect(answered).to_be_visible()
+            press()
+            expect(answered).to_be_visible()
+            tab.clock.run_for(600)  # The next press is meant.
+
+        def click(where):
+            where.scroll_into_view_if_needed()
+            box = where.bounding_box()
+            return lambda: tab.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+        def enter():
+            expect(tab.locator("button:focus")).to_be_enabled()
+            tab.keyboard.press("Enter")
+
+        on_hold, active = tab.get_by_text("On hold", exact=True), tab.get_by_text("Active", exact=True)
+        try:
+            tab.goto(demo.url + "/login")
+            tab.get_by_label("Handle", exact=True).fill(faculty.handle)
+            tab.get_by_label("Passphrase", exact=True).fill(faculty.passphrase)
+            button("Sign in").click()
+            tab.get_by_label("Filter by title").fill("chapter")
+            tab.clock.pause_at(time.time() + 3600)
+            button("Next").click(click_count=3)
+            expect(tab.get_by_text("Showing 76–80 of 80", exact=True)).to_be_visible()  # Turning pages is no such action.
+
+            tab.get_by_label("Filter by title").fill("chapter 0")
+            button("Chapter 0").click()
+            twice(click(button("Activate source")), active)
+            twice(click(button("Put on hold")), on_hold)
+            button("Activate source").focus()
+            twice(enter, active)
+            twice(enter, on_hold)
+            button("New material (4)").click()
+            twice(click(tab.get_by_role("button", name=re.compile("^Dismiss: ")).first), tab.get_by_role("heading", name="Waiting for review · 3"))
+            assert changes == ["active", "held"] * 2 + ["dismiss"]
         finally:
             tab.context.close()
 

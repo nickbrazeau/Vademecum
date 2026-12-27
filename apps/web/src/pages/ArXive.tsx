@@ -1,4 +1,4 @@
-/** The resident's cleared-topic shelf: reviewed topics with no open gap flag. */
+/** The resident's cleared-topic shelf: reviewed topics with no open gap flag, and any with a source that was withdrawn. */
 
 import { Loading } from '../components/Loading'
 import { Unavailable } from '../components/Unavailable'

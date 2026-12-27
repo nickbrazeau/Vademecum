@@ -144,7 +144,7 @@ PILOT_ALLOWED = (
     ("POST", r"/api/(?:flags|learning-plan/items|board-scores)"),
     ("PATCH", rf"/api/(?:flags|learning-plan/items)/{ID}"),
     ("POST", rf"/api/flags/{ID}/clear"),
-    ("GET", rf"/api/flags/{ID}/bundle"),
+    ("GET", rf"/api/flags/{ID}(?:/bundle)?"),
     ("GET", r"/api/learner-profile"),
     ("PUT", r"/api/learner-profile"),
     ("GET", r"/api/literature/(?:topics|settings|updates\?limit=5)"),

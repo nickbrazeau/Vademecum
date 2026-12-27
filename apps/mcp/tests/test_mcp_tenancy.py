@@ -252,16 +252,22 @@ async def test_what_someone_typed_as_a_handle_is_counted_and_nowhere_in_the_file
     assert not any(on_disk(store, word.lower().encode()) for word in ("zorvexa", *quick))  # Nor under a digest that is quick to guess.
 
 
-def test_rows_in_the_older_form_go_when_the_store_opens(store):
+@pytest.mark.parametrize(("mark", "left"), [(0, ["handle:zorvexa-quillmark"]), (0, []), (1, ["handle:zorvexa-quillmark"])],
+                         ids=["some are left", "all were deleted", "the earlier release came back"])
+def test_rows_in_the_older_form_go_when_the_store_opens(store, mark, left):
     with closing(sqlite3.connect(store.path)) as before, before:  # As a file in the older form is.
         before.execute("PRAGMA secure_delete = OFF")
-        typed = ["handle:brillwick"] * 500 + ["handle:zorvexa-quillmark", "owner"]
+        before.execute(f"PRAGMA user_version = {mark}")
+        typed = ["handle:brillwick"] * 500 + [*left, "owner"]
         before.executemany("INSERT INTO consent_attempts (at, succeeded, subject) VALUES (?, 0, ?)", [(time.time(), one) for one in typed])
         before.execute("DELETE FROM consent_attempts WHERE subject = 'handle:brillwick'")
-    assert on_disk(store, b"zorvexa") and on_disk(store, b"brillwick")
+    assert on_disk(store, b"zorvexa") == bool(left) and on_disk(store, b"brillwick")
     with closing(AccessStore(store.path)) as opened:
         assert not on_disk(store, b"zorvexa") and not on_disk(store, b"brillwick")
         assert opened.lockout_remaining(attempts=1) > 0  # The owner's own count stays.
+    with closing(sqlite3.connect(store.path)) as busy:  # Once is enough. Later a command can open it while the desk writes.
+        busy.execute("BEGIN IMMEDIATE")
+        AccessStore(store.path).close()
 
 
 async def test_an_invite_is_single_use_and_a_handle_is_unique(stack, store: AccessStore) -> None:

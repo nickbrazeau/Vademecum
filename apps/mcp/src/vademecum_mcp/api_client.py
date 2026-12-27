@@ -209,7 +209,7 @@ class ApiClient:
                 raise self._no_answer() from again
         if raw and response.is_success:
             return response
-        return _decode(response, HOSTED if self.hosted else UNEXPECTED)
+        return _decode(response, hosted=self.hosted)
 
 
 def _clean(params: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -224,7 +224,7 @@ def _counted(field: str) -> str:
     return " ".join(str(int(part) + 1) if part.isdigit() else part for part in field.split("."))
 
 
-def _decode(response: httpx.Response, unexpected: str) -> Any:
+def _decode(response: httpx.Response, *, hosted: bool) -> Any:
     if response.status_code == 204:
         return None
     try:
@@ -233,7 +233,7 @@ def _decode(response: httpx.Response, unexpected: str) -> Any:
         body = None
     if response.is_success:
         return body
-    code, message = "error", unexpected
+    code, message = "error", HOSTED if hosted else UNEXPECTED
     if isinstance(body, dict):
         error = body.get("error")
         if isinstance(error, dict):
@@ -243,4 +243,6 @@ def _decode(response: httpx.Response, unexpected: str) -> Any:
             message += "".join(f" {_counted(f['field'])}: {f['problem']}." for f in (error.get("fields") or [])[:10])
         elif isinstance(body.get("detail"), str):
             message = body["detail"]
+    if hosted and response.is_server_error:
+        message = HOSTED  # The API's own words point to its machine and its log.
     raise ApiError(code, message, response.status_code)

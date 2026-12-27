@@ -44,7 +44,7 @@ def stage(
 ) -> int:
     if not rights_confirmed or not attribution.strip() or not chunks:
         raise ValueError("Confirm the rights, attribution and passages first.")
-    if kind == "lecture" or not text_only(title, attribution) or any(not text_only(*c) for c in chunks):
+    if kind == "lecture" or not text_only(title) or not text_only(attribution) or any(not text_only(*c) for c in chunks):
         raise Unavailable("excluded_media")
     parts = split(chunks)
     with transaction(db, immediate=True) as tx:

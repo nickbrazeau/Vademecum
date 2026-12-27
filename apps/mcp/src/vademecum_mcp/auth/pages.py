@@ -127,8 +127,9 @@ def what_is_kept(contact: str, terms: str, practice: bool = False) -> Response:
     return page(f"""
 <h1>What is kept here, and who can open it</h1>
 <h2>What Vademecum keeps</h2>
-<p>Your handle, your access dates, when you last signed in and which assistants you connected. Your passphrase is kept
-only in a scrambled form that nobody can read.</p>
+<p>Your handle, your access dates and the assistants you connected. Also when you joined, when you last signed in, and
+when you connected each assistant or chose a new passphrase. Your passphrase is kept only in a scrambled form that nobody
+can read.</p>
 <p>What you write or build here, with the dates: questions, goals, exam scores, report lines, learning notes, study
 bundles{answers} and your settings.</p>
 <p>For about a month the server also keeps when you signed in, when your assistants used it, and a log of requests that
@@ -148,7 +149,8 @@ stays in older copies. On the server these are removed after about two weeks.</p
 <p>The person who runs the server can also keep encrypted copies outside it, on another computer or a separate disk. Each
 stays there for at least two weeks, and until newer ones are there. A backup of that computer can hold them longer.</p>
 <p>If a copy has to be put back, something you deleted after it was made can return. You can delete it again.</p>
-<p>If someone's records are damaged, the last good copy of them is kept until that is settled, however old it is.</p>
+<p>If someone's records are damaged, the last good copy of them is kept until that is settled, however old it is. What
+you deleted after it was made stays in it just as long.</p>
 <h2>What never belongs here</h2>
 <p>Names or other details of patients. Vademecum is for general learning, not for the care of a patient.</p>
 <h2>Leaving</h2>

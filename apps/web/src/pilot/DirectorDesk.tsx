@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { asApiError } from '../lib/api'
 import { count, dayLabel } from '../lib/format'
-import { pilot, plainTitle, type Access, type DocumentDetail, type Objective } from '../lib/pilot'
-import { SIGN_IN, useRoute } from '../lib/router'
+import { pilot, plainTitle, type Access, type DocumentDetail, type Objective, type SameWords } from '../lib/pilot'
+import { SIGN_IN, pathFor, useRoute } from '../lib/router'
+import { unsaved } from '../lib/unsaved'
 import { useLoad } from '../lib/useLoad'
 import { Curriculum } from './Curriculum'
 import { Entries } from './Entries'
@@ -19,22 +21,30 @@ const pageSize = 25
 const emptyFilters = { title: '', area: '', state: '', page: 0 }
 type Filters = typeof emptyFilters
 
-/** After a removal its page is gone. This says what became of the text, and is where a keyboard goes on. */
-function Removed() {
-  return <p ref={useFocus<HTMLParagraphElement>()} tabIndex={-1} className="pilot-callout">The text was removed for good.</p>
+/** After a removal its page is gone. This says what became of the text and where its words still are, and is where a keyboard goes on. */
+function Removed({ left, open }: { left?: SameWords[]; open: (id: string) => void }) {
+  return <p ref={useFocus<HTMLParagraphElement>()} tabIndex={-1} className="pilot-callout">
+    The text was removed for good.
+    {!left && ' This time the desk cannot name other sources with its sentences.'}
+    {left && left.length > 0 && <> Some of its sentences are still in: {left.map((source, n) => <Fragment key={source.document_id}>
+      {n > 0 && ', '}<button className="pilot-link" onClick={() => open(source.document_id)}>{plainTitle(source.title)}</button>
+    </Fragment>)}.</>} Another source may have the same in other words. Search for its topic to find it.
+  </p>
 }
 
-function Library({ open, add, filters, setFilters, removed, setReader }: {
-  open: (id: string, index?: number, topic?: string) => void; add: () => void
-  filters: Filters; setFilters: (next: Filters) => void; removed?: boolean; setReader: (name: string) => void
+function Library({ open, openLeft, add, filters, setFilters, removed, setReader }: {
+  open: (id: string, index?: number, topic?: string) => void; openLeft: (id: string) => void; add: () => void
+  filters: Filters; setFilters: (next: Filters) => void; removed?: Gone; setReader: (name: string) => void
 }) {
   const { result, reload } = useLoad(pilot.sources)
+  const [refreshed, setRefreshed] = useState(0)
   const { title, area, state } = filters
   const change = (next: Partial<Filters>) => setFilters({ ...filters, page: 0, ...next })
   if (result.state !== 'ready') return <Pending result={result} reload={reload} />
   const areas = [...new Set(result.value.flatMap(doc => doc.study_area ? [doc.study_area] : []))].sort()
   const search = title.trim().toLowerCase()
   const held = result.value.filter(d => d.status === 'held').length
+  const replaced = result.value.filter(d => d.status === 'superseded').length
   const docs = result.value.filter(doc => (!state || state === doc.status
     || (state === 'eligible' && doc.eligible_count > 0)) && (!area || area === doc.study_area)
     && doc.title.toLowerCase().includes(search))
@@ -45,13 +55,13 @@ function Library({ open, add, filters, setFilters, removed, setReader }: {
     <div className="pilot-heading">
       <PageHeading>Program library</PageHeading>
       <div className="actions">
-        <button className="button ghost" onClick={reload}>Refresh library</button>
+        <button className="button ghost" onClick={() => { reload(); setRefreshed(refreshed + 1) }}>Refresh library</button>
         <button className="button primary" onClick={add}>Add source</button>
       </div>
     </div>
-    {removed && <Removed />}
+    {removed && <Removed left={removed.left} open={openLeft} />}
     <p className="pilot-lead">Only directors can open sources. A resident’s assistant searches active sources with its own words and receives up to 20 matching sections to build a study bundle for a flagged gap. You never see who asked.</p>
-    {result.value.length > 0 && <RandomSample open={open} setReader={setReader} />}
+    {result.value.length > 0 && <RandomSample refreshed={refreshed} open={open} setReader={setReader} />}
     {result.value.length === 0 ? <div className="card">
       <h3>Your library is empty</h3>
       <p>Add a teaching note or import a document you have permission to share.</p>
@@ -60,6 +70,7 @@ function Library({ open, add, filters, setFilters, removed, setReader }: {
         <strong>{count(result.value.length, 'source', 'sources')}</strong>
         <span>{held.toLocaleString()} on hold</span>
         <span>{result.value.filter(d => d.status === 'active').length.toLocaleString()} active</span>
+        {replaced > 0 && <span>{replaced.toLocaleString()} replaced</span>}
         <span>{result.value.filter(d => d.eligible_count > 0).length.toLocaleString()} with eligible text</span>
         {areas.length > 0 && <span>{count(areas.length, 'specialty', 'specialties')}</span>}
       </div>
@@ -106,6 +117,8 @@ function Library({ open, add, filters, setFilters, removed, setReader }: {
   </section>
 }
 
+const listed = (titles: string[]) => titles.map(plainTitle).join(', ')
+
 /** A correction follows its source to every resident, also after a director has rewritten the source. */
 function Corrections({ doc, open }: { doc: DocumentDetail; open: (id: string) => void }) {
   if (!doc.corrections?.items.length) return null
@@ -114,7 +127,7 @@ function Corrections({ doc, open }: { doc: DocumentDetail; open: (id: string) =>
     <ul className="list">{doc.corrections.items.map(item => <li key={item.document_id}>
       <button className="pilot-link" onClick={() => open(item.document_id)}>{item.title}</button>
       <p>{item.body}</p>
-      <p className="small muted">Added {dayLabel(item.decided_on)}</p>
+      <p className="small muted">Added {dayLabel(item.decided_on)}{item.also.length > 0 && ` · Also sent with ${listed(item.also)}`}</p>
     </li>)}</ul>
     <p className="small muted">
       Residents are taught the correction over this text. If it is wrong or no longer needed, open it and put it on hold.
@@ -122,20 +135,31 @@ function Corrections({ doc, open }: { doc: DocumentDetail; open: (id: string) =>
   </div>
 }
 
+async function remove(doc: DocumentDetail): Promise<Gone> {
+  try {
+    return { left: (await pilot.removeSource(doc)).still_under }
+  } catch (cause) {
+    // Only the answer may have been lost, or a colleague was faster. Then nobody can make that list again.
+    const gone = await pilot.source(doc.id).then(() => false, later => asApiError(later).status === 404)
+    if (!gone) throw cause
+    return {}
+  }
+}
+
 /** For a text that the program may no longer keep, for example because its owner withdraws permission. */
-function Removal({ doc, removed }: { doc: DocumentDetail; removed: () => void }) {
-  return <AskFirst first="Remove for good" second="Remove this text for good" act={async () => {
-    await pilot.removeSource(doc)
-    removed()
-  }}>
-    This removes every version of the text, with its readings and with the notes and corrections beside it. It cannot be undone,
-    and the same words cannot be added again. Bundles built on it stay withdrawn. Backup copies keep the text until they expire.
+function Removal({ doc, removed }: { doc: DocumentDetail; removed: (what: Gone) => void }) {
+  return <AskFirst first="Remove for good" second="Remove this text for good" act={async () => removed(await remove(doc))}>
+    This removes every version of the text, with its readings and with the notes and corrections beside it. A correction stays if
+    another source has the words it corrects. It cannot be undone.{doc.version > 1 &&
+      ' If one version is sound, copy its text first and add it again afterwards.'} Bundles built on it stay withdrawn, but
+    residents keep what these quoted in their own records. A random sample that had the text no longer says anything about the
+    library. Backup copies keep the text until they expire. A file it came from stays where you keep it.
   </AskFirst>
 }
 
 function SourceReview({ id, index: match, from, reader, setReader, open, replace, removed, back }: {
   id: string; index?: number; from?: Page; reader: string; setReader: (name: string) => void
-  open: (id: string) => void; replace: (doc: DocumentDetail) => void; removed: () => void; back: () => void
+  open: (id: string) => void; replace: (doc: DocumentDetail) => void; removed: (what: Gone) => void; back: () => void
 }) {
   const { result, reload } = useLoad(() => pilot.source(id), [id])
   const action = useAction()
@@ -148,6 +172,10 @@ function SourceReview({ id, index: match, from, reader, setReader, open, replace
   const doc = result.value
   const latest = doc.version === doc.latest_version
   const visible = doc.status === 'active'
+  const inUse = doc.versions?.find(other => other.status === 'active')
+  const goesAlong = doc.corrections?.items ?? []
+  const others = [...new Set(goesAlong.flatMap(item => item.also))]
+  const sentWith = doc.corrections?.sent_with ?? []
   const note = from?.name === 'material'
   return <div className="stack">
     <div className="pilot-heading">
@@ -157,6 +185,9 @@ function SourceReview({ id, index: match, from, reader, setReader, open, replace
     <div className="card">
       <p>Version {doc.version} · {doc.source_kind} · {doc.study_area && 'Declared rights · '}{doc.license.replaceAll('_', ' ')}</p>
       <p className="muted">{doc.attribution}</p>
+      {doc.versions?.map(other => <p key={other.document_id}>
+        <button className="pilot-link" onClick={() => open(other.document_id)}>Version {other.version}</button> is {
+          other.status === 'active' ? 'in use' : 'on hold'}.</p>)}
       <ReadBy reading={doc.reading} removed={() => { setReader(''); reload() }} />
       {doc.study_area && <>
         <p className="small">Historical citations remain here for source review. Check the teaching text and permission against the original. The library excludes slides and figures.</p>
@@ -166,13 +197,19 @@ function SourceReview({ id, index: match, from, reader, setReader, open, replace
         </label>}
       </>}
       {latest && doc.status === 'held' && <p className="warn">
-        Check each passage and its attribution before activation. Active text can be sent to a resident’s assistant.{doc.version > 1 && ' Activation replaces the earlier version.'}
+        Check each passage and its attribution before activation. Active text can be sent to a resident’s assistant.
+        {inUse && ` Activation replaces version ${inUse.version} and withdraws every bundle that used it, including ones residents have already read.`}
+        {sentWith.length > 0 && ` From then on it is always sent with: ${listed(sentWith)}. Bundles built on the words it corrects are withdrawn, unless they already have the correction.`}
       </p>}
-      {latest && doc.status === 'held' && doc.corrections && doc.corrections.items.length > 0 && <p className="warn">
-        Activation does not end a correction. Still sent {doc.corrections.instead ? 'instead of' : 'with'} this text: {
-          doc.corrections.items.map(item => item.title).join(', ')}. Put a correction on hold if the new text settles its point.
+      {latest && doc.status === 'held' && goesAlong.length > 0 && <p className="warn">
+        Activation does not end a correction. Still sent {doc.corrections?.instead ? 'instead of' : 'with'} this text: {
+          goesAlong.map(item => item.title).join(', ')}. Put a correction on hold if the new text settles its point.
+        {others.length > 0 && ` These texts then go out without it, too: ${listed(others)}.`}
       </p>}
-      {visible && <p>A hold removes this version from matching and withdraws every bundle that used it, including ones residents have already read.</p>}
+      {visible && <p>
+        A hold removes this version from matching and withdraws every bundle that used it, including ones residents have already read.
+        {latest ? ' They do not come back if you activate it again.' : ' It is not the latest version, so you cannot activate it again.'}
+        {sentWith.length > 0 && ` These texts then go out without this correction: ${listed(sentWith)}.`}</p>}
       <div className="actions">
         {(visible || latest && doc.status === 'held') &&
           <button className="button primary" disabled={action.busy || Boolean(doc.study_area && !visible && !confirmed)}
@@ -182,7 +219,8 @@ function SourceReview({ id, index: match, from, reader, setReader, open, replace
               reload()
             })}>{visible ? 'Put on hold' : 'Activate source'}</button>}
         {latest && <button className="button" disabled={action.busy} onClick={() => replace(doc)}>New version</button>}
-        <button className="button ghost" onClick={back}>Back to {note ? 'new material' : from ? 'the source' : 'library'}</button>
+        <button className="button ghost" onClick={back}>
+          Back to {note ? 'new material' : from?.name === 'review' ? 'the source' : 'library'}</button>
       </div>
       {action.alert}
       {latest && doc.status === 'held' && <Removal doc={doc} removed={removed} />}
@@ -205,7 +243,8 @@ function SourceReview({ id, index: match, from, reader, setReader, open, replace
   </div>
 }
 
-type Page = { name: 'library'; removed?: boolean } | { name: 'coverage' | 'material' | 'sign-in' } |
+type Gone = { left?: SameWords[] }  // The sources that still have some of its sentences, if they are known.
+type Page = { name: 'library'; removed?: Gone } | { name: 'coverage' | 'material' | 'sign-in' } |
   { name: 'review'; id: string; index?: number; topic?: string; from?: Page } |  // Without `from` it was opened in the library.
   { name: 'edit'; doc?: DocumentDetail; goal?: Objective } | { name: 'entries'; docs: DocumentDetail[] }
 
@@ -215,7 +254,30 @@ const names = {
   review: 'Source', edit: 'Add a source', entries: 'Saved entries', 'sign-in': SIGN_IN.label
 }
 
+/** Until it is saved, what is written in the editor is kept nowhere else. Returns a question to ask before another page opens. */
+function useLeave(writing: { current: boolean }) {
+  const loses = () => writing.current && unsaved()
+  const leave = () => !loses() || window.confirm('Leave this page? What you entered here is not saved. Choose Cancel to stay.')
+  useEffect(() => {
+    const close = (event: Event) => { if (loses()) event.preventDefault() }  // The browser asks in its own words.
+    const back = (event: Event) => {  // To the sign-in page. Nothing is loaded then, so the browser does not ask.
+      if (leave()) return
+      event.stopImmediatePropagation()
+      window.history.pushState({}, '', pathFor('today'))
+    }
+    window.addEventListener('beforeunload', close)
+    window.addEventListener('popstate', back)
+    return () => {
+      window.removeEventListener('beforeunload', close)
+      window.removeEventListener('popstate', back)
+    }
+  }, [])
+  return leave
+}
+
 export function DirectorDesk({ access, reload }: { access: Access; reload: () => void }) {
+  const writing = useRef(false)
+  const leave = useLeave(writing)  // Before useRoute, which would show the other page first.
   const [route, navigate] = useRoute()
   const [kept, keep] = useState<{ page: Page; arrived: boolean }>({ page: { name: 'library' }, arrived: false })
   // The only page of this desk with an address of its own.
@@ -225,6 +287,7 @@ export function DirectorDesk({ access, reload }: { access: Access; reload: () =>
     if (route === 'sign-in') navigate('today')
   }
   const show = (next: Page) => go({ page: next, arrived: true })
+  writing.current = page.name === 'edit'
   const [filters, setFilters] = useState(emptyFilters)
   const [reader, setReader] = useState('')
   const library = () => show({ name: 'library' })
@@ -237,26 +300,28 @@ export function DirectorDesk({ access, reload }: { access: Access; reload: () =>
   }, [title])
   return <Arrived.Provider value={arrived}>
     <header className="header">
-      <Masthead access={access} signIn={() => navigate('sign-in')} />
+      <Masthead access={access} signIn={() => leave() && navigate('sign-in')} />
       <nav className="nav" aria-label="Program">
         {(['library', 'coverage', 'material'] as const).map(name => <button key={name}
-          aria-current={section === name ? 'page' : undefined} onClick={() => go({ page: { name }, arrived: false })}>
+          aria-current={section === name ? 'page' : undefined} onClick={() => leave() && go({ page: { name }, arrived: false })}>
           {names[name]}{name === 'material' && access.waiting ? ` (${access.waiting.toLocaleString()})` : ''}
         </button>)}
       </nav>
     </header>
     <main id="main">
       {page.name === 'library' && <Library open={open} add={() => show({ name: 'edit' })}
-        filters={filters} setFilters={setFilters} removed={page.removed} setReader={setReader} />}
-      {page.name === 'material' && <NewMaterial loaded={reload} open={(id, index) => show({ name: 'review', id, index, from: page })} />}
+        filters={filters} setFilters={setFilters} setReader={setReader}
+        removed={page.removed} openLeft={id => show({ name: 'review', id, from: page })} />}
+      {page.name === 'material' && <NewMaterial access={access} loaded={reload}
+        open={(id, index) => show({ name: 'review', id, index, from: page })} />}
       {page.name === 'coverage' && <Curriculum add={goal => show({ name: 'edit', goal })} />}
       {page.name === 'review' && <SourceReview key={page.id} id={page.id} index={page.index} from={page.from}
         reader={reader} setReader={setReader} open={id => show({ name: 'review', id, from: page })}
         back={() => show(page.from ?? { name: 'library' })} replace={doc => show({ name: 'edit', doc })}
-        removed={() => show({ name: 'library', removed: true })} />}
+        removed={removed => show({ name: 'library', removed })} />}
       {page.name === 'edit' && <SourceEditor previous={page.doc} goal={page.goal}
-        cancel={() => page.doc ? open(page.doc.id) : show({ name: page.goal ? 'coverage' : 'library' })}
-        saved={doc => open(doc.id)} savedEntries={docs => show({ name: 'entries', docs })} />}
+        cancel={() => leave() && (page.doc ? open(page.doc.id) : show({ name: page.goal ? 'coverage' : 'library' }))}
+        saved={doc => open(doc.id)} savedEntries={docs => show({ name: 'entries', docs })} open={id => leave() && open(id)} />}
       {page.name === 'entries' && <Entries saved={page.docs} back={library} />}
       {page.name === 'sign-in' && <SignIn />}
     </main>

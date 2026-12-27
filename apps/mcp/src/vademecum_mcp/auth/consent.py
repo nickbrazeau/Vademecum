@@ -19,8 +19,11 @@ the code. A handle is logged nowhere either; a sign-in is an event name.
 
 from __future__ import annotations
 
+import hmac
 import html
 import logging
+import secrets
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from anyio import CapacityLimiter, to_thread
@@ -32,7 +35,17 @@ from starlette.responses import RedirectResponse, Response
 from ..config import CONSENT_PATH
 from . import pages
 from .passphrase import MIN_LENGTH, TOO_SHORT
-from .store import HANDLE, HANDLE_ATTEMPTS, INVALID_INVITE, WRONG_HANDLE, AccessStore, InviteError, plain_name, subject_of
+from .store import (
+    HANDLE,
+    HANDLE_ATTEMPTS,
+    INVALID_INVITE,
+    WRONG_HANDLE,
+    AccessStore,
+    InviteError,
+    network_of,
+    plain_name,
+    subject_of,
+)
 
 logger = logging.getLogger("vademecum_mcp.consent")
 
@@ -48,6 +61,7 @@ WRONG = "That passphrase is not right."
 WRONG_LEARNER = "That handle and passphrase do not match."
 WRONG_CURRENT = "Your current passphrase is not right."
 MISMATCH = "The two passphrases did not match."
+RENEWED = "This page was renewed. Please sign in once more."
 
 
 def locked(remaining: int) -> str:
@@ -71,8 +85,10 @@ def register_learner(store: AccessStore, form: dict[str, str]) -> str | InviteEr
 HASHING = CapacityLimiter(2)
 
 
-async def identify(store: AccessStore, request: Request, form: dict[str, str]) -> tuple[str | None, str, int]:
-    """Sign a learner in, or register one with an invite. The learner id, or what to say and its status."""
+async def identify(
+    store: AccessStore, request: Request, form: dict[str, str], then: Callable[[str], str] = str,
+) -> tuple[str | None, str, int]:
+    """Sign a learner in, or register one with an invite. What `then` opens for their id, or what to say and its status."""
     registering = form.get("action") == "register"
     handle = "" if registering else form.get("handle", "").strip().lower()[:64]
     address = request.client.host if request.client else ""
@@ -88,11 +104,11 @@ async def identify(store: AccessStore, request: Request, form: dict[str, str]) -
             outcome = await to_thread.run_sync(register_learner, store, form)
             if not isinstance(outcome, InviteError):
                 logger.info("learner_registered")
-                return outcome, "", 200
+                return then(outcome), "", 200
             refusal = outcome.message
         else:
             found = await to_thread.run_sync(
-                lambda: store.authenticate(handle=handle, passphrase=form.get("passphrase", ""), subject=subject))
+                lambda: store.authenticate(handle=handle, passphrase=form.get("passphrase", ""), subject=subject, then=then))
             if found is not None:
                 return found, "", 200
             refusal = WRONG_LEARNER
@@ -128,29 +144,36 @@ async def change_passphrase(store: AccessStore, request: Request, learner_id: st
     async with HASHING:
         outcome = await to_thread.run_sync(replace_passphrase, store, handle, form)
     if isinstance(outcome, InviteError):
-        return outcome.message, 422
+        return WRONG_CURRENT, 422                   # Another change came first. This person never saw the code that ended.
     logger.info("passphrase_changed")
     return "", 204
 
 
 def register(
     mcp: MCPServer, store: AccessStore, *, tenancy: str = "single", public_url: str = "", pilot: bool = False,
-    about: str = "",
+    about: str = "", practice: bool = False,
 ) -> None:
     multi = tenancy == "multi"
+    from ..desk import same_origin
     from . import passkeys
 
     party = passkeys.Party.of(public_url) if public_url else None
+    origin, key = public_url.rstrip("/").lower(), secrets.token_bytes(32)
+
+    def stamp(request: Request, request_id: str) -> str:
+        """What the page holds for the network that asked for it. Another website can send its form, but cannot read it."""
+        network = network_of(request.client.host if request.client else "")
+        return hmac.new(key, f"{request_id} {network}".encode(), "sha256").hexdigest()
 
     @mcp.custom_route(CONSENT_PATH, methods=["GET", "POST"], include_in_schema=False)
     async def consent(request: Request) -> Response:
-        if request.method == "GET":
+        if request.method != "POST":
             request_id = request.query_params.get("request", "")
             pending = store.get_pending(request_id)
             if pending is None:
                 return pages.page(EXPIRED, status=400)
-            return _form(store, request_id, pending.client_id, pending.params.redirect_uri, multi=multi, passkey=party is not None,
-                         pilot=pilot, about=about)
+            return _form(store, request_id, pending.client_id, pending.params.redirect_uri, stamp=stamp(request, request_id),
+                         multi=multi, passkey=party is not None, pilot=pilot, about=about, practice=practice)
 
         raw = await request.form()
         form = {key: str(value) for key, value in raw.items() if isinstance(value, str)}
@@ -162,8 +185,9 @@ def register(
         params = pending.params
 
         def again(error: str, *, status: int = 200) -> Response:
-            return _form(store, request_id, pending.client_id, params.redirect_uri, multi=multi, error=error, status=status,
-                         passkey=party is not None, pilot=pilot, about=about, typed=form)
+            return _form(store, request_id, pending.client_id, params.redirect_uri, stamp=stamp(request, request_id),
+                         multi=multi, error=error, status=status, passkey=party is not None, pilot=pilot, about=about,
+                         practice=practice, typed=form)
 
         if action == "deny":
             store.consume_pending(request_id)
@@ -172,7 +196,11 @@ def register(
                 construct_redirect_uri(str(params.redirect_uri), error="access_denied", state=params.state)
             )
 
-        learner_id: str | None = None
+        def approve(learner_id: str | None) -> str:
+            """The code for the assistant, or nothing when this request was answered in the meantime."""
+            consumed = store.consume_pending(request_id)
+            return store.create_code(consumed.client_id, consumed.params, learner_id=learner_id) if consumed else ""
+
         if not multi and action == "passkey" and party is not None:
             # Approved with Face ID (ADR 0036): the same lockout as the passphrase.
             remaining = store.lockout_remaining()
@@ -199,14 +227,20 @@ def register(
                 logger.info("consent_refused")
                 return again(WRONG)
         else:
-            learner_id, refusal, status = await identify(store, request, form)
-            if learner_id is None:
+            # Counted as an attempt, it would let any website lock a whole hospital out. A tab that a chat keeps in a
+            # sandbox looks the same from here, but it holds the stamp.
+            if not same_origin(request, origin) and not hmac.compare_digest(
+                    form.get("stamp", "").encode(), stamp(request, request_id).encode()):
+                logger.info("consent_cross_origin_refused")
+                return again(RENEWED, status=403)
+            code, refusal, status = await identify(store, request, form, approve)
+            if code is None:
                 return again(refusal, status=status)
 
-        consumed = store.consume_pending(request_id)
-        if consumed is None:
+        if not multi:
+            code = approve(None)
+        if not code:
             return pages.page(EXPIRED, status=400)
-        code = store.create_code(consumed.client_id, consumed.params, learner_id=learner_id)
         logger.info("consent_approved")
         return _redirect(
             construct_redirect_uri(str(params.redirect_uri), code=code, state=params.state)
@@ -223,12 +257,14 @@ def _form(
     client_id: str,
     redirect_uri: object,
     *,
+    stamp: str,
     multi: bool,
     error: str = "",
     status: int = 200,
     passkey: bool = False,
     pilot: bool = False,
     about: str = "",
+    practice: bool = False,
     typed: dict[str, str] | None = None,
 ) -> Response:
     client = store.get_client(client_id)
@@ -239,7 +275,7 @@ def _form(
     if multi:
         credentials = pages.learner_forms(
             CONSENT_PATH,
-            hidden_fields,
+            hidden_fields + pages.hidden("stamp", stamp),
             approve_label="Sign in and approve",
             register_label="Register and approve" if pilot else "Create my workspace and approve",
             deny=True,
@@ -261,9 +297,10 @@ def _form(
             )
             headers = pages.CONSENT_PASSKEY_HEADERS
     reach = (
-        "A connected assistant can read your flags, study bundles, learning plan, learning history, exam scores and learning "
-        "notes, and library texts for your gaps. It can add, change and clear flags, build study bundles, change your plan "
-        "and your learning notes, and add exam scores. For a director it can read and decide notes on outdated library texts."
+        "A connected assistant can read your flags, study bundles, learning plan, learning history, learning notes, exam "
+        "scores and the lines you entered from exam reports, and library texts for your gaps. It can add, change and clear "
+        f"flags, build study bundles{' and practice questions' if practice else ''}, change your plan and your learning notes, and "
+        "add exam scores. For a director it can read and decide notes on outdated library texts."
         if pilot else
         "A connected assistant can read your study material and learning points, record knowledge-gap "
         "flags, and start builds and grading on your behalf."

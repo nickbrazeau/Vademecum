@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 # An assistant that calls tools from a script sees 10,000 tokens of one result, about 40,000 bytes.
 # What is cut off there it never reads, so no result of a hosted tool is longer than this.
@@ -48,6 +48,11 @@ def utc_now() -> str:
         .isoformat(timespec="milliseconds")
         .replace("+00:00", "Z")
     )
+
+
+def today() -> str:
+    """The day where the server stands, for a day that people read. In an American evening it is tomorrow in UTC."""
+    return date.today().isoformat()
 
 
 def content_hash(*parts: str) -> str:

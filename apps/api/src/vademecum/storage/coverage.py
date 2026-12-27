@@ -79,21 +79,20 @@ def _is_named(lines: list[str], wordings: tuple[str, ...]) -> bool:
 
 def candidates(
     db: sqlite3.Connection, site: str, question: terminology.Question, *,
-    needed: int, whole: bool = True, asked: terminology.Question | None = None, within: str = "", local: bool = False,
+    needed: int, asked: terminology.Question | None = None, within: str = "", local: bool = False,
 ) -> Iterator[Hit]:
     """Eligible sections that answer at least `needed` parts of a question.
 
-    `whole` also accepts a word from the article title, and `within` names the
-    only columns to look in ("title locator"). `asked` is the rest of what the
-    resident wrote. It orders sections and never adds one. `local` looks only
-    among texts on local practice.
+    `within` names the only columns to look in ("title locator"). `asked` is the
+    rest of what the resident wrote. It orders sections and never adds one.
+    `local` looks only among texts on local practice.
     """
     if needed == len(question.groups):
         expression = every_word(question)
     else:
         expression = _enough(db, question, needed) if needed else any_word(question)
-    if within or not whole:
-        expression = "{" + (within or "body locator") + "} : (" + expression + ")"
+    if within:
+        expression = "{" + within + "} : (" + expression + ")"
     if local:
         expression = f'title : "{LOCAL_PRACTICE.strip(" ·")}" AND ({expression})'
     for row in db.execute(_PUBLISHED, (expression, site)):
@@ -103,9 +102,8 @@ def candidates(
         # a query by combining it with an otherwise unrelated passage.
         name = row["title"].split(" · ", 1)[0]
         title, heading, body = (terminology.Field(text) for text in (name, row["locator"], row["body"]))
-        places = (title, heading, body) if whole else (heading, body)
-        found = {need.word for need in question.needs if need.met(*places)}
-        parts = sum(group.met(found, *places) for group in question.groups)
+        found = {need.word for need in question.needs if need.met(title, heading, body)}
+        parts = sum(group.met(found, title, heading, body) for group in question.groups)
         if not found or parts < needed or row["content_hash"] != content_hash(row["locator"], row["body"]):
             continue
         # A named topic in a longer heading should beat a passing body
@@ -176,7 +174,7 @@ def match(db: sqlite3.Connection, site: str, text: str, *, limit: int = 5) -> di
                 if len(h.matched) == len(question.needs)]
         complete = bool(hits) and not result["truncated"]
         if not hits and len(question.needs) > 1:
-            hits = list(candidates(db, site, question, needed=0, whole=False))
+            hits = list(candidates(db, site, question, needed=0))
     for hit in best(hits, limit):
         item = dict(hit.row)
         del item["content_hash"]

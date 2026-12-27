@@ -23,7 +23,8 @@ WHAT = (
     "For education only. Guidance changes, so check what holds now before you rely on any of it."
 )
 NOT_IN_IT = (
-    "Your sign-in name, your access dates, when you signed in, which assistants you connected and when they were used.",
+    "Your sign-in name, your access dates, when you joined, signed in or chose a new passphrase, which assistants you "
+    "connected and when they were used.",
     "Your conversations with your assistants.",
     "The recordings of your podcasts. Their scripts are here.",
     "Your program's library and the goals it set.",

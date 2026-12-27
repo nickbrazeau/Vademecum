@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { PaperLink } from '../components/PaperLink'
 import { PhiWarning } from '../components/PhiWarning'
 import { api } from '../lib/api'
@@ -6,9 +6,10 @@ import { dayLabel } from '../lib/format'
 import { inChat } from '../lib/host'
 import { pilot, type Access, type BundleStatus, type Goal, type GoalChange } from '../lib/pilot'
 import type { Flag } from '../lib/types'
+import { useDraft } from '../lib/unsaved'
 import { ConnectCard } from './ConnectAssistant'
 import { ReviewTopics } from './ReviewTopics'
-import { TwoSteps, useAction, useKept, useLookAgain } from './shared'
+import { TwoSteps, useAction, useFocus, useKept, useLookAgain, useRows } from './shared'
 
 const bundleTags: Record<BundleStatus, [string, string]> = {
   ready: ['active', 'Study bundle ready'], needs_check: ['none', 'Bundle waiting for its check'],
@@ -21,13 +22,25 @@ export type FlagActions = {
   review: (flag: Flag) => void
 }
 
+/** The way through a long list. Each step goes on at `top`, its heading: the buttons are far below it, and one of them may be gone. */
+export function Pages({ page, more, turn, top }: {
+  page: number; more: boolean; turn: (page: number) => void; top: RefObject<HTMLElement | null>
+}) {
+  const go = (to: number) => { turn(to); top.current?.focus() }
+  return <div className="actions">
+    {page > 0 && <button className="button small" onClick={() => go(page - 1)}>Newer flags</button>}
+    {more && <button className="button small" onClick={() => go(page + 1)}>Older flags</button>}
+  </div>
+}
+
 export function OpenFlags({ capture, review, title = 'Open questions' }: FlagActions & { title?: string }) {
   const [page, setPage] = useState(0)
+  const top = useRef<HTMLHeadingElement>(null)
   const { value, pending, reload } = useKept(() => pilot.gaps(page), [page])
   useLookAgain(reload, 60_000)
   return <section className="card">
     <div className="pilot-heading">
-      <h3>{title}</h3>
+      <h3 ref={top} tabIndex={-1}>{title}</h3>
       <button className="button ghost small" onClick={reload}>Refresh</button>
     </div>
     {pending}
@@ -46,35 +59,34 @@ export function OpenFlags({ capture, review, title = 'Open questions' }: FlagAct
           </div>
         </li>)}
       </ul>
-      <div className="actions">
-        {page > 0 && <button className="button small" onClick={() => setPage(page - 1)}>Newer flags</button>}
-        {value.more && <button className="button small" onClick={() => setPage(page + 1)}>Older flags</button>}
-      </div>
+      <Pages page={page} more={value.more} turn={setPage} top={top} />
     </>}
   </section>
 }
 
-/** The one step each state of a goal offers, and the state it leads to. */
+/** The one step each state of a goal offers, the state it leads to, and what to say then. */
 const steps = {
-  active: ['Complete goal', 'completed'], paused: ['Resume goal', 'active'], completed: ['Reopen goal', 'active']
+  active: ['Complete goal', 'completed', 'Goal completed.'], paused: ['Resume goal', 'active', 'Goal resumed.'],
+  completed: ['Reopen goal', 'active', 'Goal reopened.']
 } as const
 
-function GoalRow({ goal, reload, capture }: { goal: Goal; reload: () => void; capture: FlagActions['capture'] }) {
-  const { busy, run, alert } = useAction()
-  const [edit, setEdit] = useState<GoalChange>()
-  const [step, next] = steps[goal.status]
-  async function change(fields: GoalChange) {
+function GoalRow({ goal, changed, capture }: { goal: Goal; changed: (words: string) => void; capture: FlagActions['capture'] }) {
+  const { busy, run, alert } = useAction(() => changed(''))
+  const [edit, setEdit] = useDraft<GoalChange | undefined>(goal.id, undefined)
+  const [step, next, done] = steps[goal.status]
+  const field = useFocus<HTMLInputElement>(!!edit && !Object.keys(edit).length)  // Just opened, not found open again.
+  async function change(fields: GoalChange, words: string) {
     await run(async () => {
       await pilot.editGoal(goal.id, fields)
       setEdit(undefined)
-      reload()
+      changed(words)
     })
   }
-  return <li>
-    {edit ? <form autoComplete="off" onSubmit={e => { e.preventDefault(); void change(edit) }}>
+  return <li tabIndex={-1}>
+    {edit ? <form autoComplete="off" onSubmit={e => { e.preventDefault(); void change(edit, 'Saved.') }}>
       <PhiWarning />
       <label className="field"><span>Edit goal</span>
-        <input required maxLength={300} value={edit.title ?? goal.title} onChange={e => setEdit({ ...edit, title: e.target.value })} />
+        <input ref={field} required maxLength={300} value={edit.title ?? goal.title} onChange={e => setEdit({ ...edit, title: e.target.value })} />
       </label>
       <label className="field"><span>Note (optional)</span>
         <textarea rows={2} maxLength={2000} value={edit.description ?? goal.description}
@@ -85,7 +97,10 @@ function GoalRow({ goal, reload, capture }: { goal: Goal; reload: () => void; ca
       </label>
       <div className="actions">
         <button className="button small" disabled={busy || !(edit.title ?? goal.title).trim()}>Save goal</button>
-        <button className="button small ghost" type="button" onClick={() => setEdit(undefined)}>Cancel</button>
+        <button className="button small ghost" type="button" onClick={e => {
+          e.currentTarget.closest('li')!.focus()
+          setEdit(undefined)
+        }}>Cancel</button>
       </div>
     </form> : <>
       <p>{goal.title}</p>
@@ -97,11 +112,11 @@ function GoalRow({ goal, reload, capture }: { goal: Goal; reload: () => void; ca
           onClick={() => capture(goal.title)}>Flag a question</button>}
         {goal.origin === 'resident' && <>
           <button className="button small ghost" disabled={busy} aria-label={`${step}: ${goal.title}`}
-            onClick={() => void change({ status: next })}>{step}</button>
+            onClick={() => void change({ status: next }, done)}>{step}</button>
           <button className="button small ghost" disabled={busy} aria-label={`Edit goal: ${goal.title}`}
             onClick={() => setEdit({})}>Edit</button>
           <TwoSteps first="Remove" second="Delete goal" name={goal.title} busy={busy}
-            run={() => void run(async () => { await pilot.removeGoal(goal.id); reload() })} />
+            run={() => void run(async () => { await pilot.removeGoal(goal.id); changed('Removed.') })} />
         </>}
       </div>
     </>}
@@ -111,28 +126,30 @@ function GoalRow({ goal, reload, capture }: { goal: Goal; reload: () => void; ca
 
 function Plan({ capture }: { capture: FlagActions['capture'] }) {
   const { value, pending, reload } = useKept(pilot.plan)
-  const [title, setTitle] = useState('')
-  const action = useAction()
+  const { press, changed, told } = useRows(value, reload)
+  const [title, setTitle] = useDraft('goal', '')
+  const action = useAction(reload)
   if (!value) return pending
   const own = value.items.filter(g => g.origin === 'resident')
   const rows = (goals: Goal[]) => <ul className="list">{goals.map(g =>
-    <GoalRow key={g.id} goal={g} reload={reload} capture={capture} />)}</ul>
+    <GoalRow key={g.id} goal={g} changed={changed} capture={capture} />)}</ul>
   const folded = (title: string, goals: Goal[]) => goals.length > 0 && <details className="pilot-details">
     <summary>{title}</summary>
     {rows(goals)}
   </details>
-  return <section className="card">
+  return <section className="card" onClick={press}>
     <h3>{value.title}</h3>
     {pending}
     {rows(own.filter(g => g.status !== 'completed'))}
     {folded('Completed goals', own.filter(g => g.status === 'completed'))}
     {folded('Program objectives', value.items.filter(g => g.origin === 'program'))}
+    {told}
     <form autoComplete="off" onSubmit={e => {
       e.preventDefault()
       void action.run(async () => {
         await pilot.addGoal(title)
         setTitle('')
-        reload()
+        changed('Saved.')
       })
     }}>
       <label className="field"><span>Personal goal</span>
@@ -148,22 +165,24 @@ function Plan({ capture }: { capture: FlagActions['capture'] }) {
 
 function Literature({ settings }: { settings: () => void }) {
   const { value, pending, reload } = useKept(pilot.papers)
-  const action = useAction()
+  const { press, changed, told } = useRows(value, reload)
+  const action = useAction(reload)
   if (!value) return pending
-  return <section className="card">
+  return <section className="card" onClick={press}>
     <div className="pilot-heading">
       <h3>Literature</h3>
       <button className="button small ghost" onClick={settings}>Choose topics</button>
     </div>
     {pending}
     {value.length === 0 && <p className="muted">Papers appear here when a topic check finds them.</p>}
-    <ul className="list">{value.map(p => <li key={p.id}>
+    <ul className="list">{value.map(p => <li key={p.id} tabIndex={-1}>
       <PaperLink pmid={p.pmid} title={p.title} />
       <p className="small muted">{p.journal} · {p.published_on} · {p.topic_label}</p>
       {p.retracted || p.is_notice || p.corrected ? <p className="warn small">Check the publication notice on PubMed.</p>
         : p.state === 'unread' && <button className="button small" disabled={action.busy} aria-label={`Mark read: ${p.title}`}
-          onClick={() => void action.run(async () => { await api.setUpdateState(p.id, 'acknowledged'); reload() })}>Mark read</button>}
+          onClick={() => void action.run(async () => { await api.setUpdateState(p.id, 'acknowledged'); changed('Marked as read.') })}>Mark read</button>}
     </li>)}</ul>
+    {told}
     {action.alert}
   </section>
 }

@@ -1,8 +1,9 @@
 """A director takes a text out of the library for good. No word of it stays, and it does not come back unnoticed."""
 
 import json
+import time
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 from hosted import (
@@ -13,6 +14,7 @@ from hosted import (
     read,
     ready_bundle,
     stage,
+    start,
     visibility,
 )
 from hosted import (
@@ -21,8 +23,10 @@ from hosted import (
 from test_deletion_leaves_nothing import everything, tables
 from vademecum import recovery
 from vademecum.config import Settings
-from vademecum.db import COMMON_DATABASE_FILENAME, connect
-from vademecum.storage import library_imports, proposals
+from vademecum.db import COMMON_DATABASE_FILENAME, apply_migrations, common_migrations_dir, connect
+from vademecum.db.migrate import discover
+from vademecum.ingest import study_notes as legacy_notes
+from vademecum.storage import library_imports, proposals, study_notes
 from vademecum.storage.sources import ConflictError
 
 SITE = "north_internal"
@@ -60,8 +64,8 @@ def page(body, locator="Page 1"):
     return [{"locator": locator, "body": body}]
 
 
-def dispute(db, doc, body):
-    proposals.record(db, SITE, [{"kind": "correction", "document_id": doc["id"], "chunk_index": 0, "body": body}])
+def dispute(db, doc, body, index=0, kind="correction"):
+    proposals.record(db, SITE, [{"kind": kind, "document_id": doc["id"], "chunk_index": index, "body": body}])
 
 
 def waiting(pilot):
@@ -89,10 +93,10 @@ def test_after_a_removal_no_word_of_the_text_is_left_in_any_table_or_in_the_file
     library = tmp_path / "pilot"
     assert not [word for word in WORDS if word not in everything(library)]
 
-    assert remove(pilot, second).status_code == 204
+    assert remove(pilot, second).status_code == 200
     left = everything(library)
     assert not [word for word in WORDS if word in left] and "fernhollow" in left
-    today = datetime.now(UTC).date().isoformat()
+    today = date.today().isoformat()
     kept = [tuple(row) for row in common.execute("SELECT document_id, site_id, length(text_hash), removed_on FROM removed_sources")]
     assert sorted(kept) == sorted((doc["id"], SITE, 64, today) for doc in (first, second))
     assert not [name for name, text in tables(library / COMMON_DATABASE_FILENAME).items()
@@ -102,7 +106,7 @@ def test_after_a_removal_no_word_of_the_text_is_left_in_any_table_or_in_the_file
     assert found == 40  # The index still finds every other text.
 
 
-def test_only_a_source_that_is_wholly_out_of_use_and_came_from_no_file_can_go(pilot, common):
+def test_only_a_source_that_is_wholly_out_of_use_can_go(pilot, common):
     first = publish(pilot, title="Trial design")
     assert refusal(remove(pilot, first)) == (409, "in_use")
     dispute(common, first, "Masking is now called blinding.")
@@ -119,17 +123,8 @@ def test_only_a_source_that_is_wholly_out_of_use_and_came_from_no_file_can_go(pi
     assert refusal(remove(pilot, second, revision=second["revision"] + 1)) == (409, "version_changed")
     assert remove(pilot, second, revision="1").status_code == 422 and remove(pilot, second, confirmed=True).status_code == 422
 
-    library_imports.stage(common, site=SITE, digest="d" * 64, size=9, title="Handout", kind="note", license="institution_owned",
-                          attribution="Teaching team", rights_confirmed=True, chunks=[("Page 1", "From a file.")])
-    imported = next(doc for doc in ask(pilot, "sources", method="GET").json() if doc["title"] == "Handout")
-    before = tables(pilot.app.state.common_database_path)
-    assert refusal(remove(pilot, imported)) == (409, "imported_source")
-    # Nor a version that was typed over it later.
-    typed = stage(pilot, title="Handout", replaces_id=imported["id"], chunks=page("Typed on the desk."))
-    assert "The person who runs the server can remove both." in remove(pilot, typed).json()["error"]["message"]
-    assert tables(pilot.app.state.common_database_path)["removed_sources"] == before["removed_sources"] == ""
-    assert opened(pilot, imported)["chunks"] == [{"locator": "Page 1", "body": "From a file."}]
-    assert remove(pilot, second).status_code == 204
+    assert tables(pilot.app.state.common_database_path)["removed_sources"] == ""
+    assert remove(pilot, second).status_code == 200
 
 
 def test_a_source_is_removed_only_by_a_director_of_its_site_in_the_browser(pilot, monkeypatch):
@@ -141,30 +136,140 @@ def test_a_source_is_removed_only_by_a_director_of_its_site_in_the_browser(pilot
         assistant.setattr(pilot.app.state.token_resolver, "is_desk_token", lambda _: False)
         assert refusal(remove(pilot, doc)) == (403, "browser_only")
     assert tables(pilot.app.state.common_database_path) == before
-    assert remove(pilot, doc).status_code == 204 and remove(pilot, doc).status_code == 404
+    assert remove(pilot, doc).status_code == 200 and remove(pilot, doc).status_code == 404
+
+
+def from_folder(db, *parts, digest="d" * 64):
+    """An import cuts a long file into parts of no more than this many passages."""
+    chunks = [(f"Page {n}", part) for part in parts for n in range(library_imports.MAX_CHUNKS if len(parts) > 1 else 1)]
+    return library_imports.stage(db, site=SITE, digest=digest, size=9, title="Handout", kind="note", license="institution_owned",
+                                 attribution="Teaching team", rights_confirmed=True, chunks=chunks)
+
+
+def named(pilot, title):
+    return next(doc for doc in ask(pilot, "sources", method="GET").json() if doc["title"] == title)
+
+
+def test_a_text_from_a_file_goes_like_any_other_and_a_repeat_import_does_not_bring_it_back(pilot, common, tmp_path):
+    card = (b"---\nvademecum: ency_%s\ntopic: Quillmark\n---\n# Quillmark\n\n" % (b"a" * 32) +
+            b"Ploverdene hides the treatment.\n\n*From Zorvexa 2019*\n")
+
+    def note():
+        return study_notes.stage(common, SITE, legacy_notes.parse(card, "Marshwort"), digest="c" * 64, size=len(card),
+                                 license="institution_owned", attribution="Brantwick ward", rights_confirmed=True)
+
+    assert note() and from_folder(common, "Vellumgate comes first.", "Osierbeck comes last.") == 2
+    original = named(pilot, "Quillmark \u00b7 Marshwort")
+    corrected = stage(pilot, title=original["title"], replaces_id=original["id"], chunks=page("Tindercress hides it."))
+    words = [word for word in WORDS if word not in ("sedgemoor", "hawkmoor")]
+    assert not [word for word in words if word not in everything(tmp_path / "pilot")]
+
+    assert remove(pilot, corrected).status_code == 200
+    first, last = (named(pilot, f"Handout \u00b7 Part {n} of 2") for n in (1, 2))
+    assert remove(pilot, first).status_code == 200
+    assert from_folder(common, "Vellumgate comes first.", "Osierbeck comes last.") == 0  # The rest of this file is still here.
+    assert remove(pilot, last).status_code == 200
+    left = everything(tmp_path / "pilot")
+    assert not [word for word in words if word in left] and "d" * 64 not in left and "c" * 64 not in left
+    for again in (note, lambda: from_folder(common, "Vellumgate comes first.", "Osierbeck comes last.", digest="e" * 64)):
+        with pytest.raises(ConflictError, match="removed for good"):
+            again()
+    assert ask(pilot, "sources", method="GET").json() == []
 
 
 def test_the_same_words_are_not_added_again_without_a_clear_message(pilot, common):
     text = "Call Ward 4 before you change the dose. It answers at night as well."
-    assert remove(pilot, stage(pilot, title="Night calls", chunks=page(text))).status_code == 204
-    today = datetime.now(UTC)
+    assert remove(pilot, stage(pilot, title="Night calls", chunks=page(text))).status_code == 200
+    today = date.today()
     # Another title, another credit, other spaces and capitals and two passages in place of one make no difference.
     parts = page("call ward 4  before you change the dose.") + page("It answers at night as well.", "Page 2")
     again = {**DRAFT, "title": "Ward 4", "attribution": "Chief residents", "chunks": parts}
     refused = ask(pilot, "sources", again)
     assert refusal(refused) == (409, "removed_source")
     assert refused.json()["error"]["message"] == (
-        f"This text was removed for good on {today:%B} {today.day}, {today.year}. It can only be added again in other words.")
+        f"This text was removed for good on {today:%B} {today.day}, {today.year}. Read it once more before you add it again.")
     rows = [{"title": "Bias", "text": "Any slant."}, {"title": "Nights", "text": text}]
     batch = {**{key: DRAFT[key] for key in ("source_kind", "license", "attribution", "rights_confirmed")}, "rows": rows}
-    assert ask(pilot, "sources/batch", batch).json()["error"]["message"] == "Nothing was saved. Row 2: this text was removed for good."
-    with pytest.raises(ConflictError, match="removed for good"):  # Nor from a folder.
-        library_imports.stage(common, site=SITE, digest="d" * 64, size=9, title="Calls", kind="note", license="institution_owned",
-                              attribution="Teaching team", rights_confirmed=True, chunks=[("Page 1", text)])
+    assert ask(pilot, "sources/batch", batch).json()["error"]["message"] == (
+        "Nothing was saved. Row 2: this text was removed for good. Add it under One source if it should come back.")
+    with pytest.raises(ConflictError, match="removed for good"):
+        from_folder(common, text)
     assert ask(pilot, "sources", method="GET").json() == []
     # Corrected words are another text, also under the old title. Another program decides for itself.
     assert stage(pilot, title="Night calls", chunks=page("Call Ward 5 before you change the dose."))["version"] == 1
     assert ask(pilot, "sources", again, "other").status_code == 201
+
+
+def test_a_director_who_was_told_so_adds_the_same_words_again_and_nobody_else_does(pilot, common):
+    """All versions of a text go together, so a director may add the words of the last one once more."""
+    first = stage(pilot, title="Methods", chunks=page("Allocation comes first. Masking hides the treatment."))
+    latest = {**DRAFT, "title": "Methods", "chunks": page("Masking hides the treatment.")}
+    assert remove(pilot, stage(pilot, **latest, replaces_id=first["id"])).status_code == 200
+    common.execute("UPDATE removed_sources SET removed_on = '2026-01-02'")
+    assert " on January 2, 2026. " in ask(pilot, "sources", latest).json()["error"]["message"]
+    assert ask(pilot, "sources", {**latest, "again": "yes"}).status_code == 422
+    back = ask(pilot, "sources", {**latest, "again": True}).json()
+    assert (back["version"], back["status"]) == (1, "held")
+    assert received(pilot) == [] and visibility(pilot, back, "active") and received(pilot) == [("Methods", "Masking hides the treatment.")]
+    with pytest.raises(ConflictError, match="removed for good"):
+        from_folder(common, "Masking hides the treatment.")
+    dispute(common, back, "Masking hides the treatment.")
+    assert waiting(pilot) == {}
+    # It can be removed once more. Then the later day is the one that counts.
+    assert remove(pilot, visibility(pilot, opened(pilot, back), "held")).status_code == 200
+    today = date.today()
+    assert f" on {today:%B} {today.day}, {today.year}. " in ask(pilot, "sources", latest).json()["error"]["message"]
+
+
+def test_a_stored_day_is_the_day_where_the_program_is(pilot, common, monkeypatch):
+    """In an American evening the day in UTC is tomorrow, and the desk would show that."""
+    monkeypatch.setenv("TZ", "East-14" if datetime.now(UTC).hour >= 12 else "West+12")
+    time.tzset()
+    try:
+        here = date.today()
+        assert here != datetime.now(UTC).date()
+        doc = publish(pilot, title="Trial design", chunks=page("Masking hides the treatment."))
+        dispute(common, doc, "Masking is now called blinding.")
+        assert [note["created_on"] for note in ask(pilot, "proposals", method="GET").json()["waiting"]] == [here.isoformat()]
+        assert remove(pilot, visibility(pilot, doc, "held")).status_code == 200
+        again = ask(pilot, "sources", {**DRAFT, "chunks": page("Masking hides the treatment.")}).json()["error"]["message"]
+        assert f" on {here:%B} {here.day}, {here.year}. " in again
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_a_removal_names_every_other_source_with_the_same_words(pilot):
+    """They stay in the library, and the director would think that they are gone."""
+    first = stage(pilot, title="Trial design", chunks=page("Allocation always comes before masking. It starts early."))
+    second = stage(pilot, title="Trial design", replaces_id=first["id"], chunks=page("Masking hides the treatment."))
+    copy = publish(pilot, title="Trial design 2", chunks=page("Masking hides the treatment."))
+    replaced = publish(pilot, title="Methods", chunks=page("As a rule  allocation always comes before masking.")
+                       + page("It starts early. So it should.", "Page 2"))
+    methods = stage(pilot, title="Methods", replaces_id=replaced["id"], chunks=page("This page is being rewritten."))
+    other = publish(pilot, title="Journal club", chunks=page("Masking hides it."))
+    ask(pilot, "sources", {**DRAFT, "chunks": page("Masking hides the treatment.")}, "other")
+    assert remove(pilot, second).json() == {"still_under": [
+        {"document_id": methods["id"], "title": "Methods"}, {"document_id": copy["id"], "title": "Trial design 2"}]}
+    # The copy can still be edited. Nothing comes back that is not there.
+    credited = stage(pilot, title="Trial design 2", replaces_id=copy["id"], attribution="Edition 2", chunks=copy["chunks"])
+    assert credited["version"] == 2
+    back = {**DRAFT, "title": "Journal club", "replaces_id": other["id"], "chunks": copy["chunks"]}
+    assert refusal(ask(pilot, "sources", back)) == (409, "removed_source")
+    held = visibility(pilot, opened(pilot, copy), "held")
+    assert refusal(remove(pilot, held)) == (409, "version_changed")
+    assert remove(pilot, credited).json() == {"still_under": []}
+
+
+def test_a_removal_names_every_other_source_with_one_of_its_sentences(pilot):
+    """A sentence of the text can stand among other words elsewhere."""
+    dose = "Approx. 40 mg of velotrane once a day, and\nit is taken with food"
+    notice = "Copied with permission of the Fernhollow Press."  # Says nothing, and would hide the copies.
+    doc = stage(pilot, title="Methods", chunks=page(f"Start it slowly. {dose}. See below. {notice}"))
+    notes = publish(pilot, title="Velotrane notes", chunks=page(f"Look at the skin.\n- {dose.replace(chr(10), ' ')}\n- Stop it then."))
+    for n in range(21):
+        publish(pilot, title=f"Chapter {n}", chunks=page(f"Start it slowly. See below. {notice} Part {n}."))
+    assert remove(pilot, doc).json() == {"still_under": [{"document_id": notes["id"], "title": "Velotrane notes"}]}
 
 
 def test_a_note_with_removed_words_neither_waits_nor_holds_up_the_review(pilot, common):
@@ -177,7 +282,7 @@ def test_a_note_with_removed_words_neither_waits_nor_holds_up_the_review(pilot, 
     beside_first = next(item for item in ask(pilot, "proposals", method="GET").json()["waiting"]
                         if item["body"] == note and item["beside"]["title"] == "Trial design")
     staged = ask(pilot, "proposals/" + beside_first["id"], {"action": "stage"}).json()["document_id"]
-    assert remove(pilot, opened(pilot, {"id": staged})).status_code == 204
+    assert remove(pilot, opened(pilot, {"id": staged})).status_code == 200
     assert waiting(pilot).keys() == {other}  # The source it was about stays, and so does what else was noted.
     dispute(common, docs[0], note)
     ready_bundle(pilot, make_flag(pilot), outdated=[{"handle": "E1", "note": note}])
@@ -187,11 +292,110 @@ def test_a_note_with_removed_words_neither_waits_nor_holds_up_the_review(pilot, 
     assert (done["accepted"], done["waiting"]) == (1, 0)
 
 
+# Two sources can have the same outdated words, and one note corrects both.
+HIDES, NOW = "Masking hides the treatment.", "Masking is now called blinding."
+
+
+def received(pilot, word="masking"):
+    """What a resident's assistant gets for a word."""
+    return [(source["title"], source["text"]) for source in start(pilot, make_flag(pilot, word, topic=None)).json()["sources"]]
+
+
+def in_library(pilot):
+    return [(doc["title"], doc["version"], doc["status"]) for doc in sorted(
+        ask(pilot, "sources", method="GET").json(), key=lambda doc: (doc["title"], doc["version"]))]
+
+
+def accept_all(pilot):
+    batch = ask(pilot, "proposals/review/start", {}).json()
+    verdicts = [{"handle": proposal["handle"], "verdict": "accept"} for proposal in batch["proposals"]]
+    return ask(pilot, "proposals/review", {"turn": batch["turn"], "verdicts": verdicts}).json()
+
+
+def test_a_correction_that_another_source_needs_stays_and_belongs_to_that_one(pilot, common):
+    first = publish(pilot, title="Quillmark", chunks=page(HIDES) + page("Zorvexa decides who gets what.", "Page 2"))
+    dispute(common, first, NOW)
+    needed = visibility(pilot, choose(pilot, NOW), "active")
+    read_by(pilot, needed, "Dr. Brantwick", "sound")
+    dispute(common, needed, "Blinding has several levels.")
+    dispute(common, first, "Say blinding.")
+    dispute(common, first, "Osierbeck decides now.", 1)  # About words that only this source has.
+    dispute(common, first, "Ploverdene is new.", kind="addition")
+    dispute(common, first, "Tindercress hides it.")
+    ask(pilot, "proposals/" + waiting(pilot)["Tindercress hides it."], {"action": "dismiss"})
+    stage(pilot, title="Abstracts", chunks=page(HIDES))  # On hold. The one in use comes first.
+    second = publish(pilot, title="Journal club", chunks=page("Read the methods first.") + page(HIDES, "Page 2"))
+    held = visibility(pilot, first, "held")
+    assert received(pilot) == [("Journal club", HIDES), (needed["title"], NOW)]
+    flag = make_flag(pilot)
+    ready_bundle(pilot, flag)
+
+    assert remove(pilot, held).status_code == 200  # Nobody is asked to put the correction on hold.
+    renamed = "Journal club · " + needed["title"].split(" · ")[1]
+    assert received(pilot) == [("Journal club", HIDES), (renamed, NOW)]
+    assert [item["title"] for item in opened(pilot, second)["corrections"]["items"]] == [renamed]
+    kept = ask(pilot, "proposals", method="GET").json()
+    assert kept["added"][0]["beside"] == {"document_id": second["id"], "title": "Journal club", "chunk_index": 1}
+    assert {note["body"]: note["beside"]["title"] for note in kept["waiting"]} == {
+        "Blinding has several levels.": renamed, "Say blinding.": "Journal club"}
+    assert opened(pilot, needed)["reading"]["verdict"] == "sound"
+    assert read(pilot, flag) == {"status": "outdated"}  # It names the correction by the old title.
+    library = pilot.app.state.common_database_path
+    left = " ".join(tables(library).values()) + b" ".join(
+        file.read_bytes() for file in library.parent.glob(library.name + "*")).decode("latin-1").lower()
+    assert not [word for word in ("quillmark", "zorvexa", "osierbeck", "ploverdene", "tindercress") if word in left]
+    assert "brantwick" in left
+
+
+def test_a_correction_goes_along_where_no_other_source_would_miss_it(pilot, common):
+    first = publish(pilot, title="Trial design", chunks=page(HIDES) + page("Allocation comes first.", "Page 2"))
+    dispute(common, first, NOW)
+    correction = choose(pilot, NOW)
+    dispute(common, correction, HIDES)  # Back to the first words, in a text that goes as well.
+    choose(pilot, HIDES)
+    publish(pilot, title="Journal club", chunks=page("Allocation comes first."))  # The correction says nothing about these.
+    replaced = publish(pilot, title="Follow-up", chunks=page(HIDES))
+    publish(pilot, title="Follow-up", replaces_id=replaced["id"], chunks=page("Masking comes in several forms."))
+    elsewhere = ask(pilot, "sources", {**DRAFT, "title": "Trial design", "chunks": page(HIDES)}, "other").json()
+    visibility(pilot, elsewhere, "active", actor="other")
+    assert remove(pilot, visibility(pilot, first, "held")).status_code == 200
+    assert in_library(pilot) == [("Follow-up", 1, "superseded"), ("Follow-up", 2, "active"), ("Journal club", 1, "active")]
+    assert received(pilot) == [("Follow-up", "Masking comes in several forms.")]
+
+
+def test_what_a_machine_accepted_moves_to_no_text_that_no_machine_overrules(pilot, common):
+    first = publish(pilot, title="Trial design", chunks=page(HIDES))
+    dispute(common, first, NOW)
+    assert accept_all(pilot)["accepted"] == 1
+    publish(pilot, title="Clinic habits", source_kind="local", chunks=page(HIDES))
+    held = visibility(pilot, first, "held")
+    assert " · Correction " in remove(pilot, held).json()["error"]["message"]  # It is sent with no other text, so it would go.
+    publish(pilot, title="Journal club", chunks=page(HIDES))
+    assert remove(pilot, held).status_code == 200
+    assert [title.rpartition(" ")[0] for title, *_ in in_library(pilot)] == [
+        "Clinic habits · Local", "Journal", "Journal club · Correction"]
+
+
+def test_a_correction_also_waits_for_a_source_that_is_on_hold(pilot, common):
+    """Either can be activated later. A note from before 0011 does not say which section it is about, so any counts."""
+    first = stage(pilot, title="Trial design", chunks=page("Allocation comes first.") + page(HIDES, "Page 2"))
+    stage(pilot, title="Journal club", chunks=page(HIDES))
+    dispute(common, first, NOW)
+    common.execute("UPDATE source_proposals SET chunk_index = NULL")
+    correction = choose(pilot, NOW)
+    dispute(common, correction, "Blinding has several levels.")  # Stays with the correction, though another text has its words.
+    stage(pilot, title="Glossary", chunks=page(NOW))
+    assert remove(pilot, first).status_code == 200
+    renamed = "Journal club · " + correction["title"].split(" · ")[1]
+    assert in_library(pilot) == [("Glossary", 1, "held"), ("Journal club", 1, "held"), (renamed, 1, "held")]
+    assert [note["beside"]["title"] for note in ask(pilot, "proposals", method="GET").json()["waiting"]] == [renamed]
+
+
 def test_bundles_that_used_it_stay_withdrawn(pilot):
     doc = publish(pilot, title="Trial design")
     flag = make_flag(pilot)
     ready_bundle(pilot, flag)
-    assert remove(pilot, visibility(pilot, doc, "held")).status_code == 204
+    assert remove(pilot, visibility(pilot, doc, "held")).status_code == 200
     assert read(pilot, flag) == {"status": "outdated"}
     # Not even a corrected text under the old title brings it back.
     publish(pilot, title="Trial design", chunks=page("Compare allocation concealment with blinding."))
@@ -212,7 +416,7 @@ def test_a_sample_that_lost_a_text_says_so_and_no_longer_speaks_for_the_library(
         return [sample[key] for key in ("texts", "removed", "sound", "serious_fault", "at_most")]
 
     assert said() == [20, 0, 19, 1, 22]
-    assert remove(pilot, opened(pilot, {"id": drawn["unread"][0]["document_id"]})).status_code == 204
+    assert remove(pilot, opened(pilot, {"id": drawn["unread"][0]["document_id"]})).status_code == 200
     assert said() == [20, 1, 19, 0, None]
 
 
@@ -237,20 +441,45 @@ def repeated(records, capsys):
 
 
 def test_a_copy_from_before_the_removal_is_put_back_without_the_text(pilot, common, tmp_path, copy, capsys):
-    """In the copy it was still in use, and residents would get it again."""
-    doc = publish(pilot, title="Quillmark", chunks=page("Ploverdene hides the treatment."))
+    """In the copy it was still in use, and residents would get it again. A correction that another source needs stays there, too."""
+    doc = publish(pilot, title="Quillmark", chunks=page("Ploverdene hides the treatment.") + page(HIDES, "Page 2"))
     dispute(common, doc, "Sedgemoor holds now.")
-    publish(pilot, title="Fernhollow")
+    dispute(common, doc, NOW, 1)
+    choose(pilot, NOW)
+    publish(pilot, title="Fernhollow", chunks=page(HIDES))
     save(common, copy)
-    assert remove(pilot, visibility(pilot, doc, "held")).status_code == 204
+    assert remove(pilot, visibility(pilot, doc, "held")).status_code == 200
 
     records = tmp_path / "pilot"
     assert repeated(records, capsys) == {"deletions": 1, "endings": 0, "holds": 0, "known": True, "shut_out": []}
     left = everything(copy)
-    assert not [word for word in ("quillmark", "ploverdene", "sedgemoor") if word in left] and "fernhollow" in left
+    assert not [word for word in ("quillmark", "ploverdene", "sedgemoor") if word in left] and "fernhollow · correction" in left
     same = [tables(folder / COMMON_DATABASE_FILENAME)["removed_sources"] for folder in (records, copy)]
     assert same[0] == same[1] != ""
     assert repeated(records, capsys)["deletions"] == 0  # Once more finds nothing left to do.
+
+
+def test_a_copy_from_before_anything_could_be_removed_is_put_back_without_the_text(pilot, common, tmp_path, copy, capsys):
+    """Such a copy has no place yet for what stays of a removed text."""
+    doc = publish(pilot, title="Quillmark", chunks=page("Ploverdene hides the treatment."))
+    publish(pilot, title="Fernhollow")
+    before = tmp_path / "before"
+    before.mkdir()
+    for migration in discover(common_migrations_dir())[:10]:
+        (before / migration.path.name).write_bytes(migration.path.read_bytes())
+    with closing(connect(copy / COMMON_DATABASE_FILENAME)) as old:
+        apply_migrations(old, before)
+        old.execute("ATTACH ? AS now", (str(pilot.app.state.common_database_path),))
+        for table in ("sites", "knowledge_documents", "knowledge_chunks", "knowledge_fts"):
+            old.execute(f"INSERT INTO {table} SELECT * FROM now.{table}")
+    assert "ploverdene" in everything(copy) and "removed_sources" not in tables(copy / COMMON_DATABASE_FILENAME)
+    assert remove(pilot, visibility(pilot, doc, "held")).status_code == 200
+
+    records = tmp_path / "pilot"
+    assert repeated(records, capsys) == {"deletions": 1, "endings": 0, "holds": 0, "known": True, "shut_out": []}
+    left = everything(copy)
+    assert "quillmark" not in left and "ploverdene" not in left and "fernhollow" in left
+    assert repeated(records, capsys)["deletions"] == 0
 
 
 def test_a_copy_from_before_a_readers_name_was_removed_is_put_back_without_the_name(pilot, common, tmp_path, copy, capsys):

@@ -5,7 +5,9 @@ import sqlite3
 import tarfile
 from contextlib import closing
 
+import httpx
 import pytest
+from conftest import LOCAL_ORIGIN
 from hosted import (
     answer,
     auth,
@@ -69,6 +71,9 @@ def copies(tmp_path, monkeypatch):
     monkeypatch.setattr(backup, "DATA", tmp_path / "pilot")
     monkeypatch.setattr(backup, "COPIES", tmp_path / "copies")
     backup.COPIES.mkdir()
+    (backup.DATA / "mcp").mkdir()
+    with closing(sqlite3.connect(backup.DATA / "mcp/access.sqlite3")) as sign_ins:
+        sign_ins.execute("CREATE TABLE learners (id TEXT)")       # Stands in for the gateway's. Without it no copy is made.
 
     def copy(name):
         with tarfile.open(backup.make()) as pack:
@@ -127,6 +132,25 @@ def test_of_everything_deleted_only_the_note_to_the_director_stays(pilot, tmp_pa
     left = everything(tmp_path / "pilot")
     # The library keeps its own text, which the bundle had quoted.
     assert {one for one in (*WORDS, question.rpartition("/")[2]) if one in left} == {"osierbeck", "allocation concealment"}
+
+
+def test_a_request_that_was_let_in_before_everything_was_deleted_brings_nothing_back(pilot, tmp_path, monkeypatch):
+    """An assistant is still writing while the resident leaves. Its request passed the check, then waited its turn."""
+    make_flag(pilot, "How does zorvexa masking work?")
+    workspaces = pilot.app.state.workspaces
+    opens = workspaces.get
+
+    async def overtaken(*asked):
+        monkeypatch.setattr(workspaces, "get", opens)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(pilot.app), base_url=LOCAL_ORIGIN) as desk:
+            gone = await desk.request("DELETE", "/api/workspace", headers=auth("learner"), json={"confirm": "delete everything"})
+        assert gone.status_code == 200
+        return await opens(*asked)
+
+    monkeypatch.setattr(workspaces, "get", overtaken)
+    late = pilot.post("/api/flags", headers=auth("learner"), json={"text": "What is fernhollow?"})
+    assert late.status_code == 401
+    assert not (tmp_path / "pilot" / "learners" / "private_learner").exists()
 
 
 def change_log(database):

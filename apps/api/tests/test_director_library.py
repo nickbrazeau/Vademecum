@@ -1,10 +1,12 @@
 """Synthetic local imports. These tests never resolve the operator's actual files."""
 
+import shutil
 from contextlib import closing
 from pathlib import Path
 
 import pytest
-from vademecum.db import COMMON_DATABASE_FILENAME, connect
+from vademecum.db import COMMON_DATABASE_FILENAME, apply_migrations, common_migrations_dir, connect
+from vademecum.db.migrate import discover
 from vademecum.ingest.collection import Entry, Unavailable, entries
 from vademecum.ingest.study_notes import parse
 from vademecum.storage import coverage, curriculum, library_imports, readings
@@ -75,6 +77,31 @@ def test_file_changed_and_low_space_are_safe_to_retry(local, monkeypatch):
     with pytest.raises(ValueError, match="Stopped"):
         stage(inbox)
     assert library.summary(db)["documents"] == 0
+
+
+def test_a_library_that_changes_with_a_new_version_says_that_older_folders_cannot_open_it(tmp_path, monkeypatch, capsys):
+    base, older = tmp_path / "private", tmp_path / "older"
+    monkeypatch.setattr(library, "BASE", base)
+    for folder in (older, base, base / "Library"):
+        folder.mkdir(mode=0o700)
+    for step in discover(common_migrations_dir())[:-1]:
+        shutil.copy(step.path, older)
+    (base / "Library/.local-director").touch()
+    (base / "Library/.hosted-pilot").touch()
+    with closing(connect(base / "Library" / COMMON_DATABASE_FILENAME)) as db:
+        apply_migrations(db, older)
+    assert library.run(["--status"]) == 0
+    assert "An older Vademecum folder cannot open it any more." in capsys.readouterr().out
+    assert library.run(["--status"]) == 0 and "older" not in capsys.readouterr().out
+
+
+def test_a_library_that_a_newer_version_opened_is_left_alone(local):
+    _, root, db = local
+    db.execute("INSERT INTO schema_migrations SELECT max(version) + 1, 'later', 'digest', '2027-01-01' FROM schema_migrations")
+    before = list(db.iterdump())
+    with pytest.raises(ValueError, match="Use the folder with that version. No changes made"):
+        library.run(["--verify"])
+    assert list(db.iterdump()) == before
 
 
 def test_atomic_multi_part_import_and_name_conflict(local):

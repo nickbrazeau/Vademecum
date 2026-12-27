@@ -204,17 +204,33 @@ async def test_residents_see_and_end_only_their_own_assistants(hosted):  # noqa:
         assert (await reader.delete(f"/api/assistants/{own.family_id}", headers=ORIGIN)).status_code == 404
 
 
-async def test_someone_whose_access_is_paused_can_still_end_what_they_connected(hosted):  # noqa: F811
+@pytest.mark.parametrize(("code", "role", "step"), [
+    ("not_enrolled", "", ""),
+    ("access_paused", "resident", "member-status --handle reader suspended"),
+    ("access_paused", "resident", "site-status suspended"),
+    ("access_ended", "director", "member-status --handle reader graduated"),
+])
+async def test_someone_who_is_not_let_in_can_still_look_after_their_own_sign_in(hosted, code, role, step):  # noqa: F811
     web, store, _, _ = hosted
-    async with aclosing(await sign_up(web, store, "reader")) as reader:
-        enroll("reader")
-        await open_view(reader)
-        assert operator.run(["--site", "east", "member-status", "--handle", "reader", "suspended"]) == 0
+    await (await sign_up(web, store, "reader")).aclose()
+    if role:
+        enroll("reader", role)
+        assert operator.run(["--site", "east", *step.split()]) == 0
+    # A browser in which the desk never opened. Nothing from before says whose tab it is.
+    async with httpx.AsyncClient(transport=web._transport, base_url=MCP_ORIGIN) as reader:
         await reader.post("/login", data={"handle": "reader", "passphrase": PASSPHRASE}, headers=ORIGIN)
         await connect(web)
-        assert (await reader.get("/api/flags")).status_code == 403
+        refused = await reader.get("/api/pilot/access")
+        assert refused.status_code == 403 and refused.json()["error"]["code"] == code
+        reader.headers["X-Vademecum-View"] = refused.headers["x-vademecum-view"]
+        for path in ("/api/flags", "/api/workspace/export", "/api/director/sources"):
+            assert (await reader.get(path)).status_code == 403, path
         [one] = (await reader.get("/api/assistants")).json()["items"]
         assert (await reader.delete(f"/api/assistants/{one['id']}", headers=ORIGIN)).status_code == 204
+        form = {"passphrase": PASSPHRASE, "new_passphrase": "another long one", "new_passphrase_again": "another long one"}
+        assert (await reader.put("/api/passphrase", data=form, headers=ORIGIN)).status_code == 204
+        assert (await reader.delete("/api/browsers", headers=ORIGIN)).status_code == 204
+        assert (await reader.get("/api/pilot/access")).status_code == 401
 
 
 def test_the_list_says_what_each_assistant_is_and_when_it_was_last_used(tmp_path):
@@ -258,6 +274,26 @@ async def test_an_approval_not_yet_collected_goes_with_everything_else(gateway):
         _, form = await approve(web)
         sign_out()
         assert (await web.post("/token", data=form)).status_code == 400
+
+
+def test_signing_one_person_out_leaves_everyone_else_signed_in(tmp_path):
+    with closing(AccessStore(tmp_path / "access.sqlite3")) as store:
+        reader, other = (
+            store.redeem_invite(code=store.create_invite(), handle=handle, passphrase=PASSPHRASE) for handle in ("reader", "other"))
+        issue = lambda learner: store.issue_tokens(client_id="app", scopes=["vademecum"], resource=RESOURCE, access_ttl=60, refresh_ttl=60,
+                                                   learner_id=learner)
+        kept = issue(other)
+        for sign_out in (
+            lambda: store.redeem_invite(code=store.create_invite(handle="reader"), handle="reader", passphrase=PASSPHRASE),
+            lambda: store.reset_passphrase("reader", PASSPHRASE),
+            lambda: store.disable_learner("reader"),
+            lambda: SharedStoreResolver(store.path).revoke_all_for(reader),      # Suspended, or their records deleted.
+            lambda: SharedStoreResolver(store.path).forget(reader),              # Removed by the operator.
+        ):
+            ended = issue(reader)
+            sign_out()
+            assert not store.load_token(ended.access_token, "access") and not store.load_token(ended.refresh_token, "refresh")
+            assert store.load_token(kept.access_token, "access") and store.load_token(kept.refresh_token, "refresh")
 
 
 @pytest.mark.parametrize("pilot", [True, False])
@@ -333,8 +369,8 @@ async def test_a_resident_reads_what_an_assistant_can_see_and_change_before_appr
     web = hosted[0]
     request_id = await start_authorization(web, (await register(web))["client_id"], pkce()[1])
     page = " ".join((await web.get("/consent", params={"request": request_id})).text.split())
-    assert ("can read your flags, study bundles, learning plan, learning history, exam scores and learning notes, "
-            "and library texts for your gaps.") in page
+    assert ("can read your flags, study bundles, learning plan, learning history, learning notes, exam scores and the lines "
+            "you entered from exam reports, and library texts for your gaps.") in page
     assert ("It can add, change and clear flags, build study bundles, change your plan and your learning notes, "
             "and add exam scores.") in page
     assert "For a director it can read and decide notes on outdated library texts." in page
@@ -441,6 +477,22 @@ async def test_no_assistant_holds_a_connection_open(hosted):  # noqa: F811
         unknown = await web.get(path, headers=listen)
         assert unknown.status_code == 401 and "resource_metadata=" in unknown.headers["www-authenticate"]
 
+    async def newest(method, **params):
+        """The same question from an app on the newest protocol version: each request says who asks."""
+        version = "2026-07-28"
+        who = {"io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {},
+               "io.modelcontextprotocol/clientInfo": {"name": "t", "version": "0"}}
+        headers = MCP_HEADERS | {"MCP-Protocol-Version": version, "Mcp-Method": method, "Authorization": f"Bearer {token}"}
+        message = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params | {"_meta": who}}
+        return await asyncio.wait_for(web.post("/mcp", json=message, headers=headers), 5)
+
+    refused = await newest("subscriptions/listen", notifications={"toolsListChanged": True})
+    assert refused.status_code == 404 and _payload(refused)["error"]["message"] == "Method not found"
+    offered = _payload(await newest("server/discover"))["result"]["capabilities"]           # And no app is invited to ask.
+    assert not any(offered[kind].get("listChanged") for kind in ("tools", "prompts", "resources"))
+    assert not offered["resources"].get("subscribe")
+    assert _payload(await newest("tools/list"))["result"]["tools"]
+
 
 async def test_the_desk_in_a_chat_survives_a_release_and_says_where_the_browser_desk_is(hosted):  # noqa: F811
     web, store, _, _ = hosted
@@ -461,16 +513,22 @@ async def test_the_desk_in_a_chat_survives_a_release_and_says_where_the_browser_
 
 
 async def test_no_resident_is_sent_to_a_script_when_the_records_cannot_be_reached():
+    words = "Something went wrong on this machine. The correlation id matches the local log line."
+
     def reply(request):
         if request.url.path.endswith("/broken"):
             return httpx.Response(502, text="Bad gateway")
+        if request.url.path.endswith("/crashed"):        # A locked or damaged workspace ends like this.
+            return httpx.Response(500, json={"error": {"code": "internal_error", "message": words}})
         raise httpx.ReadTimeout("slow") if request.url.path.endswith("/slow") else httpx.ConnectError("down")
 
     api = ApiClient(API_ORIGIN, timeout=1, transport=httpx.MockTransport(reply))
     with pytest.raises(ApiError, match="dev.sh"):        # The owner of a personal copy can start it.
         await api.get("/api/gone")
+    with pytest.raises(ApiError, match=words):           # And has the log.
+        await api.get("/api/crashed")
     api.require_pilot()
-    for ask in (api.get("/api/gone"), api.get("/api/slow"), api.get("/api/broken"),
+    for ask in (api.get("/api/gone"), api.get("/api/slow"), api.get("/api/broken"), api.post("/api/crashed", {}),
                 api.forward("GET", "/api/gone", params=None, headers={}, content=None)):
         with pytest.raises(ApiError) as failed:
             await ask

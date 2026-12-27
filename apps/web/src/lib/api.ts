@@ -68,18 +68,27 @@ export type FailureKind =
   | 'unavailable'
   | 'server'
 
+/** Whom to ask, as the program wrote it, and the https address of its terms. Null is what nobody has set. */
+export interface WhomToAsk {
+  contact: string | null
+  terms: string | null
+}
+
 export class ApiError extends Error {
   readonly kind: FailureKind
   readonly status: number
   readonly code: string
   readonly fields: FieldProblem[]
+  /** Comes with the refusal of someone whom the hosted desk does not let in. */
+  readonly about: WhomToAsk
 
   constructor(
     kind: FailureKind,
     message: string,
     status = 0,
     fields: FieldProblem[] = [],
-    code = ''
+    code = '',
+    about: Partial<WhomToAsk> = {}
   ) {
     super(message)
     this.name = 'ApiError'
@@ -87,6 +96,7 @@ export class ApiError extends Error {
     this.status = status
     this.code = code
     this.fields = fields
+    this.about = { contact: about.contact ?? null, terms: about.terms ?? null }
   }
 }
 
@@ -103,7 +113,7 @@ export const UNREACHABLE_MESSAGE =
 export const NO_ANSWER = 'Vademecum is not answering right now. Check what was saved, then try again in a few minutes.'
 
 interface ErrorBody {
-  error?: { code?: string; message?: string; fields?: FieldProblem[] }
+  error?: { code?: string; message?: string; fields?: FieldProblem[] } & Partial<WhomToAsk>
 }
 
 /** Where the gateway's sign-in lives. Only ever reached behind the gateway. */
@@ -204,6 +214,10 @@ export async function request<T>(
     throw new ApiError('unreachable', UNREACHABLE_MESSAGE)
   }
 
+  // The gateway says whose tab this is, also to someone who is not let in.
+  const view = path === '/pilot/access' ? response.headers.get('X-Vademecum-View') : null
+  if (view !== null) deskView = view
+
   if (!response.ok) {
     let body: ErrorBody = {}
     try {
@@ -223,16 +237,13 @@ export async function request<T>(
       body.error?.message ?? `The local service returned ${response.status}.`,
       response.status,
       body.error?.fields ?? [],
-      body.error?.code ?? ''
+      body.error?.code ?? '',
+      body.error
     )
   }
 
-  if (path === '/pilot/access') {
-    // The gateway says whose tab this is. A reply that does not came from something in between, such as a web filter.
-    const view = response.headers.get('X-Vademecum-View')
-    if (view === null) throw new ApiError('unreachable', UNREACHABLE_MESSAGE)
-    deskView = view
-  }
+  // A reply that does not say it came from something in between, such as a web filter.
+  if (path === '/pilot/access' && view === null) throw new ApiError('unreachable', UNREACHABLE_MESSAGE)
   if (response.status === 204) return undefined as T
   return (await read(response)) as T
 }

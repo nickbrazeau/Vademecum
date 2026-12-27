@@ -1,8 +1,8 @@
 """Copies of the hosted records (ADR 0047). Runs inside the virtual machine, as Vademecum's own account.
 
     backup.py make           copy every database while the desk stays open, check each copy, pack them
-    backup.py test [FILE]    unpack the newest copy somewhere else, check it, start the API on it and open every
-                             resident's database. FILE PYTHON does so with a release that is not in use yet
+    backup.py test [FILE]    unpack the newest copy somewhere else, check it, start the API and the gateway on it and
+                             open every resident's database. FILE PYTHON does so with a release that is not in use yet
     backup.py restore FILE   put a copy in place of the records and end every session (services stopped)
     backup.py finish         complete a restore that was cut off, and say what it did
     backup.py settled        the operator has seen to what a restore could not know, so the desk may start
@@ -11,7 +11,8 @@ Podcast recordings are left out. They are read again from their scripts.
 
 One resident's damaged database does not stop the copy for everyone else. It is left out, and the
 copy says so in its list and in its name, so that it looks complete nowhere. ``make`` then ends with
-LEFT_OUT. The last copy that still holds a sound version of it stays until that is settled.
+LEFT_OUT. The last copy that still holds a sound version of it stays until that is settled. Where
+nothing is left of it, a note takes its place, or its owner would begin an empty desk that looks sound.
 
 A restore moves the records aside and the copy in, item by item. The folder itself has to stay:
 what hides it from the tunnel hangs on it. While that goes on, .restoring lies in the folder.
@@ -33,17 +34,18 @@ import tarfile
 import time
 import urllib.request
 import zlib
-from collections.abc import Callable
-from contextlib import closing
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from typing import IO
 
 DATA = Path(os.environ.get("VADEMECUM_DATA_DIR", "/var/lib/vademecum"))
 COPIES = Path(os.environ.get("VADEMECUM_BACKUP_DIR", "/var/backups/vademecum"))
 PYTHON = "/opt/vademecum/current/venv/bin/python"
 MARKER = ".hosted-pilot"
+SHARED = ("mcp/access.sqlite3", "vademecum-common.sqlite3")      # The sign-ins and the library. Nobody can use the rest without them.
 DELETED = "deleted"                              # A mark for every deletion. Never in a copy, carried over by a restore.
 RESTORING, RESTORED = ".restoring", ".restored"
 SWAP = ".swap"                                   # Beside the copies: the records on their way in, and out.
@@ -51,7 +53,7 @@ KEEP_DAYS, KEEP_AT_LEAST = 14, 3
 LEFT_OUT = 50                                    # How ``make`` ends when the copy lacks someone's records.
 UNOPENED = 51                                    # How ``test`` ends when the release cannot open someone's.
 SPARE = 256 * 1024**2                            # Stays free on the disk, which the live records are on as well.
-TEST_PORT = "18765"
+TEST_PORT, TEST_GATE = "18765", "18766"           # For the API and the gateway on an unpacked copy.
 
 
 def digest(path: Path) -> str:
@@ -69,15 +71,36 @@ def sound(path: Path) -> bool:
         return False
 
 
+def nothing_in(path: Path) -> bool:
+    """Whether its owner would find an empty desk here: no file, or one without a single table."""
+    try:
+        path.stat()
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True)) as db:
+            return db.execute("SELECT 1 FROM sqlite_master").fetchone() is None
+    except FileNotFoundError:
+        return True
+    except (OSError, sqlite3.Error):            # There is something, or nobody can tell.
+        return False
+
+
+def leave_note(path: Path) -> None:
+    """It is no database, so the desk does not open and every copy counts it as damaged."""
+    part = path.with_suffix(".part")
+    part.write_text("The records that belong here were lost or damaged. An older copy may hold them.\n")
+    os.replace(part, path)
+
+
 def now() -> str:
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def databases() -> list[Path]:
-    """Every database among the records, and one for each resident's folder even when none can be seen in it."""
+    """Every database among the records, also one that should be there and cannot be seen: one for each resident's folder,
+    and the shared two. Those are missed once there is such a folder or a copy with them, and not at a first start."""
     everyone = DATA / "learners"
     own = [folder / "vademecum.sqlite3" for folder in (everyone.iterdir() if everyone.exists() else ()) if folder.is_dir()]
-    return sorted({*DATA.rglob("*.sqlite3"), *own})
+    shared = [DATA / name for name in SHARED if own or held_before(name)]
+    return sorted({*DATA.rglob("*.sqlite3"), *own, *shared})
 
 
 def copied(source: Path, target: Path) -> bool:
@@ -101,6 +124,7 @@ def make() -> Path:
     stamp = now()
     with TemporaryDirectory(dir=COPIES, prefix=".making-") as temporary:
         work, files, damaged = Path(temporary) / "records", {}, []
+        work.mkdir()                            # A first release that never started has made no database yet.
         for number, source in enumerate(databases()):
             name, one = source.relative_to(DATA), Path(temporary) / str(number)
             if name.parts[0] == DELETED:
@@ -109,9 +133,12 @@ def make() -> Path:
                 (work / name).parent.mkdir(parents=True, exist_ok=True)
                 files[str(name)] = digest(one.rename(work / name))
             elif name.parts[0] != "learners":
-                raise SystemExit(f"{name.name} is damaged or cannot be read. Nothing was copied.")
+                raise SystemExit(f"{name.name} is gone, damaged or cannot be read. Nothing was copied.")
             elif source.parent.exists():        # Otherwise a resident deleted their workspace a moment ago.
                 damaged.append(str(name))
+                if nothing_in(source) and held_before(str(name)):
+                    with suppress(OSError):     # They may be deleting it just now.
+                        leave_note(source)
         (work / MARKER).touch()
         (work / "manifest.json").write_text(json.dumps({"made": stamp, "files": files, "damaged": damaged}))
         part = Path(temporary) / "packed"
@@ -139,31 +166,53 @@ def lacking(number: int) -> str:
     return f" It lacks the records of {who}, which were damaged when it was made." if number else ""
 
 
-def listed(packed: IO[bytes]) -> dict:
+def plain(copy: Path) -> IO[bytes]:
+    return copy.open("rb")
+
+
+def listed(copy: Path, opened: Callable[[Path], IO[bytes]] = plain) -> dict:
     """The list in a copy, or an empty one when it cannot be read."""
     try:
-        with packed, tarfile.open(fileobj=packed) as pack:
+        with opened(copy) as packed, tarfile.open(fileobj=packed) as pack:
             return json.load(pack.extractfile("./manifest.json"))
     except (OSError, EOFError, ValueError, KeyError, tarfile.TarError, zlib.error):
         return {}
 
 
-def last_sound(kept: list[Path], opened: Callable[[Path], IO[bytes]]) -> set[Path]:
+def deleted_since(name: str, made: str) -> bool:
+    """Whether the owner of this database deleted everything after a copy was made. The marks are those of tenancy.py."""
+    mark = DATA / DELETED / Path(name).parent.name
+    return mark.is_file() and mark.read_text() >= made
+
+
+def held_before(name: str) -> bool:
+    """Whether an older copy holds this database, and its owner has not deleted everything since."""
+    for copy in reversed(copies()):
+        about = listed(copy)
+        if name in about.get("files", ()):
+            return not deleted_since(name, about["made"])
+    return False
+
+
+def last_sound(kept: list[Path], opened: Callable[[Path], IO[bytes]] = plain) -> set[Path]:
     """The copies that stay whatever their age: for each database that the newest one lacks, the last that still holds it."""
     if not kept or not without(kept[-1].name):
         return set()
-    lists = {copy: listed(opened(copy)) for copy in kept}
+    lists = {copy: listed(copy, opened) for copy in kept}
     holding = [[copy for copy in kept if lost in lists[copy].get("files", ())] for lost in lists[kept[-1]].get("damaged", ())]
     return {found[-1] for found in holding if found}
 
 
 def prune() -> None:
-    limit, keep = time.time() - KEEP_DAYS * 86400, last_sound(copies(), lambda copy: copy.open("rb"))
+    limit, keep = time.time() - KEEP_DAYS * 86400, last_sound(copies())
     for old in copies()[:-KEEP_AT_LEAST]:
         if old.stat().st_mtime < limit and old not in keep:
             old.unlink()
     for old in (*COPIES.glob("replaced-*"), *COPIES.glob(".*-*"), *COPIES.glob(SWAP)):  # The last two after a power cut.
         if old.stat().st_mtime < limit:
+            for place, folders, _ in os.walk(old):  # One that cannot be read could not be removed either.
+                for folder in folders:
+                    os.chmod(Path(place, folder), 0o700)
             shutil.rmtree(old)
 
 
@@ -189,10 +238,20 @@ def unpack(copy: Path, place: Path) -> dict:
     return manifest
 
 
+def pass_on(said: bytes) -> None:
+    """What a program of Vademecum's said last before it failed, such as the name of a missing package. Not for one that
+    has a resident's database open."""
+    for line in said.decode(errors="replace").splitlines()[-20:]:
+        print(line, file=sys.stderr)
+
+
 def end_sessions(place: Path, python: str | None = None) -> None:
-    if (place / "mcp/access.sqlite3").exists() and subprocess.run(
-            [python or PYTHON, "-m", "vademecum_mcp", "revoke-all"], check=False, capture_output=True,
-            env={**os.environ, "VADEMECUM_DATA_DIR": str(place)}).returncode:
+    if not (place / "mcp/access.sqlite3").exists():
+        return
+    done = subprocess.run([python or PYTHON, "-m", "vademecum_mcp", "revoke-all"], check=False, capture_output=True,
+                          env={**os.environ, "VADEMECUM_DATA_DIR": str(place)})
+    if done.returncode:
+        pass_on(done.stderr)
         raise SystemExit("This release cannot open the sign-ins in this copy.")
 
 
@@ -203,8 +262,7 @@ def test(copy: Path, python: str | None = None) -> int:
         place = Path(temporary)
         about = unpack(copy, place)
         end_sessions(place, python)
-        if not serves(place, python):
-            raise SystemExit("The records unpacked, but the API did not start on them.")
+        serves(place, python)
         faults = unopened(place, python)
     people = sum(name.startswith("learners/") for name in about["files"])
     if faults:
@@ -242,17 +300,30 @@ def unopened(place: Path, python: str) -> list[str]:
     return [*faults.values(), *("damaged by it" for _ in spoilt)]
 
 
-def serves(place: Path, python: str) -> bool:
-    """Whether the API starts on these records, on a port of its own."""
-    server = subprocess.Popen(
-        [python, "-m", "vademecum"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        env={**os.environ, "VADEMECUM_DATA_DIR": str(place), "VADEMECUM_PORT": TEST_PORT},
-    )
-    try:
-        return answers(f"http://127.0.0.1:{TEST_PORT}/api/health", server)
-    finally:
-        server.terminate()
-        server.wait(20)
+def serves(place: Path, python: str) -> None:
+    """Both services start on these records, on ports of their own. Without the gateway nobody gets in either. It asks the
+    API itself whether that is the hosted one."""
+    settings = {"VADEMECUM_DATA_DIR": str(place), "VADEMECUM_PORT": TEST_PORT, "VADEMECUM_MCP_PORT": TEST_GATE}
+    with (running("API", f"http://127.0.0.1:{TEST_PORT}/api/health", settings, python, "-m", "vademecum"),
+          running("gateway", f"http://127.0.0.1:{TEST_GATE}/health", settings, python, "-m", "vademecum_mcp", "serve", "--http")):
+        pass
+
+
+@contextmanager
+def running(name: str, address: str, settings: dict[str, str], *command: str) -> Iterator[None]:
+    """A service of Vademecum's for as long as it is needed. It has to answer first."""
+    with TemporaryFile() as said:
+        server = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=said, env={**os.environ, **settings})
+        try:
+            if answers(address, server):
+                yield
+                return
+        finally:
+            server.terminate()
+            server.wait(20)
+        said.seek(0)
+        pass_on(said.read())
+    raise SystemExit(f"The records unpacked, but the {name} did not start on them.")
 
 
 def answers(address: str, server: subprocess.Popen) -> bool:
@@ -261,8 +332,8 @@ def answers(address: str, server: subprocess.Popen) -> bool:
         if server.poll() is not None:
             return False
         try:
-            with urllib.request.urlopen(address, timeout=5) as reply:  # noqa: S310 - this machine only
-                return json.load(reply)["pilot_enabled"] is True
+            with urllib.request.urlopen(address, timeout=5):  # noqa: S310 - this machine only
+                return True
         except OSError:
             continue
     return False
@@ -275,15 +346,17 @@ def ended_since(place: Path, made: str) -> dict:
     return json.loads(done.stdout) if done.returncode == 0 else {"deletions": 0, "endings": 0, "holds": 0, "shut_out": [], "known": False}
 
 
-def carry_over(name: str, new: Path) -> None:
-    """What the copy had to leave out stays as it is here. Where there is nothing, a file that is no database takes its
-    place: an empty desk would look whole, and the last copy with those records would go after two weeks."""
+def carry_over(name: str, new: Path, made: str) -> None:
+    """What the copy had to leave out stays as it is here. Where there is nothing, a note takes its place, unless its owner
+    deleted everything since."""
+    if deleted_since(name, made) and not (DATA / name).parent.exists():
+        return
     try:
         shutil.copytree((DATA / name).parent, (new / name).parent)
     except OSError:                             # Whatever could be read of it is there now.
         (new / name).parent.mkdir(parents=True, exist_ok=True)
-    if not (new / name).exists():
-        (new / name).write_text("These records were damaged when the copy was made. An older copy may hold them.\n")
+    if nothing_in(new / name):
+        leave_note(new / name)
 
 
 def restore(copy: Path) -> None:
@@ -298,9 +371,9 @@ def restore(copy: Path) -> None:
         manifest = unpack(copy, new)
         damaged = manifest.get("damaged", ())
         end_sessions(new)
-        for name in damaged:
-            carry_over(name, new)
         about = ended_since(new, manifest["made"])
+        for name in damaged:                    # Only now. The step before takes out whoever deleted everything since.
+            carry_over(name, new, manifest["made"])
         if (DATA / DELETED).exists():
             shutil.copytree(DATA / DELETED, new / DELETED, ignore=shutil.ignore_patterns("*.part", "*.remains"))
         (new / "mcp").mkdir(exist_ok=True)

@@ -6,6 +6,7 @@ import re
 
 import pytest
 from vademecum.config import Settings
+from vademecum.storage import bundles
 from vademecum_mcp.api_client import ApiClient
 from vademecum_mcp.auth import passphrase, store
 from vademecum_mcp.config import McpSettings
@@ -97,8 +98,12 @@ def test_a_sign_in_lasts_as_long_as_the_overview_says(what, seconds):
 
 def test_the_numbers_in_the_text_are_those_in_the_code():
     space, days = re.search(r"SystemMaxUse=(\d+)M\\nMaxRetentionSec=(\d+)day\\n", kit("provision.sh")).groups()
+    looks = int(re.search(r'"StartInterval": (\d+)', (host.ROOT / "scripts/host.py").read_text())[1])
     for told in (
         f"At most {days} days and {space} MB",
+        f"the log of the machine names the handle for up to {days} days",
+        f"The handle of someone who was removed is gone from it after {days} days",
+        f"The operator's command, or the watch every {lasts(looks)}, checks whether the address answers",
         f"{backup.KEEP_DAYS} days, and always the newest {backup.KEEP_AT_LEAST}",
         f"At least {host.KEEP_DAYS} days, and until {host.KEEP_AT_LEAST} newer ones exist",
         f"With one sealed copy a week they are gone after {7 * host.KEEP_AT_LEAST + 1} days",
@@ -109,8 +114,15 @@ def test_the_numbers_in_the_text_are_those_in_the_code():
         f"After {store.HANDLE_ATTEMPTS} on one handle",
         f"After {store.ADDRESS_ATTEMPTS} from one network",
         f"Only tries of the last {lasts(store.LOCKOUT_WINDOW_SECONDS)} count",
+        f"the newest {store.MAX_UNUSED_CLIENTS} that nobody approved",
     ):
         assert told in IN_ONE_LINE, told
+
+
+def test_the_mark_of_a_line_from_the_assistant_is_quoted_as_it_is_shown():
+    short, _ = bundles.OWN.split(". ")
+    assert f'>{short}</span>' in (host.ROOT / "apps/web/src/pilot/Tutor.tsx").read_text()
+    assert f'On the desk each of those is marked "{short}".' in IN_ONE_LINE and f'the mark is longer: "{bundles.OWN}"' in IN_ONE_LINE
 
 
 # --- who can do what --------------------------------------------------------------------------
@@ -128,3 +140,12 @@ def test_the_tools_in_the_table_are_all_the_tools_an_assistant_gets(tmp_path):
     # Those of the practice questions are named apart, because they are there only while the questions are on.
     more = re.search(r"an assistant has three more tools: ([^.]+)\.", IN_ONE_LINE)[1]
     assert sorted(named + re.findall(r"`(\w+)`", more)) == tools(tmp_path, questions_enabled=True)
+
+
+# --- the other documents ----------------------------------------------------------------------
+
+
+def test_no_document_calls_the_version_it_describes_a_branch():
+    """Once merged, they describe what is installed."""
+    pages = (host.ROOT / "docs").rglob("*.md")
+    assert not [page.name for page in pages if re.search(r"\b(this|its own) branch\b", page.read_text())]

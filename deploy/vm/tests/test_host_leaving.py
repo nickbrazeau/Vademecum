@@ -15,6 +15,8 @@ from contextlib import closing
 from datetime import date, timedelta
 
 import pytest
+from mcp.server.auth.provider import AuthorizationParams
+from mcp.shared.auth import OAuthClientInformationFull
 from vademecum import pilot
 from vademecum.config import ConfigError, Settings
 from vademecum.db import COMMON_DATABASE_FILENAME, connect, prepare_common_database
@@ -130,6 +132,22 @@ def test_a_removal_leaves_nothing_of_one_person_and_everything_of_the_others(vm,
     said = capsys.readouterr().out
     assert f"Copies on this Mac may hold their records until {date.today() + timedelta(days=22)}" in said
     assert f"A second disk keeps them until a backup reaches it after {date.today() + timedelta(days=15)}" in said
+
+
+def test_a_removal_takes_an_assistant_along_that_only_this_person_used(vm):
+    """It named itself, often after its owner, and it stays when the sign-in through it is long over."""
+    back = "http://localhost/callback"
+    approved = AuthorizationParams(state=None, scopes=[], code_challenge="c", redirect_uri=back, redirect_uri_provided_explicitly=True)
+    with access(vm) as store:
+        for name, people in {"Claude on reader's laptop": ("reader", "reader"), "Shared": ("reader", "second", "reader")}.items():
+            store.save_client(OAuthClientInformationFull(client_id=name, client_name=name, redirect_uris=[back]))
+            for handle in people:
+                store.create_code(name, approved, learner_id=vm.accounts[handle])
+    vm.typing = ["reader"]
+    assert host.main(["remove", "reader"]) == 0
+    assert nothing_left(vm, "reader")
+    with access(vm) as store:
+        assert store.client_names() == ["Shared"]            # The other person's connection goes on.
 
 
 @pytest.mark.parametrize("answers", [[], [""], ["second"], ["yes"]])
@@ -332,7 +350,9 @@ def test_a_restore_puts_no_source_back_into_use(vm, capsys):
     with pytest.raises(host.Stop, match="The desk stays off"):
         restored(vm, name)
     assert library(vm) == in_the_copy | {"held since": ("active", 1), "replaced since": ("active", 1)}
-    assert "Sources that were put on hold since then may be in use again" in capsys.readouterr().out
+    told = capsys.readouterr().out
+    assert "Sources that were put on hold since then may be in use again" in told
+    assert "Library texts and readers' names that were removed for good since then may be back" in told
 
 
 def test_after_an_older_copy_the_newest_one_puts_no_held_source_back_unsaid(vm, capsys):
@@ -488,7 +508,7 @@ def test_what_the_machine_cannot_know_keeps_the_desk_off_until_the_operator_has_
         with pytest.raises(host.Stop, match="The desk stays off"):
             restored(vm, name)
         said = capsys.readouterr().out
-        assert "could come in again" in said and "Whoever deleted their records or a passkey since then may have them back" in said
+        assert "could come in again" in said and "Whoever deleted their records since then may have them back" in said
         assert "Whoever got a new passphrase since then may have the old one again" in said
         assert not vm.active and vm.words("reader") == "the words of reader"
     assert host.main(["status"]) == 1 and "A restore is not finished" in capsys.readouterr().out

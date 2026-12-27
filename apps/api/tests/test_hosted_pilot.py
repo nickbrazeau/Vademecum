@@ -54,8 +54,16 @@ def test_the_health_check_reads_the_common_database_and_nobodys_own(pilot, tmp_p
         pilot.get("/api/health")
 
 
+def test_after_a_crash_the_server_says_that_it_hangs_up(pilot, tmp_path):
+    """It hangs up in any case. Not told so, the gateway could send the next resident's request into that connection."""
+    pilot.app.state.common_database_path = tmp_path / "empty.sqlite3"
+    crashed = TestClient(pilot.app, base_url=LOCAL_ORIGIN, raise_server_exceptions=False).get("/api/health")
+    assert (crashed.status_code, crashed.headers["connection"]) == (500, "close")
+
+
 def test_the_desk_learns_whom_to_ask_and_where_the_terms_are(pilot):
     settings = pilot.app.state.settings
+    stand(pilot, "peer", status="suspended")
     for contact, terms, told in (
         ("", "", (None, None)),
         (" help@example.org ", " https://example.org/terms ", ("help@example.org", "https://example.org/terms")),
@@ -66,6 +74,9 @@ def test_the_desk_learns_whom_to_ask_and_where_the_terms_are(pilot):
         for name in ("learner", "faculty"):
             profile = pilot.get("/api/pilot/access", headers=auth(name)).json()
             assert (profile["contact"], profile["terms"]) == told
+        for name, code in (("unassigned", "not_enrolled"), ("peer", "access_paused")):  # Both are told to ask.
+            error = pilot.get("/api/pilot/access", headers=auth(name)).json()["error"]
+            assert (error["code"], error["contact"], error["terms"]) == (code, *told)
 
 
 def test_resident_preferences_never_enable_a_personal_feed_or_legacy_suggestions(pilot):
@@ -283,6 +294,40 @@ def test_rights_confirmation_and_attribution_are_required(pilot):
     assert pilot.app.state.workspaces.known() == []
 
 
+@pytest.mark.parametrize("text", [
+    "Masking hides it. See slide deck 4 for the figure.", "Masking starts with the therapy.Key points follow.",
+    "Masking comes before the labs.BMP is drawn at noon.",
+])
+def test_ordinary_text_is_imported_kept_and_sent(pilot, text):
+    """Words that only sound like a slide or a picture. A missing space makes "key" look like the ending of a file name."""
+    read_from = pilot.post("/api/director/extract", headers=auth("faculty"), files={"file": ("notes.txt", text.encode(), "text/plain")})
+    assert [chunk["body"] for chunk in read_from.json()["chunks"]] == [text]
+    publish(pilot, title="Trial design", chunks=read_from.json()["chunks"])
+    assert [source["text"] for source in start(pilot, make_flag(pilot, "masking", topic=None)).json()["sources"]] == [text]
+
+
+def test_a_refused_source_says_which_part_has_a_slide_or_a_picture(pilot):
+    def passages(*parts):
+        return {"chunks": [{"locator": locator, "body": body} for locator, body in parts]}
+
+    fine = ("Page 1", "Masking hides the treatment.")
+    for change, place in (
+        ({"attribution": "Zebra conference PowerPoint"}, "The attribution"), ({"title": "Zebra slide deck"}, "The title"),
+        (passages(fine, ("Slide 4", "Zebra")), "Passage 2"), (passages(fine, fine, ("Page 3", "Zebra\nSlide 9: zebra")), "Passage 3"),
+        (passages(("Page 1", "Zebra ZEBRA_1.BMP")), "Passage 1"), (passages(("Page 1", "Open zebra.key first.")), "Passage 1"),
+        (passages(("Page 1", "![zebra](x)")), "Passage 1"), (passages(("Page 1", "Zebra, from the PowerPoint.")), "Passage 1"),
+    ):
+        refused = pilot.post("/api/director/sources", headers=auth("faculty"), json={**DRAFT, **change})
+        assert refused.status_code == 422 and "zebra" not in refused.text.casefold()
+        reason, = [field["problem"] for field in refused.json()["error"]["fields"]]
+        assert reason == (f"Value error, {place} has a slide or a picture, or names one, such as “Slide 4”, “PowerPoint” or "
+                          "“figure.png”. Use text without them.")
+    file = {"file": ("notes.txt", b"Masking hides it.\n\nOpen the file zebra.png first.", "text/plain")}
+    refused = pilot.post("/api/director/extract", headers=auth("faculty"), files=file)
+    assert refused.status_code == 409 and "zebra" not in refused.text
+    assert refused.json()["error"]["message"].startswith("Section 1 of this file has a slide or a picture, or names one, ")
+
+
 def test_versioned_publication_and_site_search(pilot):
     held = stage(pilot)
     assert held["status"] == "held" and held["passage_count"] == 1
@@ -314,6 +359,14 @@ def test_versioned_publication_and_site_search(pilot):
     visibility(pilot, published, "held")
     assert coverage(pilot, "randomisation")["status"] == "none"
     assert pilot.get(url, headers=auth("learner")).status_code == 404
+
+
+def test_a_version_in_use_stands_above_the_one_it_replaced(pilot):
+    """Both change in the same moment. Without a rule a random number would decide."""
+    for n in range(10):
+        visibility(pilot, stage(pilot, title=f"Lecture {n}", replaces_id=publish(pilot, title=f"Lecture {n}")["id"], license="open_license"), "active")
+    listed = [(doc["title"], doc["version"]) for doc in pilot.get("/api/director/sources", headers=auth("faculty")).json()]
+    assert listed == [(f"Lecture {n}", version) for n in reversed(range(10)) for version in (2, 1)]
 
 
 def test_today_and_detailed_search_agree_on_the_best_published_passage(pilot):
@@ -348,7 +401,7 @@ def test_faculty_reference_checks_measure_exact_locations_and_nonmatches(pilot):
         {"question": "How does allocation concealment work in trials?", "expected": location},
         {"question": "masking", "expected": {**location, "version": 2}},
         {"question": "masking", "expected": {**location, "locator": "Page 5"}},
-        {"question": "prediction journal", "expected": None},
+        {"question": "prediction record", "expected": None},
         {"question": "masking", "expected": None},
     ]
     def run(role="faculty", items=examples):
@@ -368,6 +421,11 @@ def test_faculty_reference_checks_measure_exact_locations_and_nonmatches(pilot):
     assert rows[0] == {"rank": 2, "status": "partial", "truncated": False, "passed": True}
     assert rows[1]["status"] == "all_terms" and rows[1]["rank"] is None
     assert [item["passed"] for item in run("other").json()["results"]] == [False, False, False, True, True]
+    # Typed from the page, a title or a location can have other capitals and spaces. The label of a local text is part of its title.
+    publish(pilot, title="Zebra calls", source_kind="local", chunks=[{"locator": "Page 1", "body": "Zebra calls go to the desk."}])
+    typed = [{"question": "zebra", "expected": {"title": title, "version": 1, "locator": "page  1"}}
+             for title in ("ZEBRA calls  · local practice", "Zebra calls")]
+    assert [row["rank"] for row in run(items=typed).json()["results"]] == [1, None]
     for malformed in ([], examples * 11, [{"question": "masking"}],
                       [{"question": "what is an", "expected": None}],
                       [{**examples[0], "site_id": "south_internal"}]):
@@ -448,8 +506,8 @@ def test_clearing_a_read_bundle_files_a_private_review_and_shares_nothing(pilot)
     assert pilot.get("/api/arxive", headers=h).json()["entries"] == []
     assert pilot.post(url + "/clear", headers=auth("peer"), json={}).status_code == 404
     assert pilot.post(url + "/clear", headers=h, json={"grade": "correct"}).status_code == 422
-    assert pilot.post(url + "/clear", headers=h, json={}).json()["cleared"]
-    assert pilot.post(url + "/clear", headers=h, json={}).status_code == 409
+    receipt = pilot.post(url + "/clear", headers=h, json={}).json()
+    assert receipt["cleared"] and pilot.post(url + "/clear", headers=h, json={}).json() == receipt
     assert pilot.get(url + "/bundle", headers=h).text == shown  # It can be read again.
     result = pilot.get("/api/arxive", headers=h).json()["entries"]
     assert len(result) == 1 and result[0]["title"] == "Trial design" and result[0]["review_count"] == 1
@@ -548,6 +606,17 @@ def test_hosted_map_keeps_neutral_report_areas_and_skips_personal_banks(pilot, m
     topic = finder["specialties"][0]["topics"][0]
     assert topic["score"] == 0 and topic["learner"] is None
     assert finder["specialties"][0]["weak"] == finder["specialties"][0]["strong"] == 0
+
+
+def test_the_map_places_a_report_area_by_its_name_as_the_finder_does(pilot):
+    h = auth("learner")
+    for topic in ("Nephrology", "Methods"):
+        report = {"report": "Practice exam", "line": topic + " above benchmark", "topic": topic, "standing": "above"}
+        assert pilot.post("/api/pilot/report-areas", headers=h, json=report).status_code == 201
+    areas = pilot.get("/api/improvement-map", headers=h).json()["report_areas"]
+    found = [t for group in pilot.get("/api/improvement-map/strengths", headers=h).json()["specialties"] for t in group["topics"]]
+    for shown in (areas, found):
+        assert {a["topic"]: a["specialty_id"] for a in shown} == {"Nephrology": "nephrology", "Methods": None}
 
 
 def test_reported_areas_are_private_and_scores_and_practice_never_create_weaknesses(pilot):

@@ -32,7 +32,7 @@ it('is reached beside Sign out and from Settings, and is no tab of its own', asy
   const user = userEvent.setup()
   render(<App />)
   await user.click(await screen.findByRole('button', { name: 'Your sign-in' }))
-  expect(await screen.findByRole('heading', { name: 'Your sign-in' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Your sign-in' })).toHaveFocus()
   expect(window.location.pathname).toBe('/sign-in')
   expect(document.title).toBe('Your sign-in · Vademecum')
   const pages = within(screen.getByRole('navigation')).getAllByRole('link')
@@ -42,6 +42,7 @@ it('is reached beside Sign out and from Settings, and is no tab of its own', asy
   expect(await screen.findByText('Connected now: Claude, ChatGPT.')).toBeVisible()
   expect(screen.queryByRole('button', { name: /^Disconnect/ })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Open your sign-in' }))
+  expect(screen.getByRole('heading', { name: 'Your sign-in' })).toHaveFocus()
   expect(await screen.findByText(address)).toBeVisible()
   expect(screen.getAllByRole('button', { name: /^Disconnect: / })).toHaveLength(3)
 })
@@ -82,6 +83,9 @@ it('disconnects one assistant in two steps and leaves the other', async () => {
   server.answers['/api/assistants'] = { address, items: [chatgpt] }
   await user.click(screen.getByRole('button', { name: /^Disconnect now: Claude/ }))
   await waitFor(() => expect(screen.queryByText('Claude')).toBeNull())
+  const said = screen.getByText('Claude was disconnected.')
+  await waitFor(() => expect(said).toHaveFocus())
+  expect(said.closest('[role=status]')).toBeVisible()
   expect(screen.getByRole('button', { name: /^Disconnect: ChatGPT/ })).toBeVisible()
   expect(server.calls.filter(call => call.startsWith('DELETE'))).toEqual(['DELETE /api/assistants/fam_1'])
 })
@@ -106,6 +110,23 @@ it('drops an assistant from the list when it is already gone', async () => {
   await user.click(screen.getByRole('button', { name: /^Disconnect now: Claude/ }))
   expect(await screen.findByText('No assistant is connected.')).toBeVisible()
   expect(card('Assistants you connected').getByRole('alert')).toHaveTextContent('That assistant is not connected any more.')
+  await waitFor(() => expect(screen.getByText('Claude was disconnected.')).toHaveFocus())
+})
+
+it('looks at the list again on return, and takes nobody out of a field to say that an assistant is gone', async () => {
+  window.history.pushState({}, '', '/sign-in')
+  const server = await openPage({ '/api/assistants': { address, items: [claude] }, 'DELETE /api/assistants/fam_1': 502 })
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /^Disconnect: Claude/ }))
+  await user.click(screen.getByRole('button', { name: /^Disconnect now: Claude/ }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/^Vademecum is not answering right now\./)
+  expect(screen.queryByText('Claude was disconnected.')).toBeNull()
+  const field = screen.getByLabelText(fields[0]!)
+  await user.type(field, 'the old')
+  server.answers['/api/assistants'] = { address, items: [] }
+  await comeBack()
+  expect(await screen.findByText('Claude was disconnected.')).toBeVisible()
+  expect(field).toHaveFocus()
 })
 
 it('says what a new passphrase ends before it is sent, and empties the fields once it holds', async () => {
@@ -114,8 +135,8 @@ it('says what a new passphrase ends before it is sent, and empties the fields on
   const part = card('Change your passphrase')
   expect(part.getByText(/^A new passphrase signs you out of every other browser and disconnects every assistant\. This browser stays signed in\./)).toBeVisible()
   const [current, first, again] = fields.map(name => part.getByLabelText(name) as HTMLInputElement)
-  expect([current, first, again].map(field => [field!.type, field!.autocomplete, field!.required])).toEqual([
-    ['password', 'current-password', true], ['password', 'new-password', true], ['password', 'new-password', true]])
+  expect([current, first, again].map(field => [field!.type, field!.autocomplete, field!.required, field!.minLength])).toEqual([
+    ['password', 'current-password', true, -1], ['password', 'new-password', true, 12], ['password', 'new-password', true, 12]])
   const user = userEvent.setup()
   await user.type(current!, 'the old passphrase')
   await user.type(first!, 'the new passphrase')
@@ -128,6 +149,12 @@ it('says what a new passphrase ends before it is sent, and empties the fields on
   const sent = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PUT')
   expect(sent.map(([url, init]) => [url, Object.fromEntries(init!.body as FormData)])).toEqual([['/api/passphrase',
     { passphrase: 'the old passphrase', new_passphrase: 'the new passphrase', new_passphrase_again: 'the new passphrase' }]])
+  // The next change is refused, and nothing says any longer that one was made.
+  server.answers['PUT /api/passphrase'] = new Refusal(422, 'Your current passphrase is not right.', 'not_changed')
+  for (const field of [current, first, again]) await user.type(field!, 'a third passphrase')
+  await user.click(part.getByRole('button', { name: 'Change passphrase' }))
+  expect(await part.findByRole('alert')).toHaveTextContent('Your current passphrase is not right.')
+  expect(part.getByRole('status')).toBeEmptyDOMElement()
 })
 
 it('gives the reason for a refused passphrase and keeps what was typed', async () => {
@@ -146,6 +173,25 @@ it('gives the reason for a refused passphrase and keeps what was typed', async (
   expect(moves.assign).not.toHaveBeenCalled()
 })
 
+it('says that the new passphrase may already work when the reply got lost, also beside the refusal of a second try', async () => {
+  window.history.pushState({}, '', '/sign-in')
+  const server = await openPage({ 'PUT /api/passphrase': 502 })
+  const part = card('Change your passphrase')
+  const user = userEvent.setup()
+  const lost = 'Your new passphrase may already work. If the current one is refused, sign in with the new one.'
+  for (const name of fields) await user.type(part.getByLabelText(name), 'a long passphrase')
+  expect(part.queryByText(lost)).toBeNull()
+  await user.click(part.getByRole('button', { name: 'Change passphrase' }))
+  expect(await part.findByText(lost)).toBeVisible()
+  server.answers['PUT /api/passphrase'] = new Refusal(422, 'Your current passphrase is not right.', 'not_changed')
+  await user.click(part.getByRole('button', { name: 'Change passphrase' }))
+  await waitFor(() => expect(part.getByRole('alert')).toHaveTextContent('Your current passphrase is not right.'))
+  expect(part.getByText(lost)).toBeVisible()
+  server.answers['PUT /api/passphrase'] = 204
+  await user.click(part.getByRole('button', { name: 'Change passphrase' }))
+  await waitFor(() => expect(part.queryByText(lost)).toBeNull())
+})
+
 it('signs out of every browser and goes to the sign-in page, and stays where that failed', async () => {
   const moves = watchMoves('/sign-in')
   const server = await openPage({ 'DELETE /api/browsers': 502 })
@@ -158,6 +204,30 @@ it('signs out of every browser and goes to the sign-in page, and stays where tha
   server.answers['DELETE /api/browsers'] = 204
   await user.click(part.getByRole('button', { name: 'Sign out of every browser' }))
   await waitFor(() => expect(moves.replace).toHaveBeenCalledWith('/login'))
+})
+
+it('is there for someone who is not let in, below the reason, and stays through a look without an answer', async () => {
+  const moves = watchMoves()
+  const server = hostedServer({
+    '/api/pilot/access': new Refusal(403, 'Your access is paused.', 'access_paused'),
+    '/api/assistants': { address, items: [claude] }, 'DELETE /api/assistants/fam_1': 204
+  })
+  const user = userEvent.setup()
+  render(<App />)
+  const open = await screen.findByRole('button', { name: 'Your sign-in' })
+  expect(server.calls).toEqual(['/api/health', '/api/pilot/access'])
+  await user.click(open)
+  await user.click(await screen.findByRole('button', { name: /^Disconnect: Claude/ }))
+  server.answers['/api/assistants'] = { address, items: [] }
+  await user.click(screen.getByRole('button', { name: /^Disconnect now: Claude/ }))
+  expect(await screen.findByText('No assistant is connected.')).toBeVisible()
+  expect(screen.getByText('Your access is paused.')).toBeVisible()
+  await user.type(screen.getByLabelText(fields[0]!), 'the old')
+  server.down = 502
+  await comeBack()
+  expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible()
+  expect(screen.getByLabelText(fields[0]!)).toHaveValue('the old')
+  expect(moves.assign).not.toHaveBeenCalled()
 })
 
 it('is never opened in a chat, not even when the assistant asks for it', async () => {

@@ -15,11 +15,12 @@
  * Nothing here is a queue. It describes; it does not assign.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react'
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force'
 import type { Simulation, SimulationLinkDatum, SimulationNodeDatum } from 'd3-force'
 import type { CoveredTopic, KnowledgeState, MapPage, MapPosition, ReportArea, Specialty, TopicGap, TopicLink } from '../lib/types'
+import { Hosted } from '../pilot/shared'
 
 export interface GraphNode extends SimulationNodeDatum {
   id: string
@@ -151,6 +152,12 @@ export function fold(
     link.target = byId.get(String(link.target))!
   }
   return { nodes, links: joined }
+}
+
+/** What a topic's node says of itself. A resident has no learning points. */
+function counted(node: GraphNode, hosted: boolean): string {
+  if (hosted) return `${node.open} open, ${node.addressed} cleared${node.standing ? `, ${node.standing} the mark` : ''}`
+  return `${node.open} open, ${node.addressed} addressed, ${node.points} points${node.standing ? `, exam standing ${node.standing}` : ''}`
 }
 
 /** Whether a node is drawn under the current legend filter. */
@@ -477,6 +484,8 @@ export function TopicGraph({
   colourBy?: 'specialty' | 'knowledge'
   knowledgeOf?: (node: { id: string; label: string; entryId?: string }) => KnowledgeState | null
 }) {
+  // A resident clears a gap and sets no specialty, so the hosted desk has words of its own.
+  const hosted = useContext(Hosted)
   const width = 720
   const height = 480
   // Re-arrange: lay out afresh by specialty, forgetting the remembered positions once.
@@ -767,7 +776,7 @@ export function TopicGraph({
                     ? `Encyclopedia page ${node.label}: open it`
                     : node.kind === 'specialty'
                       ? `${node.label}: ${node.members?.length ?? 0} topics, ${node.open} open flags; open it to see them`
-                      : `${node.label}: ${node.open} open, ${node.addressed} addressed, ${node.points} points${node.standing ? `, exam standing ${node.standing}` : ''}${knowing !== null ? `, ${KNOWLEDGE_WORDS[knowing]}` : ''}`
+                      : `${node.label}: ${counted(node, hosted)}${knowing !== null ? `, ${KNOWLEDGE_WORDS[knowing]}` : ''}`
                 }
                 onPointerDown={(event) => onNodePointerDown(event, node)}
                 onKeyDown={(event) => {
@@ -818,7 +827,7 @@ export function TopicGraph({
         ))}
         {hasUnassigned ? (
           <li className="node-unassigned">
-            <LegendToggle id={UNASSIGNED} label="No specialty yet" hidden={hidden.has(UNASSIGNED)} onToggle={onToggleSpecialty} />
+            <LegendToggle id={UNASSIGNED} label={hosted ? 'No specialty' : 'No specialty yet'} hidden={hidden.has(UNASSIGNED)} onToggle={onToggleSpecialty} />
           </li>
         ) : null}
       </ul>

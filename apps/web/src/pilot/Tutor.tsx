@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { inChat } from '../lib/host'
 import { pilot, type Bundle, type Recording } from '../lib/pilot'
 import type { Flag } from '../lib/types'
@@ -34,14 +34,25 @@ function announced(bundle: Bundle) {
 }
 
 const CHECK_AGAIN_MS = 15_000
+/** Also for a complete bundle. Its source can be withdrawn, and practice questions may still come. */
+const NOTICE_CHANGE_MS = 60_000
 
 /** A gap whose bundle is read again. ArXive lists cleared topics without their question. */
-export type PastGap = Pick<Flag, 'id' | 'topic'> & { text?: string }
+export type PastGap = Pick<Flag, 'id' | 'topic'> & Partial<Pick<Flag, 'text' | 'status'>>
+
+/** What to say of a question that is not open. */
+const closed = {
+  cleared: 'You cleared this gap. To have its bundle built again, go back and reopen the question.',
+  deleted: 'This question was deleted.'
+}
 
 /** The recording. It is fetched when asked for, because a page's own requests carry its sign-in check. */
 function Listen({ flag, audio }: { flag: PastGap; audio: Recording }) {
   const [sound, setSound] = useState<string | null>(null)
   const action = useAction()
+  const player = useRef<HTMLAudioElement>(null)
+  // The player takes the place of the button, and its focus unless something else has it by then.
+  useEffect(() => { if (sound && document.activeElement === document.body) player.current?.focus({ preventScroll: true }) }, [sound])
   useEffect(() => () => { if (sound) URL.revokeObjectURL(sound) }, [sound])
   useEffect(() => {
     if (!sound || !('mediaSession' in navigator)) return
@@ -50,12 +61,13 @@ function Listen({ flag, audio }: { flag: PastGap; audio: Recording }) {
     return () => { navigator.mediaSession.metadata = null }
   }, [sound])
 
-  if (audio === 'preparing') return <p>The audio is being made. This takes a few minutes. You can read the script now.</p>
-  if (audio === 'unavailable') return <p>There is no audio for this podcast. You can read the script.</p>
+  // What was fetched stays, whatever became of the copy on the server.
+  if (!sound && audio === 'preparing') return <p>The audio is being made. This takes a few minutes. You can read the script now.</p>
+  if (!sound && audio === 'unavailable') return <p>There is no audio for this podcast. You can read the script.</p>
   if (inChat()) return <InBrowser>The audio is ready. Open Vademecum in your browser to listen.</InBrowser>
   return <>
     {sound ? <>
-      <audio controls autoPlay src={sound} className="podcast-audio" aria-label="Podcast" />
+      <audio ref={player} tabIndex={0} controls autoPlay src={sound} className="podcast-audio" aria-label="Podcast" />
       <p><a className="button small" href={sound} download={`${(flag.topic || 'Podcast').replace(/[^\w -]+/g, ' ').trim()}.mp3`}>Save the audio</a></p>
     </> : <button className="button small" disabled={action.busy}
       onClick={() => void action.run(async () => setSound(URL.createObjectURL(await pilot.podcast(flag.id))))}>
@@ -105,11 +117,11 @@ function Ready({ flag, bundle }: { flag: PastGap; bundle: Extract<Bundle, { stat
         </li>)}
       </ul>
     </section>
-    {/* A bundle that was built again has other questions. */}
-    {!!bundle.questions && <Questions key={bundle.explanation.map(line => line.text).join()} flag={flag.id} />}
+    {/* A bundle that was built again has other questions and another recording. */}
+    {!!bundle.questions && <Questions key={bundle.built_at} flag={flag.id} />}
     <section className="card">
       <h3>Podcast · about {bundle.podcast.minutes} minutes</h3>
-      <Listen flag={flag} audio={bundle.podcast.audio} />
+      <Listen key={bundle.built_at} flag={flag} audio={bundle.podcast.audio} />
       <details className="pilot-details">
         <summary>Read the script</summary>
         {bundle.podcast.script.map((line, index) => <p key={index}>
@@ -123,73 +135,68 @@ function Ready({ flag, bundle }: { flag: PastGap; bundle: Extract<Bundle, { stat
   </>
 }
 
-function Reading({ flag, back, cleared, settings }: {
-  flag: Flag; back: () => void; cleared: (read: boolean) => void; settings: () => void
-}) {
-  const { value: bundle, pending, reload } = useKept(() => pilot.bundle(flag.id), [flag.id])
+/** One question with its study bundle. That of a cleared gap is there to read and nothing more. */
+function Reading({ gap, back, cleared, settings }: Leaving & { gap: PastGap }) {
+  // With each look comes the question, too. A chat or another tab may have reworded, cleared or deleted it.
+  const { value, result, pending, reload } = useKept(() => Promise.all([pilot.flag(gap.id), pilot.bundle(gap.id)]), [gap.id])
+  const [flag, bundle]: [PastGap, Bundle?] = value ?? [gap]
+  const state = result.state === 'failed' && result.error.code === 'not_found' ? 'deleted' : flag.status === 'open' ? 'open' : 'cleared'
   const finished = bundle?.status === 'ready' && bundle.podcast.audio !== 'preparing'
-  // Practice questions come after the bundle, where the program has turned them on.
-  useLookAgain(reload, !finished ? CHECK_AGAIN_MS : bundle.questions === 0 ? 60_000 : null)
-  const action = useAction()
+  useLookAgain(reload, finished || state !== 'open' ? NOTICE_CHANGE_MS : CHECK_AGAIN_MS)
+  const action = useAction(reload)
   const heading = useFocus<HTMLHeadingElement>()
+  // The buttons of an open question go with it. Whoever stood on one goes on at the top.
+  useEffect(() => {
+    if (state !== 'open' && document.activeElement === document.body) heading.current?.focus({ preventScroll: true })
+  }, [state, heading])
   return <div className="stack">
-    <p role="status" className="visually-hidden">{bundle && announced(bundle)}</p>
     <section className="card">
       <div className="pilot-heading">
         <h3 ref={heading} tabIndex={-1}>{flag.topic || 'Your question'}</h3>
-        <button className="button small ghost" onClick={back} disabled={action.busy}>Back to questions</button>
+        <button className="button small ghost" onClick={() => back(state === 'cleared')} disabled={action.busy}>
+          {state === 'cleared' ? 'Back' : 'Back to questions'}</button>
       </div>
-      <p className="pilot-question">{flag.text}</p>
-      <button className="button small" disabled={action.busy} onClick={reload}>Check for a study bundle</button>
+      {flag.text && <p className="pilot-question">{flag.text}</p>}
+      <p role="status" className={state === 'open' ? 'visually-hidden' : 'muted small'}>
+        {state !== 'open' ? closed[state] : bundle && announced(bundle)}</p>
+      {state === 'open' && <button className="button small" disabled={action.busy} onClick={reload}>Check for a study bundle</button>}
     </section>
-    {pending}
+    {state !== 'deleted' && pending}
     {bundle && (bundle.status === 'ready' ? <Ready flag={flag} bundle={bundle} /> : <section className="card">
-      <h3>{waiting[bundle.status].title}</h3>
-      <p>{waiting[bundle.status].text}</p>
-      {bundle.status === 'none' && !inChat() &&
-        <button className="button small ghost" onClick={settings}>How to connect an assistant</button>}
+      {state === 'open' ? <>
+        <h3>{waiting[bundle.status].title}</h3>
+        <p>{waiting[bundle.status].text}</p>
+        {bundle.status === 'none' && !inChat() &&
+          <button className="button small ghost" onClick={settings}>How to connect an assistant</button>}
+      </> : <p>{bundle.status === 'outdated' ? 'A source changed, so this study bundle is no longer shown.'
+        : 'There is no study bundle to read for this gap.'}</p>}
     </section>)}
-    <div className="actions">
-      <button className={bundle?.status === 'ready' ? 'button primary' : 'button'} disabled={action.busy}
-        onClick={() => void action.run(async () => cleared((await pilot.clearGap(flag.id)).reviewed_at !== null))}>Clear this gap</button>
-    </div>
-    {action.alert}
-    <p className="muted small">Only you can clear this gap. Nothing here is graded. To build a bundle, your assistant
-      reads library texts and your learning notes, so both enter your assistant conversation. It is told to search the
-      web with general medical words only. If it finds a library text out of date, your director sees a note about that
-      text, without your name, question or notes. While few residents are enrolled, your director may still guess who it
-      came from. Nothing else from a bundle leaves this workspace.</p>
-  </div>
-}
-
-/** The study bundle of a cleared gap, to read and nothing more. */
-function ReadAgain({ gap, back }: { gap: PastGap; back: () => void }) {
-  const { value: bundle, pending } = useKept(() => pilot.bundle(gap.id), [gap.id])
-  const heading = useFocus<HTMLHeadingElement>()
-  return <div className="stack">
-    <section className="card">
-      <div className="pilot-heading">
-        <h3 ref={heading} tabIndex={-1}>{gap.topic || 'Your question'}</h3>
-        <button className="button small ghost" onClick={back}>Back</button>
+    {state === 'open' && <>
+      <div className="actions">
+        <button className={bundle?.status === 'ready' ? 'button primary' : 'button'} disabled={action.busy}
+          onClick={() => void action.run(async () => cleared((await pilot.clearGap(gap.id)).reviewed_at !== null))}>Clear this gap</button>
       </div>
-      {gap.text && <p className="pilot-question">{gap.text}</p>}
-      <p className="muted small">You cleared this gap. To have its bundle built again, go back and reopen the question.</p>
-    </section>
-    {pending}
-    {bundle && (bundle.status === 'ready' ? <Ready flag={gap} bundle={bundle} /> : <section className="card">
-      <p>{bundle.status === 'outdated' ? 'A source changed, so this study bundle is no longer shown.'
-        : 'There is no study bundle to read for this gap.'}</p>
-    </section>)}
+      {action.alert}
+      <p className="muted small">Only you decide when to clear this gap. Nothing here is graded. To build a bundle, your
+        assistant reads library texts, your learning notes and the topics or first words of your other flags, so all of
+        these enter your assistant conversation. It is told to search the web with general medical words only. If it finds
+        a library text out of date, your director sees a note about that text, without your name, question or notes. While
+        few residents are enrolled, your director may still guess who it came from. Nothing else from a bundle leaves this
+        workspace.</p>
+    </>}
   </div>
 }
 
-export function Tutor({ selected, past, back, cleared, settings, ...actions }: FlagActions & {
-  selected: Flag | null; past: PastGap | null; back: () => void; cleared: (read: boolean) => void; settings: () => void
+/** The ways out of a question. The list of open questions has no cleared one, so from there it goes back to the map. */
+interface Leaving { back: (cleared: boolean) => void; cleared: (read: boolean) => void; settings: () => void }
+
+export function Tutor({ selected, past, back, cleared, settings, ...actions }: FlagActions & Leaving & {
+  selected: Flag | null; past: PastGap | null
 }) {
+  const gap = past ?? selected
   return <div className="stack">
     <div className="pilot-heading"><h2>Tutor</h2></div>
-    {past ? <ReadAgain key={past.id} gap={past} back={back} />
-      : selected ? <Reading key={selected.id} flag={selected} back={back} cleared={cleared} settings={settings} /> : <>
+    {gap ? <Reading key={gap.id} gap={gap} back={back} cleared={cleared} settings={settings} /> : <>
       <OpenFlags {...actions} title="Choose a question to review" />
       <section className="card">
         <h3>How a study bundle is made</h3>

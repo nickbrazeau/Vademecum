@@ -63,8 +63,11 @@ RestsOn = Annotated[list[Annotated[int, Field(ge=1, le=MAX_STATEMENTS)]], Field(
 
 
 class Profile(Strict):
-    preferences: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1200)] = ""
-    podcast_minutes: Annotated[int, Field(ge=2, le=20)] = 5
+    """What is left out stays as it is. `replaces` are the notes a page showed when others were written there."""
+
+    preferences: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1200)] | None = None
+    podcast_minutes: Annotated[int, Field(ge=2, le=20)] | None = None
+    replaces: Annotated[str, StringConstraints(max_length=1200)] | None = None
 
 
 class Words(Strict):
@@ -274,12 +277,16 @@ def submit_check(
 
 @resident.post("/flags/{flag_id}/clear")
 def clear_gap(flag_id: str, payload: Empty, connection: Workspace) -> dict:
-    """The resident's decision alone. A checked bundle leaves a private receipt for ArXive."""
-    flag = bundles.require_flag(connection, flag_id)
+    """The resident's decision alone. A checked bundle leaves a private receipt for ArXive.
+
+    A gap may have been cleared in a chat already, or before a reply was lost. It gets the same answer and stays as it is.
+    """
+    flag = flags.get_flag(connection, flag_id)
     bundle = bundles.ready_id(connection, flag)
     if bundle:
         return reviews.clear(connection, flag, bundle)
-    flags.update_flag(connection, flag.id, status="addressed")
+    if flag.status == "open":
+        flags.update_flag(connection, flag.id, status="addressed")
     return {"id": None, "reviewed_at": None, "cleared": True}
 
 

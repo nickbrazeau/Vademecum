@@ -90,6 +90,20 @@ def test_a_name_that_was_changed_by_hand_is_taken_only_when_asked_for(joined):
     assert host.public_address() == "https://lessons.example.ts.net"
 
 
+def test_an_address_that_was_accepted_once_needs_no_second_yes(joined):
+    """Status sends to tunnel when it does not answer, and offline does to turn it on again."""
+    joined.says["tailscale status"] = listed("study-1", "study")
+    for words in (["tunnel", "--name", "study-1"], ["tunnel"], ["offline"], ["tunnel"]):
+        assert host.main(words) == 0
+    assert host.public_address() == "https://study-1.example.ts.net"
+    with pytest.raises(host.Stop, match="calls this machine study-1 and not study, so it would get another address"):
+        host.main(["tunnel", "--name", "study"])
+    joined.says["tailscale status"] = listed("study-2", "study")             # Another number is another address.
+    with pytest.raises(host.Stop, match="calls this machine study-2 and not study, so it would get another address"):
+        host.main(["tunnel"])
+    assert host.public_address() == "https://study-1.example.ts.net"
+
+
 def test_a_new_machine_joins_with_the_name_that_was_asked_for(joined):
     for words, name in (([], host.NAME), (["--name", "desk"], "desk")):
         joined.says |= {"tailscale status": json.dumps({"BackendState": "NeedsLogin"}), "tailscale up": ""}

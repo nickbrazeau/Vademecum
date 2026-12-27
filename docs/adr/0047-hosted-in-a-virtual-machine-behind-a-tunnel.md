@@ -15,7 +15,7 @@ Accepted 23 December 2026 by the program director, who chose their own server ov
  +--------------------- virtual machine (Debian) ----------------------+
  |  Tailscale: https ends here                                         |
  |        v                                                            |
- |  gateway: sign-in, limits. It cannot see any record                 |
+ |  gateway: sign-in, limits. It cannot open a record file             |
  |        v                                                            |
  |  API: records and library. It cannot reach any network              |
  |        v                                                            |
@@ -41,9 +41,9 @@ By default Tailscale's program sends its own log to its maker, with [the start a
 
 The account that runs Vademecum may not open a connection to any network and may not look up a name. The firewall enforces this and so does each service's own confinement. A blocked attempt is recorded and `host.sh status` reports it. The hosted profile has no reason to make one: PubMed and the case series are off.
 
-### 4. The part strangers can reach cannot see a record
+### 4. The part strangers can reach cannot open a record file
 
-The gateway answers the internet. It sees the sign-in store and nothing else: residents' databases and the library are not present in its view of the disk, and neither is any other process. It asks the API with the person's own session, as a browser would. Both run without privileges, on a read-only system, and restart by themselves.
+The gateway answers the internet. It sees the sign-in store and nothing else: residents' databases and the library are not present in its view of the disk, and neither is any other process. It asks the API with the person's own session, as a browser would. The answers pass through it and are neither kept nor logged there. Both run without privileges, on a read-only system, and restart by themselves.
 
 They share one account because they share the sign-in store. Isolation between them is by what each can see, not by account.
 
@@ -65,13 +65,13 @@ Making the gateway public needed changes that a private one could do without. Ea
 
 ### 6. The same software that was tested
 
-Each release installs the versions the tests ran with, and only files that match the recorded digests. A resident's database is brought up to date at their first request, which no health check shows. So the new release first opens every one of them in a copy made just before the switch: as Vademecum's own account, without a network, and without the live files in its reach. If it cannot open one, it is not put in use. If it fails its health check after the switch, the installer tries the previous release. A forward-only database migration can make the previous release incompatible. Keep the pre-deployment backup. Debian's security updates and Tailscale's own install every day, and the machine restarts at 04:30 when one needs it.
+Each release installs the versions the tests ran with, and only files that match the recorded digests. A resident's database is brought up to date at their first request, which no health check shows. So the new release first starts its API and its gateway on a copy made just before the switch, and opens every one of them there: as Vademecum's own account, without a network, and without the live files in its reach. If a service does not start there or a database cannot be opened, the release is not put in use. If it fails its health check after the switch, the installer tries the previous release. A forward-only database migration can make the previous release incompatible. Keep the pre-deployment backup. Debian's security updates and Tailscale's own install every day, and the machine restarts at 04:30 when one needs it.
 
 ### 7. Copies
 
-A copy of every database is made at 03:30, checked, and kept for 14 days inside the machine. `host.sh backup` brings one to the Mac, encrypted, with its key in the Keychain. `host.sh backup --test` unpacks the newest copy, checks every file, starts the API on it and opens every resident's database with the release in use. A restore does the same before it replaces anything, moves the old records aside and ends every session. Time Machine skips the machine's disk, because a backup disk may not be encrypted.
+A copy of every database is made at 03:30, checked, and kept for 14 days inside the machine. `host.sh backup` brings one to the Mac, encrypted, with its key in the Keychain. `host.sh backup --test` unpacks the newest copy, checks every file, starts the API and the gateway on it and opens every resident's database with the release in use. A restore does the same before it replaces anything, moves the old records aside and ends every session. Time Machine skips the machine's disk, because a backup disk may not be encrypted.
 
-One resident's damaged database does not stop the copy for everyone else. It is left out, the copy's name says how many are missing, and the last copy that still holds a sound version stays in every place until that is settled. If the library or the sign-in store is damaged, no copy is made, because nobody could use the rest.
+One resident's damaged database does not stop the copy for everyone else. It is left out, the copy's name says how many are missing, and the last copy that still holds a sound version stays in every place until that is settled. If nothing at all is left of records that an older copy holds, a note takes their place. Otherwise their owner would begin an empty desk, which looks sound, and the last copy with those records would go. If the library or the sign-in store is gone or damaged, no copy is made, because nobody could use the rest.
 
 A first library copy and any pre-enrollment refresh send only a checked snapshot without the local sign-ins, and its migration checksums have to match the release. The machine checks the bytes and enrollment again after both services stop. A local worker holds a lock against enrollment and backup across the swap and health check. It tries to return to the previous file on a failed start. A surviving recovery file blocks another change. Once any enrollment exists, including an ended one, only the hosted desk may change the serving library. The command asks before the very first one, because only a copy made before it leads back. The Mac preparation copy never syncs into it.
 
@@ -95,7 +95,7 @@ Use a public HTTPS endpoint on port 443 for ordinary remote [Claude](https://sup
 
 **Managed alternative for evaluation.** With [Packetriot's custom domain mode](https://docs.packetriot.com/packetriot_cli/), run its client inside the VM. Confirm the certificate and traffic path for that exact configuration. Review the provider's terms, traffic limits and logging. Neither alternative is installed by the kit.
 
-Before a change, check program and network approval, the domain and the recurring cost. Test with synthetic data. Prove isolation, verify certificate renewal, check the gateway's trusted proxy boundary and ensure untrusted forwarded headers cannot defeat per-client throttles. Exercise sign-in, issuer and redirect URLs, passkeys, long assistant requests, reconnects, withdrawal of access, shutdown and backups. Choose the lasting name before enrollment when possible. A host change may require reconnecting assistants or registering passkeys again.
+Before a change, check program and network approval, the domain and the recurring cost. Test with synthetic data. Prove isolation, verify certificate renewal, check the gateway's trusted proxy boundary and ensure untrusted forwarded headers cannot defeat per-client throttles. Exercise sign-in, issuer and redirect URLs, long assistant requests, reconnects, withdrawal of access, shutdown and backups. Choose the lasting name before enrollment when possible. A host change may require reconnecting assistants.
 
 The hosted gateway now allows 150 seconds of idle connection time. [Tailscale's proxy code](https://raw.githubusercontent.com/tailscale/tailscale/main/ipn/ipnlocal/serve.go) allows 90 seconds and [Uvicorn's default](https://uvicorn.dev/settings/) is five. Letting the proxy retire the connection first reduces a potential race on reuse. It does not establish the cause of any past failure or change a deadline on an active request.
 
@@ -128,5 +128,5 @@ The copy and its proof were also timed with 150 invented residents of 40 bundles
 - Someone who guesses at one handle from ten networks at once can keep it from signing in for 15 minutes at a time. Forty wrong attempts from one network do the same to everyone there, and a hospital can be one network. People already signed in are not affected.
 - A flood of invented assistants and sign-in requests can hold up new connections while it lasts. Assistants that are already connected go on.
 - The director can open anything in the machine, records included. No interface offers it, but nothing technical prevents it. Residents should know that.
-- One person operates this. Nobody is alerted when it stops.
+- One person operates this. When it stops, only a notice of the [watch](../hosting.md#keep-it-healthy) on the same Mac tells them, while it is turned on and the Mac is awake.
 - No institution has approved it. Duke's network, sign-in and records policies have not been applied.

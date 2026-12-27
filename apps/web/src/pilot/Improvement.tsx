@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { PhiWarning } from '../components/PhiWarning'
 import { StrengthsView } from '../components/StrengthsView'
 import { TopicGraph } from '../components/TopicGraph'
@@ -7,12 +7,16 @@ import { momentLabel } from '../lib/format'
 import { inChat } from '../lib/host'
 import { pilot, type LearningEvent } from '../lib/pilot'
 import type { Flag } from '../lib/types'
+import { useDraft } from '../lib/unsaved'
 import { ReportAreas, Scores } from './Records'
-import type { FlagActions } from './Today'
+import { Pages, type FlagActions } from './Today'
 import type { PastGap } from './Tutor'
-import { useAction, useKept } from './shared'
+import { useAction, useKept, useRows } from './shared'
 
 type MapActions = FlagActions & { readAgain: (gap: PastGap) => void }
+
+/** Flags on one page of the list. The map itself comes after it on a phone and has to stay within reach. */
+const SHOWN = 10
 
 /** One line of the learning history. In a chat it does not say how a practice question went. */
 function happened({ event_type: kind, outcome }: LearningEvent) {
@@ -20,25 +24,24 @@ function happened({ event_type: kind, outcome }: LearningEvent) {
   return (kind === 'practice' ? 'Practice question answered' : 'Podcast') + (outcome ? ' · ' + outcome.replaceAll('_', ' ') : '')
 }
 
-function FlagRow({ flag, events, refresh, review, readAgain }: Pick<MapActions, 'review' | 'readAgain'> & {
-  flag: Flag; events: LearningEvent[]; refresh: () => void
+function FlagRow({ flag, events, changed, review, readAgain }: Pick<MapActions, 'review' | 'readAgain'> & {
+  flag: Flag; events: LearningEvent[]; changed: (words: string) => void
 }) {
-  const [edit, setEdit] = useState(false)
-  const [text, setText] = useState(flag.text)
-  const [topic, setTopic] = useState(flag.topic || '')
+  const [edit, setEdit] = useDraft<{ text?: string; topic?: string } | undefined>(flag.id, undefined)
+  const { text = flag.text, topic = flag.topic || '' } = edit ?? {}
   const [deleting, setDeleting] = useState(false)
-  const action = useAction()
-  return <li>
+  const action = useAction(() => changed(''))
+  return <li tabIndex={-1}>
     {flag.topic && <h4>{flag.topic}</h4>}
     {flag.status === 'open' ? <button className="pilot-link" onClick={() => review(flag)}>{flag.text}</button>
       : <p>{flag.text}</p>}
     <div className="pilot-row">
       <span className="muted small">{flag.status === 'open' ? 'Open' : 'Cleared'} · {momentLabel(flag.updated_at)}</span>
       {flag.status === 'open' ? <button className="button ghost small" aria-label={`${edit ? 'Cancel' : 'Edit flag'}: ${flag.text}`} onClick={() => {
-        setEdit(!edit); setText(flag.text); setTopic(flag.topic || ''); setDeleting(false)
+        setEdit(edit ? undefined : {}); setDeleting(false)
       }}>{edit ? 'Cancel' : 'Edit flag'}</button> : <>
-        <button className="button ghost small" disabled={action.busy} aria-label={`Read again: ${flag.text}`}
-          onClick={() => readAgain(flag)}>Read again</button>
+        {events.some(e => e.event_type === 'review') && <button className="button ghost small" disabled={action.busy}
+          aria-label={`Read again: ${flag.text}`} onClick={() => readAgain(flag)}>Read again</button>}
         <button className="button small" disabled={action.busy} aria-label={`Reopen: ${flag.text}`} onClick={() => void action.run(async () => {
           const reopened = await api.updateFlag(flag.id, { status: 'open' })
           review(reopened)
@@ -51,20 +54,20 @@ function FlagRow({ flag, events, refresh, review, readAgain }: Pick<MapActions, 
         {happened(e)} · {momentLabel(e.created_at)}
       </li>)}</ul>
     </details>}
-    {edit && <form autoComplete="off" onSubmit={e => {
+    {edit && flag.status === 'open' && <form autoComplete="off" onSubmit={e => {
       e.preventDefault()
       void action.run(async () => {
         await api.updateFlag(flag.id, { text, ...(topic.trim() ? { topic } : {}) })
-        setEdit(false)
-        refresh()
+        setEdit(undefined)
+        changed('Saved.')
       })
     }}>
       <PhiWarning />
       <label className="field"><span>Question</span>
-        <textarea maxLength={4000} required value={text} onChange={e => setText(e.target.value)} />
+        <textarea maxLength={4000} required value={text} onChange={e => setEdit({ ...edit, text: e.target.value })} />
       </label>
       <label className="field"><span>Topic</span>
-        <input maxLength={120} required={!!flag.topic} value={topic} onChange={e => setTopic(e.target.value)} />
+        <input maxLength={120} required={!!flag.topic} value={topic} onChange={e => setEdit({ ...edit, topic: e.target.value })} />
       </label>
       <p className="muted small">Changing the question or an existing topic puts its study bundle away. Ask your assistant to build a new one.</p>
       <div className="actions">
@@ -74,7 +77,7 @@ function FlagRow({ flag, events, refresh, review, readAgain }: Pick<MapActions, 
       </div>
       {deleting && <button type="button" className="button" disabled={action.busy} onClick={() => void action.run(async () => {
         await api.deleteFlag(flag.id)
-        refresh()
+        changed('Removed.')
       })}>Delete flag and its learning history</button>}
     </form>}
     {action.alert}
@@ -85,24 +88,34 @@ export function Improvement({ capture, review, readAgain }: MapActions) {
   const { value, pending, reload } = useKept(() => Promise.all([api.listFlags(), api.improvementMap(), api.strengths(), pilot.events()]))
   const [selected, setSelected] = useState<string | null>(null)
   const [view, setView] = useState('all')
-  if (!value) return pending
+  const [page, setPage] = useState(0)
+  const top = useRef<HTMLHeadingElement>(null)
+  const { press, changed, told } = useRows(value, reload)
+  const title = <div className="pilot-heading"><h2>Improvement Map</h2></div>
+  if (!value) return <div className="stack">{title}{pending}</div>
   const [flags, map, strengths, events] = value
   const visible = flags.filter(f => (view === 'all' || f.status === view) && (!selected || f.topic === selected))
+  const last = Math.max(0, Math.ceil(visible.length / SHOWN) - 1)
+  const at = Math.min(page, last)  // The page that was open goes with its only flag.
+  const choose = (topic: string | null) => { setSelected(topic); setPage(0) }
+  const toList = () => top.current?.focus()
   const hasTopics = map.topics.some(g => g.topic) || map.report_areas.length > 0
   return <div className="stack">
-    <div className="pilot-heading"><h2>Improvement Map</h2></div>
+    {title}
     {pending}
     <div className="pilot-columns">
-      <section className="card">
-        <div className="pilot-heading"><h3>Everything you have flagged</h3>
-          <select aria-label="Filter flags" value={view} onChange={e => setView(e.target.value)}>
+      <section className="card" onClick={press}>
+        <div className="pilot-heading"><h3 ref={top} tabIndex={-1}>Everything you have flagged</h3>
+          <select aria-label="Filter flags" value={view} onChange={e => { setView(e.target.value); setPage(0) }}>
             <option value="all">All flags</option><option value="open">Open</option><option value="addressed">Cleared</option>
           </select>
         </div>
-        {selected && <button className="button small" onClick={() => setSelected(null)}>Show all topics · {selected} ×</button>}
+        {selected && <button className="button small" onClick={() => { choose(null); toList() }}>Show all topics · {selected} ×</button>}
         {!visible.length && <p className="muted">{flags.length ? 'No flags match this view.' : 'Your questions will appear here.'}</p>}
-        <ul className="list">{visible.map(f => <FlagRow key={f.id} flag={f}
-          events={events.filter(e => e.flag_id === f.id)} refresh={reload} review={review} readAgain={readAgain} />)}</ul>
+        <ul className="list">{visible.slice(at * SHOWN, (at + 1) * SHOWN).map(f => <FlagRow key={f.id} flag={f}
+          events={events.filter(e => e.flag_id === f.id)} changed={changed} review={review} readAgain={readAgain} />)}</ul>
+        {told}
+        <Pages page={at} more={at < last} turn={setPage} top={top} />
       </section>
       <div className="stack">
         <section className="card">
@@ -114,8 +127,10 @@ export function Improvement({ capture, review, readAgain }: MapActions) {
         {hasTopics && <section className="card">
           <h3>Topics</h3>
           <TopicGraph topics={map.topics} covered={map.covered_topics} links={map.links} reports={map.report_areas}
-            specialties={map.specialties} positions={map.positions} openOnly={false} selected={selected} onSelect={setSelected} />
-          <p className="small muted">Select a topic to filter your flags.</p>
+            specialties={map.specialties} positions={map.positions} openOnly={false} selected={selected}
+            onSelect={topic => { choose(topic); if (topic) toList() }} />
+          <p className="small muted">Select a topic to filter your flags.{map.report_areas.length > 0 &&
+            ' An area below the mark on a report has an extra ring. One above it has a green outline.'}</p>
         </section>}
         <ReportAreas areas={map.report_areas} refresh={reload} capture={capture} />
         <Scores />

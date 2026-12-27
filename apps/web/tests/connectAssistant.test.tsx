@@ -49,6 +49,7 @@ it('gives the address, the steps and the makers’ help pages, and says who sees
   expect(screen.getByText(/becomes part of your conversation with it, under the terms of that account/)).toBeVisible()
   expect(screen.getByText('No assistant is connected.')).toBeVisible()
   expect(screen.getByText(again)).toBeVisible()
+  expect(screen.getByText(/refuses what it sends, it may have an old list of tools\. Refresh Vademecum where you added it/)).toBeVisible()
 })
 
 it('says how to copy the address where the browser does not allow it', async () => {

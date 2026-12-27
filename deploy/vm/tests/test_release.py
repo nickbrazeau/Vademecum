@@ -4,7 +4,6 @@ script. The copies and the check of everyone's records are the real program, and
 import hashlib
 import os
 import shutil
-import socket
 import sqlite3
 import subprocess
 import sys
@@ -13,7 +12,7 @@ from contextlib import closing
 import pytest
 from vademecum.db import COMMON_DATABASE_FILENAME
 
-from deploy.vm.tests.stand_in import KIT, founded, nothing_real, stamp, values, vm  # noqa: F401
+from deploy.vm.tests.stand_in import KIT, founded, free_ports, nothing_real, stamp, values, vm  # noqa: F401
 from deploy.vm.tests.test_host_damaged import GARBAGE, nobody_named
 from deploy.vm.tests.test_host_deploy import checkout  # noqa: F401
 from scripts import host
@@ -21,7 +20,7 @@ from scripts import host
 STAND_INS = {
     "sleep": "",
     "seq": "echo 1 2",                            # Two tries are enough here.
-    "journalctl": 'cat "$M/journal"',
+    "journalctl": 'echo "The journal: $*"; cat "$M/journal"',
     # The desk answers unless the release that was put in place last is one that does not start.
     "curl": 'case " $(cat "$M/broken") " in *" $(cat "$M/running") "*) exit 7 ;; esac',
     "systemctl": """
@@ -31,7 +30,8 @@ case "$*" in
     [ ! -e "$M/stuck" ] || exit 1
     set -a; . "$M/etc/vademecum/vademecum.env"; set +a
     "$REAL_PYTHON" -I "$M/opt/vademecum/bin/backup.py" make > "$M/journal" 2>&1
-    ended=$?; echo $ended > "$M/ended"; [ $ended = 0 ] ;;
+    ended=$?; [ ! -e "$M/late fault" ] || ended=1
+    echo $ended > "$M/ended"; [ $ended = 0 ] ;;
   "show --property=ExecMainStatus --value vademecum-backup") cat "$M/ended" ;;
   "restart vademecum-api vademecum-gateway") basename "$(readlink "$M/opt/vademecum/current")" > "$M/running" ;;
   *) echo "the stand-in does not know: systemctl $*" >&2; exit 99 ;;
@@ -62,29 +62,39 @@ exit $ended""",
 mkdir -p "$3/bin"
 cp "$M/release-python" "$3/bin/python\"""",
 }
+# It writes down what it was asked to install, and leaves a file that everyone could change.
 RELEASE_PYTHON = """#!/bin/sh
-case "$*" in "-m pip "* | "-m compileall "*) exit ;; esac
+case "$*" in "-m pip "* | "-m compileall "*)
+  echo "$*" >> "$VADEMECUM_MACHINE/steps"
+  mkdir -p "${0%/bin/python}/lib" && echo > "${0%/bin/python}/lib/package.py" && chmod 666 "${0%/bin/python}/lib/package.py"
+  exit ;;
+esac
 [ "$CONFINED" ] || { echo "Vademecum's own program ran as root" >&2; exit 97; }
 case "$*" in
   "-m vademecum_mcp revoke-all") ;;
   "-m vademecum") exec "$REAL_PYTHON" -c "$DESK" ;;
+  "-m vademecum_mcp serve --http") VADEMECUM_PORT="$VADEMECUM_MCP_PORT" exec "$REAL_PYTHON" -c "$DESK" ;;
   "-c "*) exec "$REAL_PYTHON" "$@" ;;
   *) exit 99 ;;
 esac
 """
-# The API as far as its health answer goes. That the real one starts on a copy is tested in test_host.py.
+# The API and the gateway as far as their health answer goes. That the real ones start on a copy is tested in test_host.py.
 DESK = """
 import http.server, os
 class Health(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b'{"pilot_enabled": true}')
+        self.send_response(200); self.end_headers()
     def log_message(self, *_): pass
 http.server.HTTPServer(("127.0.0.1", int(os.environ["VADEMECUM_PORT"])), Health).serve_forever()
 """
 # What the real one leaves behind, as far as a release needs it.
 PROVISION = """
-sed "s/18765/$FREE_PORT/" backup.py > "$M/opt/vademecum/bin/backup.py"
+sed "s/18765/$FREE_PORT/; s/18766/$FREE_GATE/" backup.py > "$M/opt/vademecum/bin/backup.py"
 echo "The machine is locked down and up to date."
+"""
+VOICES = """
+echo "voices with $VADEMECUM_PYTHON" >> "$M/steps"
+echo > "$VADEMECUM_VOICES_DIR/voice" && chmod 600 "$VADEMECUM_VOICES_DIR/voice"
 """
 
 
@@ -108,13 +118,11 @@ class Place:
             (folder / "path" / name).chmod(0o700)
         (folder / "release-python").write_text(RELEASE_PYTHON)
         (folder / "release-python").chmod(0o700)
-        for name in ("asked", "broken", "journal", "running", "ended"):
+        for name in ("asked", "steps", "broken", "journal", "running", "ended"):
             (folder / name).touch()
-        with closing(socket.socket()) as free:
-            free.bind(("127.0.0.1", 0))
-            port = free.getsockname()[1]
+        port, gate = free_ports()
         self.environment = {
-            "PATH": f"{folder / 'path'}:/usr/bin:/bin:/usr/sbin:/sbin", "VADEMECUM_MACHINE": str(folder), "FREE_PORT": str(port),
+            "PATH": f"{folder / 'path'}:/usr/bin:/bin:/usr/sbin:/sbin", "VADEMECUM_MACHINE": str(folder), "FREE_PORT": port, "FREE_GATE": gate,
             "REAL_PYTHON": sys.executable, "DESK": DESK, "PYTHONPATH": os.pathsep.join(sys.path), "PYTHONDONTWRITEBYTECODE": "1"}
 
     def install(self, name: str) -> tuple[int, str]:
@@ -123,9 +131,11 @@ class Place:
         (self.kit / "desk").mkdir(parents=True)
         for file in ("release.sh", "backup.py", "requirements.txt"):
             shutil.copy(KIT / file, self.kit)
-        for file, text in (("provision.sh", PROVISION), ("voices.sh", ""), ("RELEASE", f"{name}\n"), ("one.whl", "")):
+        for file, text in (("provision.sh", PROVISION), ("voices.sh", VOICES), ("RELEASE", f"{name}\n"), ("one.whl", "")):
             (self.kit / file).write_text(f'M="$VADEMECUM_MACHINE"\n{text}' if file.endswith(".sh") else text)
-        (self.folder / "asked").write_text("")
+        (self.kit / "desk/index.html").touch(mode=0o600)
+        for file in ("asked", "steps"):
+            (self.folder / file).write_text("")
         done = subprocess.run(["bash", str(self.kit / "release.sh")], env=self.environment, check=False, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         return done.returncode, done.stdout
@@ -142,6 +152,11 @@ class Place:
 
     def asked(self) -> list[str]:
         return (self.folder / "asked").read_text().splitlines()
+
+    def python(self, old: str, new: str) -> None:
+        """Another release, as far as its Python goes."""
+        assert old in RELEASE_PYTHON
+        (self.folder / "release-python").write_text(RELEASE_PYTHON.replace(old, new, 1))
 
     def broken(self, *names: str) -> None:
         (self.folder / "broken").write_text(" ".join(names))
@@ -187,6 +202,24 @@ def test_a_first_release_that_does_not_start_says_so(place):
     assert code == 1 and "Running" not in said and "running again" not in said
 
 
+def emptied(place) -> None:
+    """The records as they are before the first start of the API."""
+    for path in place.records.iterdir():
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.name != ".hosted-pilot":
+            path.unlink()
+
+
+def test_a_repaired_release_follows_a_first_one_that_never_made_a_database(place):
+    emptied(place)
+    place.broken(FIRST)
+    assert place.install(FIRST)[0] == 1
+    code, said = place.install(SECOND)
+    assert (code, place.current(), place.running()) == (0, SECOND, SECOND), said
+    assert "0 databases, 0 of them residents' own. All were unpacked" in said
+
+
 def test_a_new_release_opens_everyones_records_in_a_copy_and_takes_over(used):
     live = fingerprints(used.records)
     code, said = used.install(SECOND)
@@ -198,11 +231,35 @@ def test_a_new_release_opens_everyones_records_in_a_copy_and_takes_over(used):
     assert used.install(THIRD)[0] == 0 and used.releases() == {SECOND, THIRD} and nothing_left(used)
 
 
+def test_only_the_recorded_packages_are_installed_and_only_the_administrator_can_change_them(used):
+    new = used.root / "releases" / SECOND
+    (new / "venv").mkdir(parents=True)
+    (new / "venv/left.py").touch()                                # An installation of the same release was cut off by a power cut.
+    assert used.install(SECOND)[0] == 0 and not (new / "venv/left.py").exists()
+    assert (used.folder / "steps").read_text().splitlines() == [
+        "-m pip --quiet --disable-pip-version-check install --require-hashes --only-binary :all: -r requirements.txt",
+        "-m pip --quiet --disable-pip-version-check install --no-deps --no-index ./one.whl",
+        f"-m compileall -q {new}/venv/lib", f"voices with {new}/venv/bin/python"]
+    for path in (new, *new.rglob("*"), *(used.root / "voices").iterdir()):
+        needed = 0o055 if path.is_dir() else 0o044
+        assert path.stat().st_mode & 0o022 == 0 and path.stat().st_mode & needed == needed, path
+    assert (new / "desk/index.html").exists() and (used.root / "voices/voice").exists()
+
+
+@pytest.mark.parametrize("package", ["requirements.txt", ".whl"])
+def test_a_package_that_does_not_install_changes_nothing(used, package):
+    used.python('"-m pip "*', f'"-m pip "*{package}) echo "a digest does not match" >&2; exit 1 ;; "-m pip "*')
+    code, said = used.install(SECOND)
+    assert (code, used.current(), used.running(), used.releases()) == (1, FIRST, FIRST, {FIRST})
+    assert said.endswith("a digest does not match\n") and not used.asked() and not list(used.copies.iterdir())
+
+
 def test_the_one_before_runs_again_when_the_new_one_does_not_start(used):
     used.broken(SECOND)
     code, said = used.install(SECOND)
     assert (code, used.current(), used.running(), used.releases()) == (1, FIRST, FIRST, {FIRST})
     assert used.asked() == [BACKUP, CHECK, RESTART, RESTART] and f"The new release did not start. {FIRST} is running again." in said
+    assert "The journal: -u vademecum-api -u vademecum-gateway -n 20 " in said.partition("The new release did not start")[0]
 
 
 def test_the_copy_to_restore_is_named_when_neither_starts(used):
@@ -237,15 +294,27 @@ def test_records_that_the_new_release_cannot_open_stop_it_before_the_switch(used
     assert (code, used.current(), used.running(), used.releases()) == (1, FIRST, FIRST, {FIRST})
     assert used.asked() == [BACKUP, CHECK] and nothing_left(used)  # Nothing was stopped or started.
     assert "2 of them residents' own. 1 of them cannot be opened with this release (MigrationError)." in said
-    assert f"not put in use, because it did not open everyone's records in that copy. {FIRST} stays as it was.\n" in said
+    assert f"not put in use, because the check on that copy failed. {FIRST} stays as it was.\n" in said
     assert fingerprints(used.records) == live and nobody_named(used, said)
 
 
-def test_without_a_copy_there_is_no_switch(used):
-    (used.records / COMMON_DATABASE_FILENAME).write_bytes(GARBAGE)
+@pytest.mark.parametrize(("service", "name"), [("-m vademecum", "API"), ("-m vademecum_mcp serve --http", "gateway")])
+def test_a_release_that_cannot_start_says_why_and_blames_no_records(used, service, name):
+    """What a package that is missing from the list looks like, in either service."""
+    used.python(f'"{service}")', f"""'{service}') echo "No module named 'something'" >&2; exit 1 ;; "nothing else")""")
+    code, said = used.install(SECOND)
+    assert (code, used.current(), used.releases(), used.asked()) == (1, FIRST, {FIRST}, [BACKUP, CHECK])
+    assert said.endswith(f"No module named 'something'\nThe records unpacked, but the {name} did not start on them.\n"
+                         f"The new release was not put in use, because the check on that copy failed. {FIRST} stays as it was.\n")
+
+
+@pytest.mark.parametrize("spoil", [lambda file: file.write_bytes(GARBAGE), lambda file: file.unlink()])
+def test_without_a_copy_there_is_no_switch(used, spoil):
+    spoil(used.records / COMMON_DATABASE_FILENAME)
     code, said = used.install(SECOND)
     assert (code, used.current(), used.releases(), used.asked()[0]) == (1, FIRST, {FIRST}, BACKUP) and RESTART not in used.asked()
-    assert f"{COMMON_DATABASE_FILENAME} is damaged or cannot be read. Nothing was copied." in said      # From the journal.
+    assert "The journal: -u vademecum-backup -n 8 " in said
+    assert f"{COMMON_DATABASE_FILENAME} is gone, damaged or cannot be read. Nothing was copied." in said      # From the journal.
     assert "not put in use, because the records could not be copied." in said
 
 
@@ -256,6 +325,13 @@ def test_the_code_of_an_earlier_copy_is_not_taken_for_this_one(used):
     code, said = used.install(THIRD)
     assert (code, used.current(), used.releases()) == (1, SECOND, {FIRST, SECOND}) and "could not be copied" in said
     assert CHECK not in used.asked() and RESTART not in used.asked()
+
+
+def test_a_copy_that_failed_after_it_was_written_is_not_counted_on(used):
+    (used.folder / "late fault").touch()
+    code, said = used.install(SECOND)
+    assert (code, used.current(), used.releases()) == (1, FIRST, {FIRST}) and "could not be copied" in said
+    assert len(list(used.copies.iterdir())) == 1 and CHECK not in used.asked() and RESTART not in used.asked()
 
 
 # --- from the Mac -----------------------------------------------------------------------------

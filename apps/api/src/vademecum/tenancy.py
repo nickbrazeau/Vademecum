@@ -336,7 +336,8 @@ class Workspaces:
     def known(self) -> list[str]:
         return sorted(self._open)
 
-    async def get(self, learner_id: str) -> Workspace:
+    async def get(self, learner_id: str, still_signed_in: Callable[[], Any] | None = None) -> Workspace:
+        """Opens it, or makes it when there is none. ``still_signed_in`` raises for a request that a deletion overtook."""
         existing = self._open.get(learner_id)
         if existing is not None and not existing.closed:
             return existing
@@ -344,6 +345,8 @@ class Workspaces:
             existing = self._open.get(learner_id)
             if existing is not None and not existing.closed:
                 return existing
+            if still_signed_in is not None:
+                still_signed_in()  # A deletion ends every session before it takes this lock.
             workspace = await self._create(learner_id)
             self._open[learner_id] = workspace
             return workspace

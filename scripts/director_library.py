@@ -18,6 +18,7 @@ from pathlib import Path
 from vademecum.config import check_pilot_directory
 from vademecum.db import (
     COMMON_DATABASE_FILENAME,
+    MigrationError,
     connect,
     prepare_common_database,
     transaction,
@@ -51,7 +52,14 @@ def prepare(base: Path) -> Path:
         marker.touch(mode=0o600, exist_ok=False)
     check_pilot_directory(root, True)
     db_path = root / COMMON_DATABASE_FILENAME
-    prepare_common_database(db_path)
+    before = db_path.exists()
+    try:
+        changed = prepare_common_database(db_path)
+    except MigrationError:
+        raise ValueError("This library was last opened with another version of Vademecum, most likely a newer one. "
+                         "Use the folder with that version. No changes made.") from None
+    if before and changed:
+        print("The library now fits this version. An older Vademecum folder cannot open it any more.")
     with closing(connect(db_path)) as db:
         sites = db.execute("SELECT id, status FROM sites").fetchall()
         if not sites:

@@ -14,9 +14,9 @@ def common_migrations_dir() -> Path:
     return Path(__file__).parent / "common_migrations"
 
 
-def prepare_common_database(database_path: Path) -> None:
+def prepare_common_database(database_path: Path) -> list[str]:
     connection = connect(database_path)
     try:
-        apply_migrations(connection, common_migrations_dir())
+        return apply_migrations(connection, common_migrations_dir())
     finally:
         connection.close()

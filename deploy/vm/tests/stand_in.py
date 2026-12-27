@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -44,6 +45,14 @@ def values() -> dict[str, str]:
 def stamp(**shift) -> str:
     """The time in the names of copies and releases, now or shifted."""
     return f"{datetime.now(UTC) + timedelta(**shift):%Y%m%dT%H%M%SZ}"
+
+
+def free_ports() -> list[str]:
+    """Two that nothing on this computer listens on, for the API and the gateway on an unpacked copy."""
+    with closing(socket.socket()) as one, closing(socket.socket()) as other:
+        for each in (one, other):
+            each.bind(("127.0.0.1", 0))
+        return [str(each.getsockname()[1]) for each in (one, other)]
 
 
 def backup_program():
@@ -239,9 +248,9 @@ class Vm:
                 _, old, new, _ = step.split("|")
                 self.settings.write_text(re.sub(old, new, self.settings.read_text(), flags=re.MULTILINE))
                 return 0, "", ""
-            case ["cat" | "grep" | "test" | "true", *_] | ["bash", "-c", *_]:
+            case ["cat" | "grep" | "tee" | "test" | "true", *_] | ["bash", "-c", *_]:
                 for there, here in ((host.DATA, self.data), (host.COPIES, self.copies), (host.SETTINGS, self.settings),
-                                    ("/opt/vademecum/bin", KIT)):
+                                    (host.PUBLISHED, self.settings.with_name("public-address")), ("/opt/vademecum/bin", KIT)):
                     words = [word.replace(there, str(here)) for word in words]
                 done = subprocess.run(words, input=sent, capture_output=True, check=False)
                 return done.returncode, done.stdout, done.stderr.decode()
@@ -269,15 +278,15 @@ class Vm:
         with pytest.MonkeyPatch.context() as patch:
             patch.setenv("VADEMECUM_DATA_DIR", env["VADEMECUM_DATA_DIR"])
             if any(part in command for part in self.fails):
-                code, out = 1, ""
+                code, out, error = 1, "", ""
             elif command[1] == "-c":
-                code, out = 0, json.dumps(self.unopened)
+                code, out, error = 0, json.dumps(self.unopened), ""
             elif command[2] == "vademecum.recovery":
-                code, out, _ = program(recovery.main, *command[3:])
+                code, out, error = program(recovery.main, *command[3:])
             else:
-                code, out, _ = program(gateway.run, command[3:])
+                code, out, error = program(gateway.run, command[3:])
         assert not (check and code)
-        return SimpleNamespace(returncode=code, stdout=out)
+        return SimpleNamespace(returncode=code, stdout=out, stderr=error.encode())
 
     # What a test asks about the records.
 

@@ -19,6 +19,11 @@ import { PhiWarning } from './PhiWarning'
 
 export const MAX_FLAG_LENGTH = 4000
 
+function shut(dialog: HTMLDialogElement) {
+  if (typeof dialog.close === 'function') dialog.close()
+  else dialog.removeAttribute('open')
+}
+
 export function QuickFlagDialog({
   open,
   onClose,
@@ -50,10 +55,7 @@ export function QuickFlagDialog({
       if (typeof dialog.showModal === 'function') dialog.showModal()
       else dialog.setAttribute('open', '')
       textareaRef.current?.focus()
-    } else if (dialog.hasAttribute('open')) {
-      if (typeof dialog.close === 'function') dialog.close()
-      else dialog.removeAttribute('open')
-    }
+    } else if (dialog.hasAttribute('open')) shut(dialog)
   }, [open])
 
   const onChangeText = useCallback((value: string) => {
@@ -74,6 +76,8 @@ export function QuickFlagDialog({
       if (!hosted) clearDraft(FLAG_DRAFT_KEY)
       setText('')
       setTopic('')
+      // The hosted desk takes a saved box off the page. Closed before that, it gives the focus back to where it came from.
+      shut(dialogRef.current!)
       onSaved(flag)
       onClose()
     } catch (error) {

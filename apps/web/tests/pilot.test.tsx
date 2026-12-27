@@ -19,6 +19,7 @@ function hosted(role?: 'resident' | 'director', extra: Record<string, unknown> =
     '/api/learning-plan': { title: 'My plan', items: [] },
     '/api/literature/updates?limit=5': [],
     '/api/pilot/gaps?page=0': { items: [], more: false },
+    '/api/flags/kgf_one': gap,
     ...extra
   }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
@@ -304,7 +305,7 @@ it('saves how the resident learns from Settings', async () => {
   await user.click(screen.getByRole('button', { name: 'Save preferences' }))
   expect(await screen.findByText(/Saved\. New bundles will use this\./)).toBeVisible()
   const save = vi.mocked(fetch).mock.calls.find(([url, init]) => url === '/api/learner-profile' && init?.method === 'PUT')
-  expect(JSON.parse(String(save?.[1]?.body))).toEqual({ preferences: 'Tables first', podcast_minutes: 8 })
+  expect(JSON.parse(String(save?.[1]?.body))).toEqual({ preferences: 'Tables first', replaces: 'Tables' })
   expect(paths.some(p => p.includes('director'))).toBe(false)
   window.history.pushState({}, '', '/')
 })

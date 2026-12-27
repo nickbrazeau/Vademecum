@@ -228,10 +228,18 @@ def profile(db: sqlite3.Connection) -> dict:
     return dict(row) if row else {"preferences": "", "podcast_minutes": 5, "updated_at": None}
 
 
-def save_profile(db: sqlite3.Connection, *, preferences: str, podcast_minutes: int) -> dict:
-    if not resident_text(preferences):
+def save_profile(
+    db: sqlite3.Connection, *, preferences: str | None = None, podcast_minutes: int | None = None, replaces: str | None = None,
+) -> dict:
+    """What is None stays as it is. With `replaces` the notes are refused if others were saved in the meantime."""
+    if preferences is not None and not resident_text(preferences):
         raise ConflictError("plain_text", "Describe your preferences in plain words, without links or files.")
     with transaction(db, immediate=True) as tx:
+        now = profile(tx)
+        if replaces is not None and now["preferences"] not in (replaces, preferences):
+            raise ConflictError("notes_changed", "Other notes were saved in the meantime. Read them before you replace them.")
+        preferences = now["preferences"] if preferences is None else preferences
+        podcast_minutes = podcast_minutes or now["podcast_minutes"]
         tx.execute(
             "INSERT INTO learner_profile (id, preferences, podcast_minutes, updated_at) VALUES (1, ?, ?, ?)"
             " ON CONFLICT(id) DO UPDATE SET preferences = excluded.preferences,"
@@ -426,7 +434,8 @@ def _check_notes(outdated: list[dict], handles: set[str]) -> list[tuple[str, str
     if aside := [o["handle"] for o in outdated if not _plain(o["note"])
                  or any(about.search(o["note"]) for about in (_ABOUT_SOURCES, _ABOUT_RESIDENT, _ABOUT_SOMEONE))]:
         found.append(("off_topic", (
-            f"Give the current fact alone, without the sources, the resident or a link: the outdated note for {_list(aside)}.")))
+            "Give the current fact alone, without the sources, the resident, a single person (she, her, his) or a link: "
+            f"the outdated note for {_list(aside)}.")))
     return found
 
 

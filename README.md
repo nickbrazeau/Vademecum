@@ -34,6 +34,7 @@ Everything above is built and tested with invented residents. No real resident u
 - No institution has approved the hosting, the privacy terms or the way people sign in. There is
   no Duke sign-in. People get in with an invitation code and a passphrase.
 - Nobody has tried the sign-in with the real Claude and ChatGPT apps.
+- The commands that run the server serve one site. A second site needs more work first.
 - No faculty member has read a bundle. In a
   [trial of two assistants](docs/adr/0048-library-first-then-look-up.md#trial-of-26-december-2026)
   some finished bundles still had a serious error.

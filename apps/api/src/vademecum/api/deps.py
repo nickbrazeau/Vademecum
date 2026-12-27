@@ -17,7 +17,7 @@ from pathlib import Path
 from fastapi import Depends, HTTPException, Request
 
 from ..appserver import ModelBridge
-from ..config import Settings
+from ..config import Settings, web_address
 from ..db import connect, connect_reader
 from ..storage import membership
 from ..storage.sources import ConflictError
@@ -84,9 +84,21 @@ def get_membership(request: Request) -> membership.Membership:
     return _member(request)
 
 
+def whom_to_ask(settings: Settings) -> dict:
+    """The contact and the terms, as far as the program has set them. The sign-in page shows them to anyone."""
+    return {"contact": settings.support_contact.strip() or None, "terms": web_address(settings.terms_url)}
+
+
 def get_own_access(request: Request) -> membership.Membership:
-    """For the first screen, which also tells a resident that their access has ended."""
-    return _member(request, leaving=True)
+    """For the first screen, which also tells a resident that their access has ended.
+
+    Whoever waits or is paused is told to ask, and learns whom from the same reply.
+    """
+    try:
+        return _member(request, leaving=True)
+    except Refused as refusal:
+        refusal.about = whom_to_ask(request.app.state.settings)
+        raise
 
 
 def require_own_records(request: Request) -> None:
@@ -133,7 +145,8 @@ async def get_workspace(request: Request) -> Workspace:
         account = request.state.account
     else:
         account = resolve_learner(request)
-    workspace = await request.app.state.workspaces.get(account)
+    # Asked once more before a folder is made, because everything may have been deleted since this request came in.
+    workspace = await request.app.state.workspaces.get(account, lambda: resolve_learner(request))
     request.state.workspace = workspace
     return workspace
 

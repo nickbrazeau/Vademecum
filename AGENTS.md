@@ -23,8 +23,9 @@ historical text citations for directors. Only a legacy card's sole title-line re
 list may cover the whole original note. On revision carry credits only for unambiguous,
 unchanged text. Exclude incomplete and media citations. Never import, publish, serve or use
 slides, decks, article figures or patient material in this workflow. Block
-withdrawn originals on repeat imports. A director can remove for good only a source on hold that did
-not come from a file. Never clear `removed_sources`: new texts and restored copies are checked against it.
+withdrawn originals on repeat imports. A director can remove for good only a source on hold.
+A correction beside it stays if another source has the words it disputes. Never
+clear `removed_sources`: new texts, repeat imports and restored copies are checked against it.
 Do not add resident library sign-in.
 [ADR 0045](docs/adr/0045-gap-bundles-built-from-sources.md) and
 [ADR 0048](docs/adr/0048-library-first-then-look-up.md) govern what reaches a
@@ -120,8 +121,8 @@ institutional guidance, or consultation with an appropriate specialist.
 
 1. **No API, ever.** No OpenAI or Anthropic API key, no provider account, no model call from
    Vademecum's own code, and no provider abstraction that could hold one. Every model turn is an
-   exchange between the learner's assistant and the tools. A test reads the whole codebase for a
-   provider endpoint or a credential and fails on either. (The owner's original Codex-bridge
+   exchange between the learner's assistant and the tools. Tests read the whole codebase for a
+   provider endpoint or a credential and fail on either. (The owner's original Codex-bridge
    mode still exists for the owner's Mac; it, too, holds no key.)
 2. **Tenant isolation and one workspace per resident.** The API process remains loopback-bound
    internally; the hosted gateway is the public boundary. Each resident has a directory and a
@@ -140,7 +141,7 @@ institutional guidance, or consultation with an appropriate specialist.
    verbatim in the text that was sent under its handle. What the server cannot check, it marks. No
    schema has a field in which a model can assert support, verification or certainty.
 4. **No egress.** The hosted service opens no outbound connection. Its account in the machine cannot,
-   and `./scripts/host.sh status` counts any attempt. (The personal workspace may reach PubMed and the
+   and `./scripts/host.sh status` reports any attempt. (The personal workspace may reach PubMed and the
    case-series sites, as its chapter says.)
 5. **Explicit about the conversation.** Everything a tool returns is part of the resident's
    conversation with Claude or ChatGPT, under the terms of their own account there. The documents, the
@@ -168,7 +169,7 @@ institutional guidance, or consultation with an appropriate specialist.
 | Action | What leaves where | Who sends it |
 | --- | --- | --- |
 | Any tool call | The tool's result enters the resident's conversation with their assistant | The assistant, on the resident's account |
-| `build_gap_bundle` | The question and its topic, the learning notes, the topics and status of other flags, and up to 20 library sections with their titles | Vademecum, when the resident's assistant asks |
+| `build_gap_bundle` | The question and its topic, the learning notes, up to 20 other flags (the topic or, without one, the first 120 characters, and whether it is open), and up to 20 library sections with their titles | Vademecum, when the resident's assistant asks |
 | `submit_gap_bundle` → `check_gap_bundle` → `submit_gap_bundle_check` | The bundle comes in, goes out again line by line for the second check, and comes back with corrections | The assistant writes; the server checks |
 | `write_gap_questions` → `submit_gap_questions` → `submit_gap_questions_check`, only while practice questions are on | The statements of a finished bundle go out and questions come in. These go out again without their answers and then with them. Solutions and withdrawals come back | The assistant writes; the server checks the form |
 | `review_source_proposals` → `submit_source_proposal_review` | Notes on outdated library texts with the text beside them; verdicts come back | The director's own assistant |

@@ -42,7 +42,7 @@ export function ReferenceChecks() {
   return <details className="card pilot-details">
     <summary>Test reference questions</summary>
     <p>Check whether the first five passages include the source you expect. Use faculty examples only. These checks are never saved.</p>
-    <p className="small muted">Paste up to 50 spreadsheet rows without a header. Use four columns in order — question, exact title, version number and location. To expect no results, put NONE in the title column and leave the last two empty.</p>
+    <p className="small muted">Paste up to 50 spreadsheet rows without a header. Use four columns in this order: question, full title, version number and location. A local practice title ends in “· Local practice”. To expect no results, put NONE in the title column and leave the last two empty.</p>
     <PhiWarning />
     <label className="field"><span>Reference questions</span>
       <textarea autoComplete="off" rows={4} value={draft} maxLength={41000} disabled={busy}

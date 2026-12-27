@@ -140,6 +140,9 @@ def create_server(
         auth_server_provider=auth_server_provider,
         log_level="WARNING",
     )
+    # The newest protocol version asks with this request for the stream that without_stream refuses. The library
+    # answers it, and announces it to every app, unless it is taken out here. It has no other switch.
+    mcp._lowlevel_server._request_handlers.pop("subscriptions/listen", None)
     tools.register(mcp, api, settings)
     widgets.register(mcp, domain=public_url, pilot=bool(settings and settings.pilot_enabled))
 
@@ -234,7 +237,8 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
         async def what_is_kept(request: Request) -> Response:
             return pages.what_is_kept(settings.support_contact, settings.terms_url, settings.questions_enabled)
 
-    consent.register(mcp, store, tenancy=settings.tenancy, public_url=public_url, pilot=settings.pilot_enabled, about=about)
+    consent.register(mcp, store, tenancy=settings.tenancy, public_url=public_url, pilot=settings.pilot_enabled, about=about,
+                     practice=settings.questions_enabled)
 
     asked, answered = 0.0, True
 

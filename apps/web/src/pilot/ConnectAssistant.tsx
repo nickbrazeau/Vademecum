@@ -49,6 +49,9 @@ function Steps() {
 
 // A connection that nobody uses ends after a while, and someone who comes back may think everything is gone.
 const AGAIN = 'If your assistant says it is not connected, connect it again the same way. Your records are kept.'
+// An app may keep the tools it was given when it was connected, also after an update has changed them.
+const OUTDATED = 'If it says that Vademecum refuses what it sends, it may have an old list of tools. Refresh Vademecum where you '
+  + 'added it, or remove it there and add it again. Then start a new chat.'
 
 /** How a resident connects an assistant. Disconnecting it stands with the rest of their sign-in. */
 export function ConnectAssistant({ signIn }: { signIn: () => void }) {
@@ -63,6 +66,7 @@ export function ConnectAssistant({ signIn }: { signIn: () => void }) {
       <Address address={value.address} />
       <Steps />
       <p>{AGAIN}</p>
+      <p>{OUTDATED}</p>
       <p>What your assistant reads here becomes part of your conversation with it, under the terms of that account.</p>
       <p>{value.items.length ? `Connected now: ${[...new Set(value.items.map(item => item.name))].join(', ')}.`
         : 'No assistant is connected.'}</p>

@@ -4,7 +4,7 @@ import { pilot, type Objective } from '../lib/pilot'
 import { ReferenceChecks } from './ReferenceChecks'
 import { SeveralObjectives } from './SeveralObjectives'
 import { useLoad } from '../lib/useLoad'
-import { MatchLabel, PageHeading, Pending, Results, useAction, useNextRow } from './shared'
+import { MatchLabel, PageHeading, Pending, Results, useAction, useFocus, useNextRow } from './shared'
 
 function Inspect({ terms }: { terms: string }) {
   const { result, reload } = useLoad(() => pilot.check(terms), [terms])
@@ -52,6 +52,10 @@ export function Curriculum({ add }: { add: (objective: Objective) => void }) {
   const [terms, setTerms] = useState('')
   const [query, setQuery] = useState('')
   const [needsWork, setNeedsWork] = useState(false)
+  // The list from before the last one was added. The emptied form keeps its button out of use, so the focus goes on in
+  // the first field, once the longer list has moved it.
+  const [added, setAdded] = useState<typeof result>()
+  const first = useFocus<HTMLInputElement>(!!added && added !== result)
   const { run, busy, alert } = useAction()
 
   return <div className="stack">
@@ -83,6 +87,7 @@ export function Curriculum({ add }: { add: (objective: Objective) => void }) {
           setTitle('')
           setTerms('')
           setQuery('')
+          setAdded(result)
           reload()
         })
       }}>
@@ -90,16 +95,17 @@ export function Curriculum({ add }: { add: (objective: Objective) => void }) {
         <p className="muted small">Each resident sees it in their plan. They decide whether to flag a gap.</p>
         <PhiWarning />
         <label className="field"><span>Learning objective</span>
-          <input maxLength={300} required value={title} onChange={e => setTitle(e.target.value)} />
+          <input ref={first} maxLength={300} required value={title} onChange={e => { setTitle(e.target.value); setAdded(undefined) }} />
         </label>
         <label className="field"><span>Search terms</span>
-          <input maxLength={200} required value={terms} onChange={e => { setTerms(e.target.value); setQuery('') }}
+          <input maxLength={200} required value={terms} onChange={e => { setTerms(e.target.value); setQuery(''); setAdded(undefined) }}
             placeholder="Up to 12 key words" />
         </label>
         <div className="actions">
           <button className="button" type="button" disabled={!terms.trim()} onClick={() => setQuery(terms.trim())}>Test search</button>
           <button className="button primary" disabled={busy || !title.trim() || !terms.trim()}>Add to program</button>
         </div>
+        {added && <p role="status" className="small muted">Added.</p>}
         {alert}
         {query && <Inspect terms={query} />}
       </form>

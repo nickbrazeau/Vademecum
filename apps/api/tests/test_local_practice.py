@@ -107,6 +107,15 @@ BEFORE = [
 ]
 
 
+def test_the_curriculum_page_finds_a_text_by_its_title_without_the_label(library):
+    """In a short entry the topic often stands in the title alone. A build finds it there, so the page must not call it missing."""
+    local(library, "Chest tube insertion", "Call the attending before you start.")
+    found = coverage.match(library, SITE, "chest tube insertion supervision")
+    assert (found["status"], [passage["matched"] for passage in found["passages"]]) == ("partial", [["chest", "tube", "insertion"]])
+    assert sent(library, "chest tube insertion supervision") == ["Chest tube insertion · Local practice 1"]
+    assert coverage.match(library, SITE, "practice supervision")["status"] == "none"
+
+
 def test_without_a_local_text_the_selection_is_what_it_was(library):
     mixed(library)
     now = lambda: [(topics, how, sent(library, *topics, **how)) for topics, how, _ in BEFORE]

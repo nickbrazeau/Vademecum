@@ -9,7 +9,6 @@ import json
 import os
 import re
 import shutil
-import socket
 import sqlite3
 import subprocess
 import sys
@@ -38,7 +37,7 @@ from vademecum_mcp.auth.store import AccessStore
 from vademecum_mcp.config import McpSettings
 
 from deploy.vm import library as transfer
-from deploy.vm.tests.stand_in import KIT, PASSPHRASE, backup_program, kit, nothing_real, values  # noqa: F401
+from deploy.vm.tests.stand_in import KIT, PASSPHRASE, backup_program, free_ports, kit, nothing_real, values  # noqa: F401
 from scripts import director_library, host
 
 SERVICES = ("vademecum-api", "vademecum-gateway", "vademecum-backup")
@@ -65,7 +64,12 @@ def test_the_firewall_keeps_strangers_out_and_vademecum_in():
         assert rule in ('iifname "lo" accept', "ct state established,related accept") or re.match(
             r'iifname "(eth0" ip saddr 192\.168\.5\.2|tailscale0") ', rule), rule
     out = chains["out"]
-    assert out[1] == 'meta skuid "vademecum" meta l4proto { tcp, udp } th dport 53 reject'     # Before even this machine's own.
+    assert out[2] == 'meta skuid "vademecum" meta l4proto { tcp, udp } th dport 53 reject'     # Before even this machine's own.
+    counted = re.search(r"journalctl -k .* -g '([^']+)'", (host.ROOT / "scripts/host.py").read_text())[1]
+    refusals = [n for n, rule in enumerate(out) if '"vademecum"' in rule and rule.endswith("reject")]
+    assert len(refusals) == 2
+    for n in refusals:                             # Each leaves a line in the log, and status counts those.
+        assert out[n - 1] == out[n].removesuffix("reject") + f'limit rate 6/minute log prefix "{counted}: "'
     to_a_network = [n for n, rule in enumerate(out) if rule.endswith("accept") and "established" not in rule and '"lo"' not in rule]
     assert out.index('meta skuid "vademecum" reject') < min(to_a_network)
     assert out.index("ip daddr @private4 reject") < out.index("tcp dport { 80, 443 } accept")
@@ -335,6 +339,9 @@ def test_library_requires_the_same_migrations_on_both_sides(machine, tmp_path):
     for machine.released in ({**versions, newest: "wrong"}, {k: v for k, v in versions.items() if k != newest}):
         with pytest.raises(host.Stop, match="host.sh deploy first"):
             host.main(["library", "--replace"])
+    machine.released = {**versions, str(int(newest) + 1): "later"}  # An older folder. To deploy from it would switch the desk off.
+    with pytest.raises(host.Stop, match="Use the folder with the newer version"):
+        host.main(["library", "--replace"])
     local = tmp_path / "damaged"
     shutil.copy(machine.original, local)
     with closing(sqlite3.connect(local)) as db:
@@ -496,10 +503,8 @@ def backup(tmp_path, monkeypatch):
     with closing(connect(own / "vademecum.sqlite3")) as db:
         apply_migrations(db)
     (tmp_path / "copies").mkdir()
-    with closing(socket.socket()) as free:
-        free.bind(("127.0.0.1", 0))
-        port = str(free.getsockname()[1])
-    for name, value in (("DATA", data), ("COPIES", tmp_path / "copies"), ("PYTHON", sys.executable), ("TEST_PORT", port)):
+    port, gate = free_ports()
+    for name, value in (("DATA", data), ("COPIES", tmp_path / "copies"), ("PYTHON", sys.executable), ("TEST_PORT", port), ("TEST_GATE", gate)):
         monkeypatch.setattr(module, name, value)
     return module
 

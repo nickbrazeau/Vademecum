@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PhiWarning } from '../components/PhiWarning'
 import { dateLabel } from '../lib/format'
 import { pilot, plainTitle, type DocumentDetail, type Reading, type Sample, type Verdict } from '../lib/pilot'
@@ -38,7 +38,9 @@ export function ReadingForm({ doc, reader, setReader, saved }: {
   const [verdict, setVerdict] = useState<Verdict | ''>('')
   const [note, setNote] = useState('')
   const [done, setDone] = useState(false)
+  const told = useFocus<HTMLParagraphElement>(done)  // The emptied form keeps its button out of use.
   const { busy, run, alert } = useAction()
+  const inUse = doc.versions?.find(other => other.status === 'active')
   const edit = (change: () => void) => { change(); setDone(false) }
   return <form className="card" autoComplete="off" onSubmit={event => {
     event.preventDefault()
@@ -70,8 +72,11 @@ export function ReadingForm({ doc, reader, setReader, saved }: {
     </label>
     {verdict === 'serious_fault' && doc.status === 'active' &&
       <p className="small warn">Saving this puts the source on hold and withdraws every bundle that used it.</p>}
+    {verdict === 'serious_fault' && inUse && <p className="small warn">Version {inUse.version} is in use and {inUse.same_words
+      ? 'has the same words. Saving this puts it on hold and withdraws every bundle that used it.'
+      : 'has other words, so it stays in use. Read it as well.'}</p>}
     <button className="button" disabled={busy || !reader.trim() || !verdict}>{busy ? 'Saving…' : 'Save reading'}</button>
-    {done && <p role="status" className="small muted">Saved.</p>}
+    {done && <p role="status" ref={told} tabIndex={-1} className="small muted">Saved.</p>}
     {alert}
   </form>
 }
@@ -105,8 +110,11 @@ function Drawn({ sample, open }: { sample: Sample; open: (id: string) => void })
 const samplesAndReaders = () => Promise.all([pilot.samples(), pilot.readers()])
 
 /** Sources drawn by chance for faculty to read. Every sample stays listed, whatever it showed. */
-export function RandomSample({ open, setReader }: { open: (id: string) => void; setReader: (name: string) => void }) {
+export function RandomSample({ refreshed, open, setReader }: {
+  refreshed: number; open: (id: string) => void; setReader: (name: string) => void
+}) {
   const { result, reload } = useLoad(samplesAndReaders)
+  useEffect(() => { if (refreshed) reload() }, [refreshed, reload])  // Together with the library. It counts the presses.
   const { heading, rows, gone } = useNextRow(result)
   const [texts, setTexts] = useState(50)
   const [drawn, setDrawn] = useState<Sample>()

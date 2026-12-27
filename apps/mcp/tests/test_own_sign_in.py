@@ -1,6 +1,7 @@
 """What someone signed in does about their own sign-in: another passphrase, and signing out everywhere."""
 
 import logging
+import threading
 import time
 from contextlib import aclosing, asynccontextmanager
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ from vademecum_mcp.config import McpSettings
 from vademecum_mcp.desk import COOKIE
 
 from tests.mcp_support import MCP_ORIGIN, PASSPHRASE
-from tests.test_assistant_sign_in import attempt, connect, renew
+from tests.test_assistant_sign_in import approve, attempt, connect, renew
 from tests.test_mcp_auth import initialize
 from tests.test_mcp_desk import sign_up
 from tests.test_pilot_gateway import ORIGIN, enroll, hosted, open_view  # noqa: F401 - fixtures
@@ -76,6 +77,38 @@ async def test_a_new_passphrase_ends_everything_but_this_browser(hosted, caplog)
         assert await use_code(web, given, PASSPHRASE) == 200 and await attempt(web, ELSEWHERE, NEW) == 303
 
 
+@pytest.mark.parametrize(("act", "step"), [
+    ("a sign-in", "verify_passphrase"), ("a sign-in", "issue_tokens"), ("an approval", "create_code"),
+    ("an assistant's first tokens", "issue_tokens"), ("an assistant's next tokens", "issue_tokens"),
+])
+async def test_nothing_that_opens_while_a_passphrase_is_replaced_outlasts_the_change(hosted, monkeypatch, act, step):  # noqa: F811
+    """Someone else has the old one. The change comes between two steps of theirs, or has to wait until both are done."""
+    web, store, _, _ = hosted
+    place = access.pp if step == "verify_passphrase" else store
+    goes_on = getattr(place, step)
+    change = threading.Thread(target=consent.replace_passphrase,
+                              args=(store, "reader", {"new_passphrase": NEW, "new_passphrase_again": NEW}))
+
+    def meanwhile(*args, **more):
+        monkeypatch.setattr(place, step, goes_on)
+        change.start()
+        change.join(0.5)
+        return goes_on(*args, **more)
+
+    async with at_the_desk(web, store):
+        (_, form), (app, tokens) = await approve(web), await connect(web)
+        monkeypatch.setattr(place, step, meanwhile)
+        await {"a sign-in": lambda: attempt(web, ELSEWHERE, PASSPHRASE),
+               "an approval": lambda: approve(web),
+               "an assistant's first tokens": lambda: web.post("/token", data=form),
+               "an assistant's next tokens": lambda: renew(web, app, tokens.json()["refresh_token"])}[act]()
+        change.join()
+        with store._lock:
+            assert [store._conn.execute(f"SELECT count(*) FROM {left}").fetchone()[0]
+                    for left in ("tokens WHERE revoked = 0", "authorization_codes")] == [0, 0]
+        assert [await attempt(web, ELSEWHERE, secret) for secret in (PASSPHRASE, NEW)] == [200, 303]
+
+
 async def test_a_wrong_current_passphrase_counts_like_a_wrong_sign_in(hosted):  # noqa: F811
     web, store, _, _ = hosted
     async with at_the_desk(web, store) as reader:
@@ -104,6 +137,23 @@ async def test_a_new_passphrase_that_cannot_be_used_changes_nothing(hosted):  # 
             assert (await browser.get("/api/flags")).status_code == 200
         assert await attempt(web, ELSEWHERE, PASSPHRASE) == 303
         assert await use_code(web, given, NEW) == 303
+
+
+async def test_a_change_that_another_one_overtakes_says_that_the_current_passphrase_is_not_right(hosted, monkeypatch):  # noqa: F811
+    web, store, _, _ = hosted
+    use, late = store.redeem_invite, "a passphrase that came late"
+
+    def overtaken(**code):
+        monkeypatch.setattr(store, "redeem_invite", use)
+        consent.replace_passphrase(store, "reader", {"new_passphrase": NEW, "new_passphrase_again": NEW})
+        return use(**code)
+
+    async with at_the_desk(web, store) as reader:
+        monkeypatch.setattr(store, "redeem_invite", overtaken)                 # Another browser, between two steps of this one.
+        refused = await change(reader, new=late)
+        assert refused.status_code == 422 and refused.json()["error"]["message"] == "Your current passphrase is not right."
+        assert "set-cookie" not in refused.headers
+        assert [await attempt(web, ELSEWHERE, secret) for secret in (PASSPHRASE, late, NEW)] == [200, 200, 303]
 
 
 def test_nobody_comes_back_with_a_new_passphrase_after_being_shut_out(tmp_path):

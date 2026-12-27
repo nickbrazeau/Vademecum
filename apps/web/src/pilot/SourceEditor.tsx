@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { PhiWarning } from '../components/PhiWarning'
+import { asApiError } from '../lib/api'
 import { pairs } from '../lib/paste'
-import { isLocal, pilot, plainTitle, type Chunk, type DocumentDetail, type Draft, type Objective } from '../lib/pilot'
+import { isLocal, pilot, plainTitle, type Chunk, type DocumentDetail, type Draft, type Objective, type Publication } from '../lib/pilot'
 import { PasteField } from './PasteField'
-import { PageHeading, useAction } from './shared'
+import { PageHeading, Visibility, useAction } from './shared'
 
 const blank = () => ({ locator: '', body: '' })
 const licenses = {
@@ -11,12 +12,21 @@ const licenses = {
   open_license: 'Open license',
   public_domain: 'Public domain'
 }
-export function SourceEditor({ previous, goal, cancel, saved, savedEntries }: {
+
+/** The latest version of the source that already has the title of a draft. */
+async function namesake({ title, source_kind }: Draft) {
+  const name = plainTitle(title.trim()).toLowerCase()
+  return (await pilot.sources()).find(doc => doc.version === doc.latest_version && plainTitle(doc.title).toLowerCase() === name
+    && isLocal(doc.title) === (source_kind === 'local' || isLocal(title.trim())))
+}
+
+export function SourceEditor({ previous, goal, cancel, saved, savedEntries, open }: {
   previous?: DocumentDetail
   goal?: Objective
   cancel: () => void
   saved: (document: DocumentDetail) => void
   savedEntries: (documents: DocumentDetail[]) => void
+  open: (id: string) => void
 }) {
   const local = isLocal(previous?.title ?? '')
   const [draft, setDraft] = useState<Draft>(() => ({
@@ -34,8 +44,9 @@ export function SourceEditor({ previous, goal, cancel, saved, savedEntries }: {
   const { busy, run, alert } = useAction()
   const [position, setPosition] = useState(0)
   const [file, setFile] = useState<File | null>(null)
+  const [there, setThere] = useState<Publication>()
   const current = draft.chunks[position]!
-  const edit = (fields: Partial<Draft>) => setDraft(prev => ({ ...prev, ...fields }))
+  const edit = (fields: Partial<Draft>) => setDraft(prev => ({ ...prev, again: undefined, ...fields }))
   function change(fields: Partial<Chunk>) {
     edit({ chunks: draft.chunks.map((c, i) => i === position ? { ...c, ...fields } : c) })
   }
@@ -47,9 +58,22 @@ export function SourceEditor({ previous, goal, cancel, saved, savedEntries }: {
   const complete = several ? !pasted.problem : draft.title.trim() && !longTitle && incomplete === -1 && !tooLong
   const ready = draft.rights_confirmed && draft.attribution.trim() && complete
 
+  async function save() {
+    setThere(undefined)
+    if (several) return savedEntries(await pilot.stageEntries(draft, pasted.rows))
+    try {
+      saved(await pilot.stage(draft))
+    } catch (cause) {
+      const { code } = asApiError(cause)
+      if (code === 'removed_source') edit({ again: true })
+      if (code === 'title_taken' || code === 'version_changed') setThere(await namesake(draft).catch(() => undefined))
+      throw cause
+    }
+  }
+
   return <form autoComplete="off" className="stack" onSubmit={event => {
     event.preventDefault()
-    if (ready) void run(async () => several ? savedEntries(await pilot.stageEntries(draft, pasted.rows)) : saved(await pilot.stage(draft)))
+    if (ready) void run(save)
   }}>
     <div className="pilot-heading">
       <PageHeading>{previous ? 'Prepare a new version' : 'Add a source'}</PageHeading>
@@ -154,9 +178,16 @@ export function SourceEditor({ previous, goal, cancel, saved, savedEntries }: {
       </section>}
     </fieldset>
     {alert}
+    {there && <div className="pilot-heading">
+      <button type="button" className="pilot-link" onClick={() => open(there.id)}>{plainTitle(there.title)}</button>
+      <Visibility doc={there} />
+    </div>}
     <div className="pilot-heading">
-      <span className="muted small">A new source stays on hold. Once you activate it, its sections can be sent to a resident’s assistant.</span>
-      <button className="button primary" disabled={!ready || busy}>{busy ? 'Working…' : 'Save for review'}</button>
+      <span className="muted small">{previous
+        ? 'A new version stays on hold. Once you activate it, it replaces the one in use and withdraws every bundle that used that one.'
+        : 'A new source stays on hold. Once you activate it, its sections can be sent to a resident’s assistant.'}</span>
+      <button className="button primary" disabled={!ready || busy}>
+        {busy ? 'Working…' : draft.again && !several ? 'Add it again' : 'Save for review'}</button>
     </div>
   </form>
 }

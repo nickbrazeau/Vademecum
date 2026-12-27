@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { dayLabel } from '../lib/format'
-import { pilot, plainTitle, type Proposal, type Proposals } from '../lib/pilot'
+import { pilot, plainTitle, type Access, type Proposal, type Proposals } from '../lib/pilot'
 import { useLoad } from '../lib/useLoad'
 import { LocalTag, PageHeading, Pending, states, useAction, useNextRow } from './shared'
 
@@ -43,10 +43,15 @@ function Waiting({ item, open, reload }: { item: Proposals['waiting'][number]; o
 }
 
 /** Machine-written text offered to the library. No resident, question or time of day is shown. */
-export function NewMaterial({ open, loaded }: { open: Open; loaded: () => void }) {
+export function NewMaterial({ access, open, loaded }: { access: Access; open: Open; loaded: () => void }) {
   const { result, reload } = useLoad(pilot.proposals)
   const { heading, rows, gone } = useNextRow(result)
   useEffect(() => { if (result.state === 'ready') loaded() }, [result, loaded])  // The number in the navigation follows this list.
+  useEffect(() => {  // And this list follows the number, because a colleague or an assistant may have dealt with a note.
+    if (result.state !== 'ready' || access.waiting === undefined || access.waiting === result.value.counts.waiting) return
+    // Not while someone is about to press a button in it. The rows would move, and the press would decide about another note.
+    if (!rows.current?.querySelector('button:hover, button:focus')) reload()
+  }, [access])
   if (result.state !== 'ready') return <Pending result={result} reload={reload} />
   const { waiting, added, counts } = result.value
   const latest = (list: unknown[], all: number) => all > list.length && ` The latest ${list.length} are listed.`
@@ -61,8 +66,8 @@ export function NewMaterial({ open, loaded }: { open: Open; loaded: () => void }
     <div className="card">
       <h3 ref={heading} tabIndex={-1}>Waiting for review · {counts.waiting}</h3>
       <p className="small muted">Ask your own assistant to review new material, or decide here. It is never asked about
-        local practice or a text that faculty found sound. Those notes, and any it was unsure of, are left for you. A
-        staged text is listed below. It stays on hold until you open and activate it.{latest(waiting, counts.waiting)}</p>
+        local practice, a source that is out of use or a text that faculty found sound. Those notes, and any it was
+        unsure of, are left for you. A staged text is listed below. It stays on hold until you open and activate it.{latest(waiting, counts.waiting)}</p>
       {waiting.length === 0 && <p className="muted">Nothing is waiting.</p>}
       <ul className="list" ref={rows}>{waiting.map((item, row) => <Waiting key={item.id} item={item} open={open}
         reload={() => { gone.current = row; reload() }} />)}</ul>

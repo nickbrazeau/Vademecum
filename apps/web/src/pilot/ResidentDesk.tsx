@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { LiteratureSettings } from '../components/LiteratureSettings'
 import { Nav } from '../components/Nav'
 import { QuickFlagDialog } from '../components/QuickFlagDialog'
@@ -19,7 +19,7 @@ import { Masthead, useFocus } from './shared'
 /** What to say after a gap was cleared, on the page that lists it from now on. */
 const CLEARED = {
   arxive: 'Gap cleared. Topics appear here once all their flags are cleared.',
-  map: 'Gap cleared. It had no study bundle. You can reopen it here.'
+  map: 'Gap cleared. It had no finished study bundle. You can reopen it here.'
 }
 
 /** The button that cleared the gap is gone, so the message takes the focus. */
@@ -39,6 +39,14 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
   // A cleared gap whose bundle is read again, and the page to go back to.
   const [past, setPast] = useState<{ gap: PastGap; from: RouteName } | null>(null)
   const [cleared, setCleared] = useState<keyof typeof CLEARED | null>(null)
+  // A flag that was saved beside an open question, which stays there with its podcast.
+  const [beside, setBeside] = useState<string | null>(null)
+  useEffect(() => {
+    if (!beside) return
+    // Long enough to read. The line stays in view above the text of the bundle and covers some of it.
+    const timer = window.setTimeout(() => setBeside(null), 10_000)
+    return () => window.clearTimeout(timer)
+  }, [beside])
   const go = useCallback((view: RouteName) => {
     setSelected(null)
     setPast(null)
@@ -50,6 +58,19 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
     document.title = `${label} · Vademecum`
     return () => { document.title = 'Vademecum' }
   }, [label])
+
+  // A button that leads to another page goes with its own. The new page goes on at its heading, unless something on it has
+  // the focus. The first page takes none.
+  const main = useRef<HTMLElement>(null)
+  const first = useRef(true)
+  useEffect(() => {
+    if (!first.current && document.activeElement === document.body) {
+      const place = main.current!.querySelector('h2') ?? main.current!
+      place.tabIndex = -1
+      place.focus()
+    }
+    first.current = false
+  }, [current, selected, past])
 
   useEffect(() => {
     if (!inChat()) return
@@ -102,11 +123,13 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
       </Masthead>
       <Nav route={route} onNavigate={go} />
     </header>
-    <main id="main">
+    <div role="status" className="pilot-line">{beside &&
+      <p key={beside} className="pilot-callout">Flag saved. You will find it on Today with your open questions.</p>}</div>
+    <main id="main" ref={main}>
       {cleared && cleared === route && <Cleared>{CLEARED[cleared]}</Cleared>}
       {route === 'today' && <Today {...actions} access={access} settings={settings} archive={() => go('arxive')} />}
       {route === 'tutor' && <Tutor {...actions} settings={settings} selected={selected} past={past && past.gap}
-        back={() => past ? go(past.from) : setSelected(null)} cleared={read => leave(read ? 'arxive' : 'map')} />}
+        back={done => past ? go(past.from) : done ? go('map') : setSelected(null)} cleared={read => leave(read ? 'arxive' : 'map')} />}
       {route === 'map' && <Improvement {...actions} readAgain={readAgain} />}
       {route === 'arxive' && <ArXive reopen={review} readAgain={readAgain} />}
       {route === 'settings' && <div className="stack">
@@ -118,6 +141,10 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
       {route === 'sign-in' && <SignIn />}
     </main>
     {boxes.map(start => <QuickFlagDialog key={start} open={writing === start} hosted initialText={start} onClose={() => setWriting(null)}
-      onSaved={flag => { setBoxes(all => all.filter(text => text !== start)); review(flag) }} />)}
+      onSaved={flag => {
+        setBoxes(all => all.filter(text => text !== start))
+        if (route === 'tutor' && (past || selected)) setBeside(flag.id)
+        else review(flag)
+      }} />)}
   </>
 }

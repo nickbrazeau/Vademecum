@@ -40,31 +40,33 @@ def refile(db: sqlite3.Connection, before: flags.Flag, after: flags.Flag) -> Non
 
 
 def clear(db: sqlite3.Connection, flag: flags.Flag, bundle: str) -> dict:
-    """Clear an open gap and keep one receipt per question and bundle. Retries never inflate counts."""
+    """Clear a gap and keep one receipt per question and bundle. Retries never inflate counts."""
     key = _receipt(flag, bundle, 1)
     with transaction(db, immediate=True) as tx:
-        if flags.get_flag(tx, flag.id) != flag:
-            raise ConflictError("flag_changed", "This gap changed. Open it again before clearing it.")
-        tx.execute(
-            "INSERT INTO learning_events"
-            " (id, flag_id, event_type, outcome, created_at, source_chunk_id, source_revision, review_key)"
-            " VALUES (?, ?, 'review', 'completed', ?, ?, 1, ?)"
-            " ON CONFLICT(review_key) WHERE review_key IS NOT NULL DO NOTHING",
-            (new_id("evt"), flag.id, utc_now(), bundle, key),
-        )
+        now = flags.get_flag(tx, flag.id)
+        if now.status == "open":
+            if now != flag:
+                raise ConflictError("flag_changed", "This gap changed. Open it again before clearing it.")
+            tx.execute(
+                "INSERT INTO learning_events"
+                " (id, flag_id, event_type, outcome, created_at, source_chunk_id, source_revision, review_key)"
+                " VALUES (?, ?, 'review', 'completed', ?, ?, 1, ?)"
+                " ON CONFLICT(review_key) WHERE review_key IS NOT NULL DO NOTHING",
+                (new_id("evt"), flag.id, utc_now(), bundle, key),
+            )
+            flags.update_flag(tx, flag.id, status="addressed")
         row = tx.execute("SELECT id, created_at FROM learning_events WHERE review_key = ?", (key,)).fetchone()
-        flags.update_flag(tx, flag.id, status="addressed")
-        return {"id": row["id"], "reviewed_at": row["created_at"], "cleared": True}
+        return {"id": row["id"] if row else None, "reviewed_at": row["created_at"] if row else None, "cleared": True}
 
 
 def archive(db: sqlite3.Connection, in_use: Callable[[list[dict]], bool]) -> list[dict]:
     """Group by topic, falling back to the resident's words for an unfiled flag.
 
-    "DKA" and "Diabetic ketoacidosis" are one topic. An open gap under either
-    name keeps both out. `changed` says that a source of what was read for the
-    topic no longer holds. The entry then names that question, for the resident
-    to reopen, and comes first. A bundle that a newer one replaced is gone and
-    does not count.
+    "DKA" and "Diabetic ketoacidosis" are one topic. `changed` says that a
+    source of what was read for it no longer holds. The entry then names that
+    question, for the resident to reopen, and comes first. An open gap under
+    either name keeps out only a topic whose sources all hold. A bundle that a
+    newer one replaced is gone and does not count.
     """
     by_id = {flag.id: flag for flag in flags.list_flags(db)}
     labels = {f.id: f.topic or f.text for f in by_id.values()}
@@ -78,7 +80,7 @@ def archive(db: sqlite3.Connection, in_use: Callable[[list[dict]], bool]) -> lis
         " ORDER BY e.created_at DESC, e.id"
     ):
         flag = by_id.get(row["flag_id"])
-        if not flag or flag.status != "addressed" or keys[flag.id] in open_topics:
+        if not flag or flag.status != "addressed":
             continue
         # Editing the question cannot convert an old review into a review of a different topic.
         if row["review_key"] != _receipt(flag, row["source_chunk_id"], row["source_revision"]):
@@ -90,4 +92,5 @@ def archive(db: sqlite3.Connection, in_use: Callable[[list[dict]], bool]) -> lis
         entry["review_count"] += 1
         if row["handles"] and not entry["changed"] and not in_use(json.loads(row["handles"])):
             entry |= {"id": flag.id, "changed": True}
-    return sorted(entries.values(), key=lambda entry: not entry["changed"])
+    listed = [entry for topic, entry in entries.items() if entry["changed"] or topic not in open_topics]
+    return sorted(listed, key=lambda entry: not entry["changed"])

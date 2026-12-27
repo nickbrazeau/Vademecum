@@ -41,6 +41,7 @@ class Refused(HTTPException):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(status.HTTP_403_FORBIDDEN, message)
         self.code = code
+        self.about: dict = {}  # Whom to ask, where the first screen tells someone to.
 
 
 def _correlation_id(request: Request) -> str | None:
@@ -155,11 +156,9 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     async def _http(request: Request, exc: HTTPException) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content=_body(getattr(exc, "code", "error"), str(exc.detail), request),
-            headers=getattr(exc, "headers", None),
-        )
+        content = _body(getattr(exc, "code", "error"), str(exc.detail), request)
+        content["error"] |= getattr(exc, "about", {})
+        return JSONResponse(status_code=exc.status_code, content=content, headers=getattr(exc, "headers", None))
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
@@ -170,4 +169,6 @@ def install(app: FastAPI) -> None:
                 "Something went wrong on this machine. The correlation id matches the local log line.",
                 request,
             ),
+            # The server hangs up after this anyway. Told so, the gateway does not send the next request into the same connection.
+            headers={"Connection": "close"},
         )

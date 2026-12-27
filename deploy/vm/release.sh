@@ -63,7 +63,7 @@ if [ -n "$before" ]; then
   systemd-run --quiet --pipe --wait --collect --uid=vademecum -p "EnvironmentFile=$machine/etc/vademecum/vademecum.env" \
     -p UMask=0077 -p PrivateTmp=yes -p NoNewPrivileges=yes -p IPAddressDeny=any -p IPAddressAllow=localhost \
     -p "InaccessiblePaths=-/run/dbus -/run/systemd/resolve $machine/var/lib/vademecum" \
-    /usr/bin/python3 -I "$root/bin/backup.py" test "$copy" "$new/venv/bin/python" || stay "it did not open everyone's records in that copy"
+    /usr/bin/python3 -I "$root/bin/backup.py" test "$copy" "$new/venv/bin/python" || stay "the check on that copy failed"
 fi
 ln -sfn "$new" "$root/current"
 systemctl restart vademecum-api vademecum-gateway || true

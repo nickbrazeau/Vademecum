@@ -15,12 +15,13 @@ export function dayLabel(value: string): string {
   return when.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
-/** A date and time, for things that happen more than once a day. */
+/** A date and time, for things that happen more than once a day. The year stands with any that is not from this one. */
 export function momentLabel(value: string | null): string {
   if (!value) return 'not yet'
   const when = new Date(value)
   if (Number.isNaN(when.getTime())) return value
   return when.toLocaleString(undefined, {
+    year: when.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
     month: 'short',
     day: 'numeric',
     hour: 'numeric',

@@ -1,5 +1,6 @@
 """One person's damaged file holds up nobody else, and a copy without it looks complete nowhere."""
 
+import asyncio
 import json
 import os
 import re
@@ -10,7 +11,9 @@ import time
 from contextlib import closing
 
 import pytest
-from vademecum.db import COMMON_DATABASE_FILENAME
+from vademecum.config import Settings
+from vademecum.db import COMMON_DATABASE_FILENAME, connect
+from vademecum.tenancy import Workspaces
 from vademecum_mcp.auth import pages
 
 from deploy.vm.tests.stand_in import founded, nothing_real, stamp, vm, write  # noqa: F401
@@ -38,6 +41,12 @@ def broken_reference(vm, handle: str) -> None:
         db.executescript("CREATE TABLE one (id PRIMARY KEY); CREATE TABLE two (one REFERENCES one); INSERT INTO two VALUES (7)")
 
 
+def gone_from_an_open_desk(vm, handle: str) -> None:
+    """The next request then makes a new file, without a single table in it."""
+    own(vm, handle).unlink()
+    connect(own(vm, handle)).close()
+
+
 DAMAGE = {
     "no database": lambda vm, handle: own(vm, handle).write_bytes(GARBAGE),
     "cut short": cut,
@@ -46,12 +55,23 @@ DAMAGE = {
     "a file that cannot be read": lambda vm, handle: own(vm, handle).chmod(0),
     "a folder that cannot be read": lambda vm, handle: folder(vm, handle).chmod(0),
     "a file that is gone": lambda vm, handle: own(vm, handle).unlink(),
+    "a file that is gone from an open desk": gone_from_an_open_desk,
 }
+LOST = pytest.mark.parametrize("how", ["cut to nothing", "a file that is gone", "a file that is gone from an open desk"])
 
 
 def damaged(vm, *handles: str, how: str = "no database") -> None:
     for handle in handles:
         DAMAGE[how](vm, handle)
+
+
+def visits(vm, handle: str) -> None:
+    """What the API does at someone's first request after it was started."""
+    async def one() -> None:
+        desks = Workspaces(Settings(), open_services=lambda _: None)
+        await desks.get(vm.accounts[handle])
+        await desks.aclose()
+    asyncio.run(one())
 
 
 def about(copy) -> dict:
@@ -96,17 +116,47 @@ def test_a_complete_copy_says_nothing_of_the_kind(vm, capsys):
     assert "without" not in copy.name and not capsys.readouterr().err and about(copy)["damaged"] == []
 
 
-@pytest.mark.parametrize("name", [COMMON_DATABASE_FILENAME, "mcp/access.sqlite3"])
+SHARED = pytest.mark.parametrize("name", [COMMON_DATABASE_FILENAME, "mcp/access.sqlite3"])
+
+
+def refused(vm, name: str) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        vm.backup.main(["make"])
+    assert str(stopped.value) == f"{name.rpartition('/')[2]} is gone, damaged or cannot be read. Nothing was copied."
+
+
+@SHARED
 def test_what_everyone_needs_is_never_left_out(vm, name):
     damaged(vm, "reader")
     for spoilt in (GARBAGE, b""):
         (vm.data / name).write_bytes(spoilt)
-        with pytest.raises(SystemExit, match=rf"^{re.escape(name.rpartition('/')[2])} is damaged or cannot be read\. Nothing was copied\.$"):
-            vm.backup.main(["make"])
+        refused(vm, name)
+    (vm.data / name).unlink()
+    refused(vm, name)
     assert not list(vm.copies.iterdir())
     with pytest.raises(host.Stop, match="could not make a copy. Look with: limactl shell vademecum sudo journalctl -u vademecum-backup"):
         host.main(["backup"])
     assert not list(host.BACKUPS.glob("*.sealed"))
+
+
+@SHARED
+def test_what_everyone_needs_is_missed_before_anyone_has_a_desk(vm, name):
+    shutil.rmtree(vm.data / "learners")
+    last = vm.copy(hours=-1)
+    (vm.data / name).unlink()
+    refused(vm, name)
+    assert [file.name for file in vm.copies.iterdir()] == [last]
+
+
+@SHARED
+def test_a_first_start_that_did_not_get_far_stops_no_copy(vm, name):
+    """One of the two is not there yet. Nobody has a desk, and no copy ever had it."""
+    shutil.rmtree(vm.data / "learners")
+    (vm.data / name).unlink()
+    for hours in (1, 2):
+        vm.backup.now = lambda hours=hours: stamp(hours=hours)
+        assert vm.backup.main(["make"]) == 0
+    assert [len(about(file)["files"]) for file in vm.copies.iterdir()] == [1, 1]
 
 
 def test_a_full_disk_is_nobodys_damaged_file(vm, monkeypatch):
@@ -173,6 +223,7 @@ def test_the_last_sound_version_of_a_damaged_file_stays_in_every_place(vm):
     # The last with the reader's records and the last with those of the second. The others have gone by the usual rule.
     for place in (vm.copies, host.BACKUPS, disk):
         assert kept(place) == [50, 30, 3, 2, 1], place
+    assert own(vm, "reader").read_bytes() == own(vm, "second").read_bytes() == GARBAGE       # What is left of them is not touched.
     for name, days in (("reader", 50), ("second", 30)):
         copy, = (file for file in vm.copies.iterdir() if round(host.age(file.name)) == days)
         assert name in whose(vm, copy)
@@ -194,6 +245,62 @@ def test_a_copy_that_cannot_be_opened_holds_nobody_back_and_is_not_counted_on(vm
         file = host.BACKUPS / f"vademecum-{stamp(days=-days)}.tar.gz.sealed"
         file.write_bytes(good.read_bytes()[:-1] if days == 40 else host.seal(os.urandom(32), file.name.removesuffix(".sealed"), b"x"))
         (vm.copies / file.name.removesuffix(".sealed")).write_bytes(b"cut")
+    damaged(vm, "reader")
+    for days in (3, 2, 1):
+        made(vm, days)
+    assert kept(host.BACKUPS) == kept(vm.copies) == [50, 3, 2, 1]
+
+
+@LOST
+def test_nobody_begins_an_empty_desk_where_records_were_lost(vm, how):
+    """The next copies would be complete, and the last one with the records would go after two weeks."""
+    made(vm, 20)
+    damaged(vm, "reader", how=how)
+    made(vm, 19)
+    with pytest.raises(sqlite3.DatabaseError):
+        visits(vm, "reader")
+    for days in (18, 3, 2, 1):
+        made(vm, days)
+    assert kept(vm.copies) == kept(host.BACKUPS) == [20, 3, 2, 1]
+    assert vm.backup.without(host.newest_inside()) == 1 and vm.words("second") == "the words of second"
+
+
+def test_whoever_is_only_beginning_is_not_kept_out(vm):
+    """No database yet in the folder of someone new, and of someone who deleted everything a moment ago."""
+    vm.copy(hours=-1)
+    owner_deletes(vm, "reader")
+    for handle in ("reader", "newcomer"):
+        folder(vm, handle).mkdir()
+    vm.copy()
+    for handle in ("reader", "newcomer"):
+        visits(vm, handle)
+    assert later_copy(vm) == []
+    own(vm, "reader").unlink()                  # What they began since is in that copy. Now this is a loss.
+    vm.copy(hours=2)
+    with pytest.raises(sqlite3.DatabaseError):
+        visits(vm, "reader")
+
+
+def test_whoever_deletes_what_is_left_meanwhile_stops_no_copy(vm, monkeypatch):
+    held, _ = vm.backup.held_before, vm.copy(hours=-1)
+
+    def meanwhile(name):
+        found = held(name)
+        owner_deletes(vm, "reader")
+        return found
+
+    monkeypatch.setattr(vm.backup, "held_before", meanwhile)
+    damaged(vm, "reader", how="cut to nothing")
+    vm.backup.main(["make"])
+    assert not folder(vm, "reader").exists() and later_copy(vm) == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="the administrator can read everything")
+def test_an_older_copy_that_cannot_be_read_stops_no_new_one(vm):
+    for days in (50, 40):
+        made(vm, days)
+    for place in (vm.copies, host.BACKUPS):
+        max(place.glob("vademecum-*")).chmod(0)
     damaged(vm, "reader")
     for days in (3, 2, 1):
         made(vm, days)
@@ -246,6 +353,28 @@ def test_the_proof_counts_what_a_copy_lacks(vm, capsys):
     assert all(line.endswith("It lacks the records of 2 people, which were damaged when it was made.") for line in (here, there))
 
 
+def test_the_proof_also_fails_when_only_the_copy_in_the_machine_lacks_someone(vm):
+    assert host.main(["backup"]) == 0           # The newest on this Mac is complete.
+    damaged(vm, "reader")
+    vm.backup.now = lambda: stamp(hours=1)
+    assert host.main(["backup", "--test"]) == 1
+
+
+def test_a_second_place_does_not_make_a_copy_complete(vm, capsys):
+    disk = host.BACKUPS.parent / "disk"
+    disk.mkdir(parents=True)
+    damaged(vm, "reader")
+    assert host.main(["backup", "--also", str(disk)]) == 1
+    assert f"The same copy is in {disk}." in capsys.readouterr().out and len(list(disk.glob("*-without-1.tar.gz.sealed"))) == 1
+
+
+def test_a_copy_that_failed_after_it_was_written_is_not_counted_on(vm, monkeypatch):
+    monkeypatch.setattr(vm.backup, "prune", lambda: 1 / 0)
+    with pytest.raises(host.Stop, match="could not make a copy"):
+        host.main(["backup"])
+    assert len(list(vm.copies.glob("vademecum-*"))) == 1 and not list(host.BACKUPS.glob("*.sealed"))
+
+
 def test_an_old_code_of_the_nightly_copy_is_not_taken_for_this_one(vm):
     damaged(vm, "reader")
     vm.copy(hours=-1)
@@ -267,7 +396,8 @@ def test_a_removal_says_when_a_copy_stays_longer_than_its_date(vm, capsys):
     assert host.main(["remove", "newcomer"]) == 0
     assert "someone's records are damaged, the last copy with those stays longer than that." in capsys.readouterr().out
     told = " ".join(pages.what_is_kept("", "").body.decode().split())
-    assert "If someone's records are damaged, the last good copy of them is kept until that is settled, however old it is." in told
+    assert ("If someone's records are damaged, the last good copy of them is kept until that is settled, however old it is. "
+            "What you deleted after it was made stays in it just as long.") in told
 
 
 # --- a restore --------------------------------------------------------------------------------
@@ -317,6 +447,14 @@ def test_where_nothing_is_left_of_them_nobody_finds_an_empty_desk(vm):
     assert later_copy(vm) == [f"learners/{vm.accounts['reader']}/vademecum.sqlite3"]
 
 
+@LOST
+def test_a_restore_leaves_no_empty_desk_either(vm, how):
+    damaged(vm, "reader", how=how)              # No copy in the machine ever held them. One elsewhere may.
+    assert restored(vm, vm.copy(hours=-1)) == 0
+    with pytest.raises(sqlite3.DatabaseError):
+        visits(vm, "reader")
+
+
 @pytest.mark.parametrize("leaves", [lambda vm: owner_deletes(vm, "reader"), lambda vm: operator("remove", "--handle", "reader")])
 def test_whoever_left_since_leaves_no_place_behind(vm, leaves):
     damaged(vm, "reader")
@@ -324,6 +462,27 @@ def test_whoever_left_since_leaves_no_place_behind(vm, leaves):
     leaves(vm)
     assert restored(vm, name) == 0
     assert not folder(vm, "reader").exists() and later_copy(vm) == []
+
+
+def test_whoever_began_anew_since_keeps_what_is_here(vm, capsys):
+    damaged(vm, "reader")
+    name = vm.copy(hours=-1)
+    owner_deletes(vm, "reader")
+    write(vm.data, vm.accounts["reader"], "begun anew")
+    assert restored(vm, name) == 0
+    said = capsys.readouterr().out
+    assert "Whatever is here of them stays in use." in said and "deletions (1)" in said
+    assert vm.words("reader") == "begun anew" and later_copy(vm) == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="the administrator can read everything")
+def test_a_folder_that_cannot_be_read_goes_with_what_was_put_aside(vm):
+    """Otherwise every nightly copy would end with that fault from then on, and no release could be installed."""
+    damaged(vm, "reader", how="a folder that cannot be read")
+    assert restored(vm, vm.copy(hours=-1)) == 0
+    aside, = vm.copies.glob("replaced-*")
+    os.utime(aside, (time.time() - 15 * 86400,) * 2)
+    assert vm.backup.main(["make"]) == vm.backup.LEFT_OUT and not aside.exists()
 
 
 def test_a_restore_from_this_mac_takes_a_copy_that_is_not_complete(vm, capsys):

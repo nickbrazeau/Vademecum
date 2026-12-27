@@ -2,7 +2,8 @@
 
 150 residents use the desk, twelve of them with an assistant as well. Both services stop and start again, a copy is
 made while residents write, three people leave, and the copy is restored. All of it stays on this computer, in one
-temporary folder. The times are observations for this computer. Only correctness determines pass or fail.
+temporary folder. The times are observations for this computer. Only correctness determines pass or fail, as long as
+every request is answered within a minute.
 """
 
 from __future__ import annotations
@@ -42,16 +43,17 @@ from scripts.pilot_demo import (
     Unmet,
     assistant_builds,
     listeners,
+    longest,
     publish,
     require,
     seed,
     services,
-    written,
 )
 
 AT_ONCE = 12
 TURNS = 80                                       # Of a podcast of 20 minutes, the longest there is.
-LINES = ["S1", "S2", "C1", "C2", "C3", *(f"P{n}" for n in range(1, 2 * TURNS + 1))]
+# Every line of the longest bundle: its statements, its cards and its podcast.
+LINES = [f"{kind}{n}" for kind, last in (("S", 16), ("C", 12), ("P", 2 * TURNS)) for n in range(1, last + 1)]
 # "Feedback" alone stands in all 10,000 workshop passages, and a build compares every passage that has the word.
 ASKED = ["recall", "recall before feedback", "retrieval practice", "self testing", "study habits"]
 CLOSED = ("/api/flags", "/api/pilot/gaps?page=0", "/api/learning-plan", "/api/learner-profile", "/api/arxive")
@@ -87,12 +89,18 @@ class Year:
     def everyone(self) -> list[Account]:
         return [*self.residents, self.visitor]
 
+    def others(self) -> tuple[list[Account], list[Assistant]]:
+        """Everyone who has not left, and their assistants."""
+        here = [account for account in self.everyone() if account not in self.left]
+        return here, [app for account, app in self.assistants.items() if account in here]
+
 
 # --- the parts -----------------------------------------------------------------------------
 
 
 def residents(year: Year) -> str:
     """Everyone flags a gap, builds, reads and clears it, and meets nothing of anyone else's."""
+    year.start("records")                        # Here, so that a failed start names a part as well.
     demo = year.demo
     year.directors = [seed(demo), seed(demo, "south")]
     year.residents = [demo.enroll("north", f"resident-{n:03d}") for n in range(150)]
@@ -219,11 +227,18 @@ def assistants(year: Year) -> str:
             app.gaps.append(flag["id"])
         own_gaps(app)
         first, second, third = app.gaps
-        app.write(first, written(app.read(first, ASKED), TURNS))
-        changed = app.call("submit_gap_bundle_check", flag_id=first, turn=app.check(first, LINES), corrections=[CORRECTION], missing=[])
-        require(changed["status"] == "needs_check", "a corrected line is not shown before it was read again")
+        bundle = longest(app.read(first, ASKED), TURNS)
+        app.write(first, bundle)
+        saved = records(year, app.account)
+        app.call("submit_gap_bundle", flag_id=first, **bundle)
+        require(records(year, app.account) == saved, "a bundle whose reply was lost is not built a second time")
+        answer = {"flag_id": first, "turn": app.check(first, LINES), "corrections": [CORRECTION], "missing": []}
+        require(app.call("submit_gap_bundle_check", **answer)["status"] == "needs_check",
+                "a corrected line is not shown before it was read again")
+        # An app that got no reply sends them again, is told that they were taken, and starts the check again.
+        require(not app.use("submit_gap_bundle_check", **answer)[0], "corrections are taken once")
         app.answer(first, app.check(first, ["S1", "C3"]))
-        app.write(third, written(app.read(third, ASKED), TURNS))
+        app.write(third, longest(app.read(third, ASKED), TURNS))
         return app.read(second, ASKED), app.check(third, LINES)
 
     at_once(Assistant.connect, apps)
@@ -253,7 +268,7 @@ def restart(year: Year) -> str:
         own_gaps(app)
         (_, second, third), (texts, turn) = app.gaps, half_done
         app.answer(third, turn)
-        app.write(second, written(texts, TURNS))
+        app.write(second, longest(texts, TURNS))
         app.answer(second, app.check(second, LINES))
         app.renew()
 
@@ -306,7 +321,7 @@ def leave(year: Year) -> str:
     """One whose access ends, one who deletes everything, and one whom the operator removes. The others notice nothing."""
     demo, folder = year.demo, year.folder / "records"
     year.left = ended, deleted, removed = list(year.assistants)[:3]
-    others = [account for account in year.everyone() if account not in year.left]
+    others, apps = year.others()
     before = dict(zip(others, at_once(lambda account: records(year, account), others), strict=True))
     require(all(traces(folder, account) == {"learners", "mcp"} for account in year.left), "a resident's records and sign-in are found")
 
@@ -314,9 +329,17 @@ def leave(year: Year) -> str:
     require(shut_out(year, ended), "whoever has left is signed out at once, in the browser and in their assistant")
     with demo.desk(ended) as desk:
         require(desk.get("/api/pilot/access").json()["ended"], "the desk says that the access has ended")
-        for reply in (desk.post("/api/flags", json={"text": "One more"}), *map(desk.get, CLOSED)):
-            require(reply.status_code == 403 and reply.json()["error"]["code"] == "access_ended",
-                    "whoever has left can only download and delete")
+        app = year.assistants[ended]
+        gap = {"flag_id": app.gaps[0]}
+        path = f"/api/flags/{app.gaps[0]}/bundle"
+        refused = [desk.post("/api/flags", json={"text": "One more"}), desk.post(path + "/start", json={"words": ASKED}),
+                   *map(desk.get, (path, *CLOSED))]
+        require(all(reply.status_code == 403 and reply.json()["error"]["code"] == "access_ended" for reply in refused),
+                "whoever has left can only download and delete")
+        app.sign_in()
+        for tool, more in {"list_flags": {}, "get_gap_bundle": gap, "build_gap_bundle": {**gap, "words": ASKED}}.items():
+            done, said = app.use(tool, **more)
+            require(not done and said.endswith(refused[0].json()["error"]["message"]), "whoever has left gets nothing through an assistant")
         page = desk.get("/api/workspace/export?format=page").raise_for_status().text
         require(records(year, ended) == year.kept[ended] and ended.handle in page, "whoever has left can download all of it")
     erase(year, ended)
@@ -331,8 +354,10 @@ def leave(year: Year) -> str:
 
     after = dict(zip(others, at_once(lambda account: records(year, account), others), strict=True))
     require(after == before and shelves(year) == year.sources, "the others and the library are as before, without a new sign-in")
+    at_once(own_gaps, apps)
+    at_once(Assistant.renew, apps)
     return ("One whose access ended, one who deleted everything and one who was removed. "
-            f"{len(others)} others kept their sign-in and every record.")
+            f"{len(others)} others and {len(apps)} assistants stayed signed in, and no record of theirs changed.")
 
 
 def restored(year: Year) -> str:
@@ -342,7 +367,8 @@ def restored(year: Year) -> str:
     shutil.copytree(year.folder / "records", folder)     # What a restore on the machine finds, with the marks of who left.
     year.copies.DATA = folder
     with redirect_stdout(StringIO()):
-        year.copies.restore(year.copies.copies()[-1])
+        for _ in range(2):                               # The second one has to know as well who left since the copy.
+            year.copies.restore(year.copies.copies()[-1])
     year.start("restored")
     everyone = [*year.directors, *year.everyone()]
     require(all(at_once(lambda account: shut_out(year, account), everyone)), "a restore signs everyone out")
@@ -363,7 +389,7 @@ def restored(year: Year) -> str:
                         "every bundle opens")
             return len(found["gap_bundles"])
 
-    others = [account for account in year.everyone() if account not in year.left]
+    others, apps = year.others()
     opened = sum(at_once(come_back, others))
     for director in year.directors:
         with year.demo.desk(director):
@@ -372,7 +398,6 @@ def restored(year: Year) -> str:
     require([traces(folder, account) for account in year.left] == [{"mcp"}, {"mcp"}, set()],
             "a restore does not bring back what was deleted since the copy")
     gone(year)
-    apps = [app for account, app in year.assistants.items() if account in others]
     at_once(Assistant.sign_in, apps)             # The copy knows them. Nobody has to add Vademecum to an app again.
     at_once(own_gaps, apps)
     year.stop()
@@ -483,6 +508,8 @@ def expected(error: BaseException) -> str:
         return str(error)
     if isinstance(error, SystemExit):            # The program for copies says in its own words why it stops.
         kind = f'"{error}"'
+    elif isinstance(error, httpx.TimeoutException):
+        kind = "wait of over a minute (this computer may be too busy)"
     else:
         kind = f"status {error.response.status_code}" if isinstance(error, httpx.HTTPStatusError) else type(error).__name__
     place = [step for step in traceback.extract_tb(error.__traceback__) if Path(step.filename).parent.name == "scripts"][-1]
@@ -510,7 +537,6 @@ def rehearse() -> None:
             "VADEMECUM_DATA_DIR": str(folder / "records"), "VADEMECUM_TENANCY": "multi", "VADEMECUM_MODEL_PROVIDER": "host",
             "VADEMECUM_PILOT_ENABLED": "true", "VADEMECUM_SETTINGS_FILE": str(folder / "none")})
         year = Year(folder, pair, web, hosted_copies(folder), running)
-        year.start("records")
         for name, work in (("Residents", residents), ("Library", library), ("Assistants", assistants), ("Restart", restart),
                            ("Copy", copy), ("People who leave", leave), ("Restored copy", restored)):
             part(name, work, year)

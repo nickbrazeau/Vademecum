@@ -15,11 +15,14 @@ export function Entries({ saved, back }: { saved: DocumentDetail[]; back: () => 
     setBusy(true)
     const problems: Record<string, string> = {}
     for (const doc of chosen) {
+      const show = (active: DocumentDetail) => setDocs(now => now.map(other => other.id === doc.id ? active : other))
       try {
-        const active = await pilot.change(doc, 'active')
-        setDocs(now => now.map(other => other.id === doc.id ? active : other))
+        show(await pilot.change(doc, 'active'))
       } catch (cause) {
-        problems[doc.id] = problem(asApiError(cause))
+        // Only the answer may have been lost. A hold that a colleague set meanwhile is not taken over, or the next press would undo it.
+        const now = await pilot.source(doc.id).catch(() => doc)
+        if (now.status === 'active') show(now)
+        else problems[doc.id] = problem(asApiError(cause))
       }
     }
     setFailed(problems)
@@ -27,7 +30,8 @@ export function Entries({ saved, back }: { saved: DocumentDetail[]; back: () => 
   }
   return <div className="stack">
     <div className="pilot-heading"><PageHeading>{docs.length === 1 ? '1 entry' : `${docs.length} entries`} saved on hold</PageHeading></div>
-    <p className="pilot-lead">Read each entry here and activate them together. In the library you can only activate one at a time.</p>
+    <p className="pilot-lead">Read each entry here and activate them together. You cannot open this page again once you leave it, and in the
+      library you can only activate one at a time.</p>
     <p className="muted small">Attribution · {docs[0]!.attribution}</p>
     {docs.map(doc => <article className="card pilot-passage" key={doc.id}>
       <div className="pilot-heading"><h3>{plainTitle(doc.title)}</h3><Visibility doc={doc} /></div>

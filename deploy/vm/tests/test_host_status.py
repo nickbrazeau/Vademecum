@@ -68,6 +68,8 @@ FAULTS = {
     "no copy here": (lambda vm: [file.unlink() for file in host.BACKUPS.iterdir()], "This Mac has no copy from the last eight days", "backup"),
     "full machine": (lambda vm: vm.says.update({"df -B1": f"Avail\n{2 * 1024**3 - 1}"}), "The machine's own disk is nearly full", "stop"),
     "library left": (lambda vm: (vm.data / transfer.BEFORE.name).touch(), "left the previous library behind", None),
+    "other programs": (lambda vm: vm.says.update({"cat /opt/vademecum/bin/backup.py": "an older one"}),
+                       "of another version than this folder", "deploy"),
     "old release": (lambda vm: vm.says.update({"current/RELEASE": f"{stamp(days=-61)}-abc1234"}), "more than 60 days old", "lock"),
     "cut-off restore": (lambda vm: (vm.data / ".restored").touch(), "A restore is not finished", "start"),
     "blocked traffic": (lambda vm: vm.says.update({"journalctl -k": "4"}), "tried to reach the internet 4 times", "offline"),

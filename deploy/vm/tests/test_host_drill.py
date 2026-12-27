@@ -21,7 +21,7 @@ STEPS = [step.version for step in discover(migrations_dir())]
 
 @pytest.fixture
 def drill(backup, tmp_path, monkeypatch):  # noqa: F811
-    """The machine's copies, with someone whose records an older release made. That the API starts is tested in test_host.py."""
+    """The machine's copies, with someone whose records an older release made. That both services start is tested in test_host.py."""
     monkeypatch.setattr(backup, "serves", lambda *_: True)
     older = tmp_path / "older"
     older.mkdir()
@@ -85,13 +85,30 @@ for file in "$VADEMECUM_DATA_DIR"/learners/lrn_*/vademecum.sqlite3; do echo spoi
 
 @pytest.mark.parametrize(("program", "reason"), [
     ("exit 1", "cannot open the sign-ins in this copy"),
-    ('[ "$1" != -c ]', "could not go through the residents' databases"),
+    ('[ "$1" != -c ] || { echo "the words of a resident" >&2; exit 1; }', "could not go through the residents' databases"),
 ])
-def test_a_release_that_does_not_get_that_far_says_where_it_stopped(drill, tmp_path, program, reason):
+def test_a_release_that_does_not_get_that_far_says_where_it_stopped(drill, tmp_path, capsys, program, reason):
     copy = drill.make()
-    with pytest.raises(SystemExit, match=reason):
+    with pytest.raises(SystemExit, match=reason) as stopped:
         drill.main(["test", copy.name, release(tmp_path, program)])
     assert list(drill.COPIES.iterdir()) == [copy]
+    assert "words" not in capsys.readouterr().err + str(stopped.value)       # Their databases were open by then.
+
+
+@pytest.mark.parametrize(("program", "reason"), [
+    ("-m vademecum_mcp revoke-all", "cannot open the sign-ins in this copy"),
+    ("-m vademecum", "the API did not start on them"),
+    ("-m vademecum_mcp serve --http", "the gateway did not start on them"),
+])
+def test_what_a_program_that_does_not_start_said_last_is_passed_on(backup, tmp_path, capsys, program, reason):  # noqa: F811
+    """Such as the name of a missing package. No resident's database is open at any of these points."""
+    copy = backup.make()
+    fails = release(tmp_path, f"""[ "$*" = "{program}" ] || exec '{sys.executable}' "$@"
+for number in $(seq 30); do printf 'line %s \\377\\n' $number >&2; done
+echo "No module named 'something'" >&2; exit 1""")
+    with pytest.raises(SystemExit, match=reason):
+        backup.main(["test", copy.name, fails])
+    assert capsys.readouterr().err.splitlines() == [*(f"line {number} \ufffd" for number in range(12, 31)), "No module named 'something'"]
 
 
 @pytest.mark.parametrize("word", ["test", "restore"])

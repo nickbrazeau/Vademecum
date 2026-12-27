@@ -220,6 +220,27 @@ def test_a_note_from_before_sections_were_kept_comes_with_its_source_in_order(pi
     assert waiting["beside"] == {"document_id": doc["id"], "title": "Trial design", "chunk_index": None}
 
 
+def test_a_note_is_judged_beside_the_text_in_use_now_and_never_without_one(pilot, common):
+    """A director rewrites a text as soon as they see it is out of date. The note about the old one still waits."""
+    first = publish(pilot, title="Trial design")
+    dispute(common, first, 0)
+    second = publish(pilot, title="Trial design", replaces_id=first["id"], chunks=sections(NOTE))
+    assert beside(common)[0] == {"title": "Trial design", "text": NOTE, "already_added": []}
+    # An answer from an assistant that read what stood there before is not taken.
+    accept = lambda batch: ask(
+        pilot, "proposals/review", {"turn": batch["turn"], "verdicts": [{"handle": "P1", "verdict": "accept"}]}).json()["error"]["message"]
+    batch = beside(common)[1]
+    third = publish(pilot, title="Trial design", replaces_id=second["id"], chunks=sections(NOTE, "Follow-up lasts a year."))
+    assert accept(batch) == "The queue changed. Start the review again."
+    read_with, batch = beside(common)
+    assert read_with["text"] == f"{NOTE}\n\nFollow-up lasts a year."
+    visibility(pilot, third, "held")
+    assert accept(batch) == "The queue changed. Start the review again." and material(pilot)["added"] == []
+    # Nothing stands beside it any more, so a person decides.
+    assert ask(pilot, "proposals/review/start", {}).json() == {"status": "empty", "waiting_for_the_director": 1}
+    assert [(item["body"], item["unsure"]) for item in material(pilot)["waiting"]] == [(NOTE, 1)]
+
+
 def test_a_batch_with_long_sources_is_no_longer_than_what_the_assistant_sees(pilot, common):
     """A Greek letter takes two bytes, and the limit is one of bytes."""
     doc = publish(pilot, title="Trial design", chunks=sections("Η τυφλοποίηση κρύβει τη θεραπεία. " * 340))
@@ -394,6 +415,20 @@ def test_a_serious_fault_also_takes_the_same_text_out_of_use_under_a_later_versi
     assert judge(pilot, first, "serious_fault").json()["status"] == "superseded"
     now = ask(pilot, "sources/" + again["id"], None, method="GET").json()
     assert (now["status"], now["reading"]["verdict"]) == ("held", "serious_fault")
+
+
+def test_a_serious_fault_follows_the_words_to_a_version_with_another_credit_and_leaves_other_words_in_use(pilot):
+    first = publish(pilot, title="Trial design")
+    draw(pilot)
+    second = publish(pilot, title="Trial design", replaces_id=first["id"], attribution="Edition 2")
+    flag = make_flag(pilot, "allocation concealment", topic=None)
+    ready_bundle(pilot, flag)
+    judge(pilot, {"id": samples(pilot)[0]["unread"][0]["document_id"]}, "serious_fault")  # The sample leads to the first one.
+    assert opened(pilot, second).json()["status"] == "held" and read(pilot, flag) == {"status": "outdated"}
+    publish(pilot, title="Trial design", replaces_id=second["id"], chunks=sections(NOTE))
+    judge(pilot, first, "serious_fault")
+    in_use = [doc["version"] for doc in ask(pilot, "sources", None, method="GET").json() if doc["status"] == "active"]
+    assert in_use == [3]
 
 
 @pytest.mark.parametrize(("faults", "texts", "at_most"), [
@@ -601,7 +636,7 @@ def test_a_director_and_no_resident_learns_how_many_notes_wait_and_nothing_else_
     first, second, _ = material(pilot)["waiting"]
     for item, action in ((first, "stage"), (second, "dismiss")):
         ask(pilot, "proposals/" + item["id"], {"action": action})
-    assert profile("faculty")["waiting"] == 1
+    assert profile("faculty")["waiting"] == material(pilot)["counts"]["waiting"] == 1  # The desk loads the list again if they differ.
 
 
 def test_a_note_about_a_text_found_sound_waits_for_the_director_whether_it_came_before_or_after(pilot, common):
@@ -651,7 +686,7 @@ def test_going_back_to_a_text_that_was_found_sound_protects_it_again(pilot, comm
     publish(pilot, title="Trial design", replaces_id=second["id"])
     late = ask(pilot, "proposals/review", {"turn": open_turn, "verdicts": [{"handle": "P1", "verdict": "accept"}]})
     assert late.json()["error"]["code"] == "material_changed" and material(pilot)["added"] == []
-    assert ask(pilot, "proposals/review/start", {}).json() == {"status": "empty"}
+    assert ask(pilot, "proposals/review/start", {}).json() == {"status": "empty", "waiting_for_the_director": 1}
 
 
 KIT = "The ward kit holds two pens of epinephrine."
@@ -743,10 +778,11 @@ def received(pilot, word="masking"):
 def test_the_page_of_a_source_lists_each_correction_that_is_sent_with_it(pilot, common):
     doc = publish(pilot, title="Trial design", chunks=sections(HIDES))
     dispute(common, doc, 0)
-    assert opened(pilot, doc).json()["corrections"] == {"instead": False, "items": []}  # A note that waits is not sent.
+    assert opened(pilot, doc).json()["corrections"] == {"instead": False, "items": [], "sent_with": []}  # A note that waits is not sent.
     chosen = choose(pilot, NOTE)
-    listed = {"document_id": chosen["id"], "title": chosen["title"], "body": NOTE, "decided_on": material(pilot)["added"][0]["decided_on"]}
-    assert opened(pilot, doc).json()["corrections"] == {"instead": False, "items": [listed]}
+    listed = {"document_id": chosen["id"], "title": chosen["title"], "body": NOTE, "also": [],
+              "decided_on": material(pilot)["added"][0]["decided_on"]}
+    assert opened(pilot, doc).json()["corrections"] == {"instead": False, "items": [listed], "sent_with": []}
     assert received(pilot) == [HIDES, NOTE]
     visibility(pilot, chosen, "held")
     assert goes_along(pilot, doc) == [] and received(pilot) == [HIDES]
@@ -763,6 +799,32 @@ def test_a_new_version_says_before_it_is_used_what_will_still_be_sent_with_it(pi
     visibility(pilot, third, "active")
     assert received(pilot) == ["Masking comes in several forms.", NOTE]
     assert goes_along(pilot, third) == [NOTE] and goes_along(pilot, first) == []
+
+
+def test_a_correction_names_every_source_it_is_sent_with_because_a_hold_takes_it_from_all(pilot, common):
+    """A new version may settle the point in one source. Another with the same outdated words still needs the correction."""
+    def named(doc, actor="faculty"):
+        page = opened(pilot, doc, actor).json()["corrections"]
+        return [item["also"] for item in page["items"]], page["sent_with"]
+
+    first = publish(pilot, title="Trial design", chunks=sections(HIDES))
+    dispute(common, first, 0)
+    chosen = choose(pilot, NOTE)
+    assert named(first) == ([[]], []) and named(chosen) == ([], ["Trial design"])
+    club = publish(pilot, title="Journal club", chunks=sections("Read the methods first.", HIDES))
+    draft = stage(pilot, title="Follow-up", chunks=sections(HIDES))  # On hold it is not sent.
+    second = stage(pilot, title="Trial design", replaces_id=first["id"], chunks=sections("Masking is also called blinding."))
+    assert named(first) == named(second) == ([["Journal club"]], []) and named(club) == ([["Trial design"]], [])
+    assert named(draft) == ([["Journal club", "Trial design"]], [])
+    assert named(chosen) == ([], ["Journal club", "Trial design"])
+    visibility(pilot, chosen, "held")  # Its page still names them, before it is used again.
+    assert named(chosen) == ([], ["Journal club", "Trial design"]) and named(club) == ([], [])
+    visibility(pilot, opened(pilot, chosen).json(), "active")
+    dispute(common, chosen, 0, OTHER_NOTE)
+    later = choose(pilot, OTHER_NOTE)  # It takes the place of the first one, which goes to nobody any more.
+    assert named(chosen) == ([["Journal club", "Trial design"]], []) and named(later) == ([], ["Journal club", "Trial design"])
+    twin = ask(pilot, "sources", {**DRAFT, "title": "Trial design", "chunks": sections(HIDES)}, "other").json()
+    assert named(twin, "other") == ([], [])
 
 
 def test_a_source_on_hold_lists_no_corrections_of_another_one(pilot, common):
@@ -800,6 +862,47 @@ def test_the_page_follows_the_same_words_to_another_title_as_a_build_does(pilot,
     twin = ask(pilot, "sources", {**DRAFT, "title": "Kits", "chunks": sections(KIT)}, "other").json()
     assert goes_along(pilot, twin, "other") == []
     assert opened(pilot, copy, "other").status_code == 404 and opened(pilot, copy, "learner").status_code == 403
+
+
+def test_the_page_of_a_version_names_the_others_that_are_in_use_or_on_hold(pilot):
+    others = lambda doc: [  # noqa: E731
+        (one["version"], one["status"], one["same_words"], one["document_id"]) for one in opened(pilot, doc).json()["versions"]]
+    first = publish(pilot, title="Trial design")
+    publish(pilot, title="Trial design extended")
+    assert others(first) == []
+    credit = stage(pilot, title="trial design", replaces_id=first["id"], attribution="Teaching team, edition 2")
+    assert others(first) == [(2, "held", True, credit["id"])] and others(credit) == [(1, "active", True, first["id"])]
+    # An older version cannot come back into use, so its page has to lead to the one that can.
+    held = visibility(pilot, first, "held")
+    assert visibility(pilot, held, "active", expected=409)["error"]["code"] == "source_held"
+    visibility(pilot, credit, "active")
+    text = stage(pilot, title="Trial design", replaces_id=credit["id"], chunks=sections(NOTE))
+    assert others(first) == [(3, "held", False, text["id"]), (2, "active", True, credit["id"])]
+    visibility(pilot, text, "active")
+    assert others(first) == others(credit) == [(3, "active", False, text["id"])] and others(text) == []
+
+
+# --- the same text sent again, because the answer to the first time was lost ---------------
+
+
+def test_a_text_that_is_sent_again_opens_what_it_saved_and_another_one_hears_that_the_title_is_taken(pilot):
+    def refused(**changes):
+        reply = ask(pilot, "sources", {**DRAFT, "title": "Trial design", **changes})
+        return reply.status_code, reply.json()["error"]["code"], reply.json()["error"]["message"]
+
+    first = stage(pilot, title="Trial design")
+    assert stage(pilot, title="Trial design") == first
+    taken = (409, "title_taken", "This title is in the library already. Open that source and choose “New version” there, or use another title here.")
+    assert refused(title="trial DESIGN", attribution="Edition 2") == taken
+    changed = {"replaces_id": first["id"], "attribution": "Edition 2"}
+    second = stage(pilot, title="Trial design", **changed)
+    assert second["version"] == 2 and stage(pilot, title="Trial design", **changed) == second
+    assert refused(**{**changed, "attribution": "Edition 3"})[1] == "version_changed"
+    assert refused(replaces_id=second["id"], attribution="Edition 2")[1] == "duplicate_source"  # Nothing was changed in it.
+    # Once someone has used it, it is no longer the answer to a press on a page that did not see that.
+    visibility(pilot, visibility(pilot, second, "active"), "held")
+    assert refused(**changed)[1] == "version_changed" and refused(attribution="Edition 2") == taken
+    assert [doc["version"] for doc in ask(pilot, "sources", None, method="GET").json()] == [2, 1]
 
 
 # --- several short entries at once ----------------------------------------------------
@@ -842,6 +945,20 @@ def test_one_wrong_row_saves_nothing_and_is_named_by_its_number_alone(pilot):
     assert "Rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more: list each topic once." in many
 
 
+def test_a_list_that_is_sent_again_opens_the_entries_it_saved(pilot):
+    rows = [("Masking", "Hide the treatment."), ("Randomization", "It balances the groups.")]
+    first = batch(pilot, *rows, source_kind="local")
+    again = batch(pilot, *rows, source_kind="local")
+    assert again.status_code == 201 and again.json() == first.json() and len(library(pilot)) == 2
+    there = "Nothing was saved. Rows 1, 2: this topic is in the library already."
+    assert batch(pilot, rows[0], ("Randomization", "Other words."), source_kind="local").json()["error"]["message"] == there
+    assert "Row 1: this topic" in batch(pilot, rows[0], ("Bias", "Any slant."), source_kind="local").text
+    assert "Rows 1, 2: list each topic once." in batch(pilot, rows[0], rows[0], source_kind="local").text
+    visibility(pilot, first.json()[0], "active")
+    assert batch(pilot, *rows, source_kind="local").json()["error"]["message"] == there
+    assert len(library(pilot)) == 2
+
+
 def test_a_topic_that_looks_the_same_as_one_in_the_library_or_on_the_list_is_no_new_one(pilot):
     stage(pilot, title="Ménière disease")
     refused = batch(pilot, (spelled_apart("ménière disease"), "Text"), ("Heart failure", "Text"), ("Heart\u00a0failure", "Text"))
@@ -849,9 +966,9 @@ def test_a_topic_that_looks_the_same_as_one_in_the_library_or_on_the_list_is_no_
         "Nothing was saved. Row 1: this topic is in the library already. Rows 2, 3: list each topic once.")
 
 
-def test_half_a_character_is_refused_by_its_row_in_both_lists(pilot):
-    """A symbol that was cut in two while copying cannot be saved."""
-    cut = "Masking \ud83d"
+@pytest.mark.parametrize("cut", ["Masking \ud83d", "Masking 5 \ufffdg"])
+def test_a_broken_character_is_refused_by_its_row_in_both_lists(pilot, cut):
+    """A symbol that was cut in two while copying cannot be saved. Of one that a program could not read, only this sign is left."""
     send = lambda path, payload: pilot.post(  # noqa: E731
         "/api/director/" + path, headers={**auth("faculty"), "Content-Type": "application/json"}, content=json.dumps(payload))
     refused = send("sources/batch", {

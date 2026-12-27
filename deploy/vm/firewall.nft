@@ -29,6 +29,7 @@ table inet vademecum {
   chain out {
     type filter hook output priority filter; policy drop;
     # Vademecum looks nothing up either. A name lookup can carry words out.
+    meta skuid "vademecum" meta l4proto { tcp, udp } th dport 53 limit rate 6/minute log prefix "vademecum blocked going out: "
     meta skuid "vademecum" meta l4proto { tcp, udp } th dport 53 reject
     oifname "lo" accept
     ct state established,related accept

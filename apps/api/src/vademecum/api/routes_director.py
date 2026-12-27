@@ -46,6 +46,15 @@ def one_line(value: str) -> str:
     return value
 
 
+def has_media(place: str) -> str:
+    return f"{place} has a slide or a picture, or names one, such as “Slide 4”, “PowerPoint” or “figure.png”. Use text without them."
+
+
+def check_text(place: str, label: str, body: str = "") -> None:
+    if not text_only(label, body):
+        raise ValueError(has_media(place))
+
+
 class Passage(Strict):
     locator: Title
     body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12_000)]
@@ -63,8 +72,7 @@ class Provenance(Strict):
     def permitted(self) -> Provenance:
         if not self.rights_confirmed:
             raise ValueError("Confirm program rights before saving material.")
-        if not text_only("", self.attribution):
-            raise ValueError("Choose a text source without slides or images.")
+        check_text("The attribution", self.attribution)
         return self
 
 
@@ -72,11 +80,13 @@ class SourceDraft(Provenance):
     title: Title
     replaces_id: RecordId | None = None
     chunks: list[Passage] = Field(min_length=1, max_length=MAX_CHUNKS)
+    again: StrictBool = False  # The director was told that this text was removed for good.
 
     @model_validator(mode="after")
     def validate_source(self) -> SourceDraft:
-        if not text_only("", self.title) or any(not text_only(c.locator, c.body) for c in self.chunks):
-            raise ValueError("Choose a text source without slides or images.")
+        check_text("The title", self.title)
+        for number, passage in enumerate(self.chunks, 1):
+            check_text(f"Passage {number}", passage.locator, passage.body)
         if sum(len(c.body) for c in self.chunks) > MAX_CHARACTERS:
             raise ValueError("Split the source into smaller documents.")
         if len(knowledge.kept_title(self.source_kind, self.title)) > knowledge.MAX_TITLE:
@@ -136,6 +146,8 @@ class Objective(Strict):
     @field_validator("title", "terms")
     @classmethod
     def permitted_text(cls, value: str) -> str:
+        if knowledge.BROKEN_CHARACTER.search(value):
+            raise ValueError("Remove the broken character.")
         if not resident_text(value):
             raise ValueError("Use a plain topic without links, slides or figures.")
         return value
@@ -197,8 +209,11 @@ def preview_file(file: UploadFile, db: Database, site: Site) -> dict:
         raise ConflictError("known_source", "This original is already indexed or excluded.")
     try:
         chunks = extract_text(safe_display_name(file.filename), data)
-    except Unavailable:
-        raise ConflictError("unsupported", "Choose complete text from a PDF, Word, Markdown or text file. No decks or images.") from None
+    except Unavailable as cause:
+        message = "Choose complete text from a PDF, Word, Markdown or text file. No decks or images."
+        if cause.args[0] == "excluded_media":
+            message = has_media(f"{cause.args[1].capitalize()} of this file")
+        raise ConflictError("unsupported", message) from None
     if len(chunks) > MAX_CHUNKS or sum(len(body) for _, body in chunks) > MAX_CHARACTERS:
         raise ConflictError("too_large", "Split this document into smaller sections first.")
     return {"chunks": [{"locator": locator, "body": body} for locator, body in chunks]}
@@ -222,7 +237,8 @@ def study_context(payload: Search, db: Database, site: Site) -> dict:
 @router.get("/sources/{document_id}")
 def source(document_id: str, db: Database, site: Site) -> dict:
     detail = curriculum.document(db, site, document_id)
-    return {**detail, "reading": readings.latest(db, site, document_id), "corrections": gap_material.corrections(db, site, detail)}
+    return {**detail, "reading": readings.latest(db, site, document_id), "corrections": gap_material.corrections(db, site, detail),
+            "versions": curriculum.other_versions(db, site, detail)}
 
 
 @router.post("/sources", status_code=201)
@@ -230,7 +246,7 @@ def stage_source(payload: SourceDraft, db: Database, site: Site) -> dict:
     document_id = knowledge.add_document(
         db, site_id=site, title=payload.title, source_kind=payload.source_kind,
         license=payload.license, attribution=payload.attribution, replaces_id=payload.replaces_id,
-        chunks=[(c.locator, c.body) for c in payload.chunks], staged=True,
+        chunks=[(c.locator, c.body) for c in payload.chunks], staged=True, again=payload.again,
     )
     return curriculum.document(db, site, document_id)
 
@@ -247,9 +263,9 @@ def change_visibility(document_id: str, payload: Visibility, db: Database, site:
     return curriculum.change_status(db, site, document_id, **payload.model_dump())
 
 
-@router.delete("/sources/{document_id}", status_code=204)
-def remove_source(document_id: str, payload: Removal, db: Database, site: Site) -> None:
-    removal.remove(db, site, document_id, payload.revision)
+@router.delete("/sources/{document_id}")
+def remove_source(document_id: str, payload: Removal, db: Database, site: Site) -> dict:
+    return {"still_under": removal.remove(db, site, document_id, payload.revision)}
 
 
 @router.post("/sources/hold")
@@ -341,6 +357,9 @@ def check_examples(payload: ReferenceSet, db: Database, site: Site) -> dict:
     An explicit null expects no matches, including partial matches. Return only
     positions and results in input order. Never persist the questions or scores.
     """
+    def place(title: str, version: int, locator: str) -> tuple[str, int, str]:
+        return knowledge.as_seen(title), version, knowledge.as_seen(locator)
+
     rows = []
     with transaction(db):
         for example in payload.examples:
@@ -350,8 +369,8 @@ def check_examples(payload: ReferenceSet, db: Database, site: Site) -> dict:
             if expected is not None:
                 rank = next((
                     index for index, passage in enumerate(result["passages"], start=1)
-                    if (passage["title"], passage["version"], passage["locator"])
-                    == (expected.title, expected.version, expected.locator)
+                    if place(passage["title"], passage["version"], passage["locator"])
+                    == place(expected.title, expected.version, expected.locator)
                 ), None)
             rows.append({
                 "rank": rank, "status": result["status"], "truncated": result["truncated"],

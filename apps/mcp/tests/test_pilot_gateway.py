@@ -59,6 +59,11 @@ async def start_stack(data, monkeypatch, *, restored=False, questions=False):
     proxy = McpSettings(data_dir=data, mcp_public_url=MCP_ORIGIN, tenancy="multi", pilot_enabled=True, questions_enabled=questions)
     proxy.prepare()
     monkeypatch.setattr(pilot, "get_settings", lambda: cfg)
+    # A stand-in for the built desk, not whatever this machine has built.
+    desk = data.parent / "desk"
+    desk.mkdir(exist_ok=True)
+    (desk / "index.html").write_text("<!doctype html><title>Vademecum desk</title>", encoding="utf-8")
+    proxy = proxy.model_copy(update={"mcp_desk_dist": desk})
     if not restored:
         assert pilot.run(["--site", "east", "create-site", "--name", "East"]) == 0
     resolver = SharedStoreResolver(proxy.access_db_path)
@@ -156,8 +161,10 @@ async def test_a_graduate_signs_in_again_to_take_their_records_and_delete_them_a
     login = await web.post("/login", data={"handle": "reader", "passphrase": PASSPHRASE}, headers=ORIGIN)
     assert login.status_code == 303
     early = await web.get("/api/pilot/access")
-    assert early.status_code == 403 and early.json()["error"]["code"] == "not_enrolled" and "x-vademecum-view" not in early.headers
+    assert early.status_code == 403 and early.json()["error"]["code"] == "not_enrolled"
     enroll("reader")
+    # The tab that waited looks again and opens by itself.
+    assert (await web.get("/api/pilot/access", headers={"X-Vademecum-View": early.headers["x-vademecum-view"]})).status_code == 200
     await open_view(web)
     assert (await web.post("/api/flags", headers=ORIGIN, json={"text": "prediction"})).status_code == 201
     assert pilot.run(["--site", "east", "member-status", "--handle", "reader", "graduated"]) == 0
@@ -411,6 +418,24 @@ async def test_no_result_is_longer_than_what_an_assistant_sees(hosted):
     while (batch := (await sent(faculty, "review_source_proposals"))["data"])["status"] != "empty":
         await sent(faculty, "submit_source_proposal_review", turn=batch["turn"], verdicts=[
             {"handle": proposal["handle"], "verdict": "accept"} for proposal in batch["proposals"]])
+
+
+async def test_an_assistant_that_saves_only_the_notes_keeps_the_podcast_length(hosted):
+    web, store, _, _ = hosted
+    assistant = Assistant(web, (await register_assistant(web, store, "resident", PASSPHRASE))["access_token"])
+    enroll("resident")
+    await assistant.connect()
+
+    async def save(**arguments):
+        saved = await assistant.call("set_learning_profile", arguments)
+        return saved["preferences"], saved["podcast_minutes"]
+
+    assert await save(preferences="Short sentences.") == ("Short sentences.", 5)
+    assert await save(preferences="Short sentences.", podcast_minutes=9) == ("Short sentences.", 9)
+    assert await save(preferences="Tables first.") == ("Tables first.", 9)
+    assert await save(preferences="Tables first.", podcast_minutes=5) == ("Tables first.", 5)
+    for minutes in (1, 21):
+        await assistant.call_expecting_error("set_learning_profile", {"preferences": "", "podcast_minutes": minutes})
 
 
 async def test_the_plan_an_assistant_reads_fits_one_result_and_the_desk_gets_all_of_it(hosted):

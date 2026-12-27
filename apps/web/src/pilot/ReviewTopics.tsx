@@ -30,7 +30,7 @@ function Board({ capture }: Props) {
   const { value, pending, reload } = useKept(pilot.reviewTopics)
   const [choice, choose] = useState('')
   const [example, showExample] = useState(false)
-  const action = useAction()
+  const action = useAction(reload)
   if (!value) return pending
   const { topics, shared, choices, demo } = value
   return <div className="review-topic-board">

@@ -1,5 +1,6 @@
 """ADR 0047: what a stranger on the internet can and cannot do to the gateway."""
 
+import re
 from contextlib import aclosing
 
 import anyio
@@ -26,7 +27,7 @@ pytestmark = pytest.mark.anyio
 
 
 @pytest.mark.parametrize("pilot", [True, False])
-def test_hosted_gateway_keeps_idle_connections_longer_than_the_front_proxy(tmp_path, monkeypatch, pilot):
+def test_hosted_gateway_keeps_idle_connections_longer_than_the_front_proxy_and_stops_soon(tmp_path, monkeypatch, pilot):
     import uvicorn
     from vademecum_mcp import main
     from vademecum_mcp.config import McpSettings
@@ -38,8 +39,9 @@ def test_hosted_gateway_keeps_idle_connections_longer_than_the_front_proxy(tmp_p
     assert options["host"] == "127.0.0.1"
     if pilot:
         assert options["timeout_keep_alive"] > 90
+        assert 0 < options["timeout_graceful_shutdown"] < 90                       # systemd's own patience.
     else:
-        assert "timeout_keep_alive" not in options
+        assert not {"timeout_keep_alive", "timeout_graceful_shutdown"} & options.keys()
 
 
 async def test_a_request_bigger_than_its_route_needs_is_refused(hosted):  # noqa: F811
@@ -200,10 +202,51 @@ async def test_wrong_attempts_are_counted_by_address_and_the_address_is_never_wr
     assert all(b"203.0.113" not in file.read_bytes() for file in store.path.parent.iterdir())
 
 
+async def test_asking_for_the_headers_of_a_sign_in_page_is_no_attempt_at_a_passphrase(gateway):  # noqa: F811
+    """A monitor asks like that, and so can a page of another site that someone in the hospital has open."""
+    web, store = gateway
+    await (await sign_up(web, store, "reader")).aclose()
+    request_id = await start_authorization(web, (await register(web))["client_id"], pkce()[1])
+    for path in (*["/login"] * (access.ADDRESS_ATTEMPTS + 1), f"/consent?request={request_id}"):
+        assert (await web.head(path)).status_code == 200, path
+    form = {"handle": "reader", "passphrase": PASSPHRASE}
+    assert (await web.post("/login", data=form, headers=ORIGIN)).status_code == 303
+    assert "code=" in (await web.post("/consent", data=form | {"request": request_id})).headers["location"]
+
+
+async def test_another_website_cannot_lock_a_hospital_out_with_the_approval_page(gateway):  # noqa: F811
+    """Anyone can ask for such a page and let every visitor of their own website send its form."""
+    web, store = gateway
+    await (await sign_up(web, store, "reader")).aclose()
+    request_id = await start_authorization(web, (await register(web))["client_id"], pkce()[1])
+    right = {"request": request_id, "handle": "reader", "passphrase": PASSPHRASE}
+
+    async def stamp(client):
+        page = await client.get("/consent", params={"request": request_id})
+        return {"stamp": re.search(r'name="stamp" value="(\w+)"', page.text).group(1)}
+
+    # A tab that a chat keeps in a sandbox says the same about itself as another website.
+    sandbox, website = ({"origin": origin, "sec-fetch-site": "cross-site"} for origin in ("null", "https://games.example"))
+    far = httpx.ASGITransport(app=web._transport.app, client=("203.0.113.9", 5000))
+    async with httpx.AsyncClient(transport=far, base_url=MCP_ORIGIN) as stranger:
+        theirs = await stamp(stranger)
+        for held in ({}, {"stamp": "\u2026"}, theirs):
+            for headers in (sandbox, website):
+                for _ in range(access.ADDRESS_ATTEMPTS):
+                    refused = await web.post("/consent", data=right | {"passphrase": "a wrong guess"} | held, headers=headers)
+                assert refused.status_code == 403 and "Please sign in once more." in refused.text and 'value="reader"' in refused.text
+        # From the page itself every wrong attempt still counts, for the network that got the page.
+        for _ in range(access.LOCKOUT_ATTEMPTS):
+            assert (await stranger.post("/consent", data=right | {"passphrase": "wrong"} | theirs, headers=sandbox)).status_code == 200
+        assert (await stranger.post("/consent", data=right | theirs, headers=sandbox)).status_code == 429
+    assert (await web.post("/login", data=right, headers=ORIGIN)).status_code == 303
+    assert "code=" in (await web.post("/consent", data=right | await stamp(web), headers=sandbox)).headers["location"]
+
+
 def test_addresses_are_grouped_by_network_and_forgotten_when_there_are_too_many(tmp_path, monkeypatch):
     # Every address one line can use is one network, or it could lock a handle everywhere on its own.
-    assert access._network("2001:db8:1:2:aaaa::1") == access._network("2001:db8:1:ff03::1") != access._network("2001:db8:2:2::1")
-    assert access._network("203.0.113.9") == access._network("::ffff:203.0.113.9") == "203.0.113.9" and access._network("") == ""
+    assert access.network_of("2001:db8:1:2:aaaa::1") == access.network_of("2001:db8:1:ff03::1") != access.network_of("2001:db8:2:2::1")
+    assert access.network_of("203.0.113.9") == access.network_of("::ffff:203.0.113.9") == "203.0.113.9" and access.network_of("") == ""
     monkeypatch.setattr(access, "MAX_ADDRESSES", 2)
     store = AccessStore(tmp_path / "access.sqlite3")
     for address in ("10.0.0.1", "10.0.0.2", "10.0.0.1", "10.0.0.3"):

@@ -142,7 +142,8 @@ def test_the_download_says_what_it_is_and_what_it_leaves_out(pilot):
     about, tables = records["vademecum_export"], records["tables"]
     assert list(records) == ["vademecum_export", "tables"]
     assert list(about) == ["what_this_is", "made_at", "not_in_it", "how_to_read_it", "left_out"]
-    for missing in ("sign-in name", "when you signed in", "when they were used", "conversations", "recordings", "log", "backup copies"):
+    for missing in ("sign-in name", "when you joined, signed in or chose a new passphrase", "when they were used", "conversations",
+                    "recordings", "log", "backup copies"):
         assert missing in " ".join(about["not_in_it"])
     assert about["left_out"] == own_records.LEFT_OUT and all(about["left_out"].values())
     explained = re.findall(r"'(\w+)'", about["how_to_read_it"])

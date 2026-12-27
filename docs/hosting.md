@@ -6,16 +6,18 @@ Vademecum runs in a virtual machine on your Mac. The internet reaches it through
 
 Run every command from the Vademecum folder. `./scripts/host.sh` alone lists them.
 
+**If this Mac has more than one Vademecum folder**, use only the one with the version the machine runs. `status` names its commit. An older folder can put its own older programs into the machine, and then the desk may stay off. It also cannot open the library on this Mac once a newer one has.
+
 ## Before you start
 
-`./scripts/host.sh check` looks at these and says what to change.
+`./scripts/host.sh check` looks at this Mac and says what to change. It cannot see your Tailscale account or whether hosting is approved.
 
 - **Turn on the Mac's own firewall**, in System Settings → Network → Firewall. Hosting needs nothing opened in it.
 - **FileVault on**, so that a stolen Mac gives nothing away.
 - **Two-step sign-in on the account you use for Tailscale.** Whoever controls that account can redirect the public address.
 - **Keep it plugged in with the lid open.** Closing the lid puts the Mac to sleep, and the desk with it.
 - **Confirm program approval and network terms** before hosting from home or an institution. Check the ISP and the terms of any relay plan you intend to use.
-- About 4 GB of free disk now, and 5 GB kept free after that.
+- 8 GB of free disk to make the machine, and 5 GB kept free after that.
 
 ## Set it up
 
@@ -46,7 +48,7 @@ While there is no public address, run `./scripts/host.sh open` and visit <http:/
 4. Make a copy while nobody is enrolled. Put the file in a folder of its own and leave its name as it is, because copies older than two weeks go by themselves.
 5. Only then enroll, yourself first.
 
-Run the following from a tested checkout while the VM is running. Skip deployment if the machine already runs that release.
+Run the following from the tested checkout while the VM is running. Skip deployment if the machine already runs that release. Afterwards bring every other Vademecum folder on this Mac to the same commit, or stop using it.
 
 ```sh
 ./scripts/dev.sh --library --verify
@@ -70,7 +72,7 @@ Only publish at the director’s explicit request after the [rollout gates](host
 
 The address looks like `https://study.your-tailnet.ts.net`. It appears in public certificate lists, so it must not name a person or a hospital. `--name` chooses another first word.
 
-**If `tunnel` says that Tailscale still lists an older machine with this name**, nothing was published. A machine that is made again gets a number, for example `study-1`, and with it another address, which no saved link and no connected assistant knows. Remove the older one in [Tailscale's admin page](https://login.tailscale.com/admin/machines), give this one its name there, and run `tunnel` again.
+**If `tunnel` says that Tailscale still lists an older machine with this name**, nothing was published. A machine that is made again gets a number, for example `study-1`, and with it another address, which no saved link and no connected assistant knows. Remove the older one in [Tailscale's admin page](https://login.tailscale.com/admin/machines), give this one its name there, and run `tunnel` again. If you accept the number with `--name` instead, `tunnel` keeps to that address from then on.
 
 Tailscale's program sends no log to its maker from here. So Tailscale may not be able to help if you ask them about a fault.
 
@@ -117,7 +119,7 @@ It also tells them that what their assistant reads enters their conversation und
 
 ### Change a setting
 
-`./scripts/host.sh setting` lists what you can change without an editor, with its present value: the contact, the address of the terms, and what is off until you turn it on. A change restarts the desk, which is off for a few seconds. If the desk does not start with the new value, the old one comes back.
+`./scripts/host.sh setting` lists what you can change without an editor, with its present value: the contact, the address of the terms, and what is off until you turn it on. A change restarts the desk, which is off for a few seconds. If the desk does not start with the new value, the old one comes back. If the command is cut off, run it again.
 
 | To | Run |
 | --- | --- |
@@ -131,7 +133,7 @@ A release changes none of these, and a copy does not hold them.
 
 1. Ask them to save their records first, at the foot of the desk under **Export or delete my records**.
 2. `./scripts/host.sh graduate HANDLE` ends their access and keeps their records.
-3. `./scripts/host.sh remove HANDLE` deletes everything of one person for good: records, sign-in, passkeys and sessions. It asks for the handle once more, and the desk is off for a few seconds. If it is interrupted, run it again.
+3. `./scripts/host.sh remove HANDLE` deletes everything of one person for good: records, sign-in, sessions and connected assistants. It asks for the handle once more, and the desk is off for a few seconds. If it is interrupted, run it again.
 
 Copies still hold the records of someone who was removed or who deleted them in the desk. With one copy a week they are gone from this Mac after 22 days. A second disk gives them up at the first backup that reaches it after 15 days, so plug it in at least once a month. `remove` names both dates. Time Machine keeps encrypted copies as long as it keeps old files. [Restoring a copy](#when-something-is-wrong) on this machine does not bring those records back.
 
@@ -146,7 +148,8 @@ Copies stay longer while [someone's records are damaged](#someones-records-are-d
 - **Now and then**, run `./scripts/host.sh backup --test`. It proves that the newest copy in the machine and the newest on this Mac are whole, and that every resident's records in the first one open.
 - **Notes on library texts** that wait for you or your assistant are counted by `status`, when there are any. They are under **New material** on the desk.
 - **Security updates** to the machine's own system install by themselves. The machine may restart at 04:30.
-- **After changing Vademecum**, run its tests and then `./scripts/host.sh deploy`. It names the branch and commit it installs, and stops when the folder has changes that are in no commit. `--anyway` installs them and adds `-changed` to the release's name. Before the switch the new release opens every resident's records in a copy made at that moment. If it cannot open them all, it is not put in use, the one before it goes on, and the message says how many did not open. Have the program repaired, then deploy again. With 150 residents this adds one or two minutes, and the desk stays on meanwhile. The installer tries the previous release if startup fails. A database migration can prevent the older release from opening it. Keep the backup from before deployment.
+- **After changing Vademecum**, run its tests and then `./scripts/host.sh deploy`. It names the branch and commit it installs, and stops when the folder has changes that are in no commit. `--anyway` installs them and adds `-changed` to the release's name. Before the switch the new release opens every resident's records in a copy made at that moment. If it cannot open them all, or does not start, it is not put in use, the one before it goes on, and the message says how many did not open or what went wrong. Have the program repaired, then deploy again. With 150 residents this adds one or two minutes, and the desk stays on meanwhile. The installer tries the previous release if startup fails. A database migration can prevent the older release from opening it. Keep the backup from before deployment.
+- **If an assistant is refused after an update**, it may still have the old list of tools. Ask the person to refresh Vademecum where they added it, or to remove it there and add it again, and then to start a new chat. The desk says the same under **Settings**.
 - **Every month or two**, update the packages Vademecum is built on. They do not update by themselves, and `status` says so after 60 days. Install the new versions in `apps/api/.venv`, run the tests, and run `./scripts/host.sh lock` and `deploy`.
 
 ## Keep the key and a second copy
@@ -167,7 +170,7 @@ Vademecum never makes a second key while copies exist. If the key is gone from t
 This is also the way back when this Mac is lost. You need a copy and the key.
 
 1. If the old Mac still works, run there `./scripts/host.sh offline`, then `./scripts/host.sh backup --also /Volumes/DISK/Vademecum`, `./scripts/host.sh watch --off` and `./scripts/host.sh stop`. Whatever is recorded after that copy does not move.
-2. In [Tailscale's admin page](https://login.tailscale.com/admin/machines), remove the old machine first. Otherwise the new one gets another address, and passkeys and connected assistants stop working. `tunnel` stops and says so if you forget it.
+2. In [Tailscale's admin page](https://login.tailscale.com/admin/machines), remove the old machine first. Otherwise the new one gets another address, and connected assistants stop working. `tunnel` stops and says so if you forget it.
 3. On the new Mac, get this folder with git and run `./scripts/dev.sh --check`, then `./scripts/host.sh check` and `./scripts/host.sh create`. Skip `library`, because it comes with the records. The [contact, the terms and the switches](#change-a-setting) are in no copy, so set them again.
 4. Run `./scripts/host.sh key` and paste the key from your password manager. It stays invisible.
 5. Run `./scripts/host.sh restore /Volumes/DISK/Vademecum/vademecum-DATE.tar.gz.sealed`. This Mac cannot know who left or was shut out after that copy, so it says what to repeat and leaves the desk off until you type `start`.
@@ -180,10 +183,11 @@ This is also the way back when this Mac is lost. You need a copy and the key.
 | --- | --- |
 | The Mac restarted by itself and the desk is down | Sign in to the Mac. The disk stays locked until you do. |
 | The address does not answer | `./scripts/host.sh status`, then `tunnel`. If that does not help, `stop` and `start`. |
-| You suspect that someone got in | `./scripts/host.sh offline` first. Nobody else can reach the desk then. You still can with `./scripts/host.sh open` and your passphrase, but not with a passkey. Then `suspend` the account, or `stop` the machine. |
-| Records were lost or damaged | `./scripts/host.sh restore FILE`, with a copy from [this Mac's folder](#keep-the-key-and-a-second-copy) or the second disk. It checks the copy first and asks before it replaces anything. What ended since then stays ended: who left or was shut out, deleted records, replaced passphrases, removed passkeys and sources put on hold. Repeat what was added since: people let in or renewed, passkeys, and sources added or activated. If this machine cannot know all that ended, as with a copy from another Mac, it says what to look at and leaves the desk off until you have done so. |
+| You suspect that someone got in | `./scripts/host.sh offline` first. Nobody else can reach the desk then. You still can with `./scripts/host.sh open` and your passphrase. Then `suspend` the account, or `stop` the machine. |
+| Records were lost or damaged | `./scripts/host.sh restore FILE`, with a copy from [this Mac's folder](#keep-the-key-and-a-second-copy) or the second disk. It checks the copy first and asks before it replaces anything. What ended since then stays ended: who left or was shut out, deleted records, replaced passphrases, and sources put on hold or removed. Repeat what was added since: people let in or renewed, and sources added or activated. If this machine cannot know all that ended, as with a copy from another Mac, it says what to look at and leaves the desk off until you have done so. |
 | A restore was interrupted | `./scripts/host.sh start` completes it. |
 | `status` says that the newest copy is not complete | See [Someone's records are damaged](#someones-records-are-damaged). |
+| Someone finds an empty desk | Act within two weeks. The end of [Someone's records are damaged](#someones-records-are-damaged) says how. |
 | The machine's disk has too little room | `./scripts/host.sh stop`, then `limactl edit --set '.disk="40GiB"' vademecum`, then `./scripts/host.sh start`. |
 | This Mac is lost | Remove the old machine in [Tailscale's admin page](https://login.tailscale.com/admin/machines) at once, also so that the new one gets its address. Then, on the new Mac, `create`, `key`, `restore` and `tunnel`, in this order. [Move to another Mac](#move-to-another-mac) has the steps. |
 
@@ -191,13 +195,15 @@ This is also the way back when this Mac is lost. You need a copy and the key.
 
 Each resident has a database file of their own. If one is damaged or cannot be read, a copy leaves it out and holds everyone else's. Its name then says how many are missing, for example `vademecum-DATE-without-1.tar.gz`, and `status` and the watch tell you. No message says whose it is, so ask who has trouble with their desk.
 
-1. Run `./scripts/host.sh backup` again. If that copy is complete, the fault has passed.
+1. Run `./scripts/host.sh backup` again. If that copy is complete, the fault has passed. Ask whoever had trouble whether everything is still on their desk.
 2. If not, run `stop`, then `start`, then `backup` once more.
 3. If it stays, agree with that person on one of these:
    - **Go back.** `./scripts/host.sh restore FILE` with the newest copy that has no `-without-` in its name. It brings back everyone's records as they were then, so everyone loses what they wrote since.
    - **Start anew.** `./scripts/host.sh remove HANDLE`, then `invite` and `enroll`. Everyone else keeps everything. This person begins with an empty desk.
 
 Until then the last copy with a sound version of those records stays in the machine, on this Mac and on the second disk, whatever its age. If you restore a copy that is not complete, it says how many people's records it lacks, and what the machine has of them stays as it is.
+
+**If someone finds an empty desk**, their records are lost, and they came back before the next copy could notice. No message tells you, and the copies made since look complete. Within two weeks, restore the newest copy from before that day, or agree with them to go on with the empty desk. The copies with their records go after that.
 
 ## If you are away
 

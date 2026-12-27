@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { App } from '../src/App'
 import { momentLabel } from '../src/lib/format'
 import { resetHost } from '../src/lib/host'
-import { EMPTY_MAP, FLAG, READY, Refusal, comeBack, hostedServer, insideChat, watchMoves } from './hostedServer'
+import { EMPTY_MAP, FLAG, READ, READY, Refusal, comeBack, hostedServer, insideChat, watchMoves } from './hostedServer'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -142,14 +142,13 @@ it('notices questions that are written while the bundle is open, and those of a 
   Object.assign(server.answers, asked(first))
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
   expect(await screen.findByText(/hives and shock/)).toBeVisible()
-  const looks = () => server.calls.filter(call => call === BUNDLE).length
-  const before = looks()
-  await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+  await user.click(screen.getByRole('radio', { name: /^A/ }))
   await comeBack()
-  expect(looks()).toBe(before)  // There is nothing more to wait for.
+  expect(screen.getByRole('radio', { name: /^A/ })).toBeChecked()  // A look that finds nothing new leaves the choice.
+  // Only a question was wrong, so the explanation of the newer bundle is the same.
   Object.assign(server.answers, asked(second))
-  Object.assign(server.answers[BUNDLE] as object, { explanation: [{ ...READY.explanation[0], text: 'Repeat it after 5 minutes.' }] })
-  await user.click(screen.getByRole('button', { name: 'Check for a study bundle' }))
+  Object.assign(server.answers[BUNDLE] as object, { built_at: '2026-12-24T09:00:00.000Z' })
+  await comeBack()
   expect(await screen.findByText(second.stem)).toBeVisible()
   expect(screen.queryByText(/hives and shock/)).toBeNull()
 })
@@ -167,7 +166,8 @@ it('sends a chat to the browser desk, and asks for no question there', async () 
 
 it('is there for a cleared gap as well', async () => {
   watchMoves('/map')
-  hostedServer({ ...EMPTY_MAP, ...asked(first), '/api/flags': [{ ...FLAG, status: 'addressed' }] })
+  const cleared = { ...FLAG, status: 'addressed' }
+  hostedServer({ ...EMPTY_MAP, ...asked(first), '/api/flags': [cleared], '/api/flags/kgf_one': cleared, '/api/learning-events': [READ] })
   const user = userEvent.setup()
   render(<App />)
   await user.click(await screen.findByRole('button', { name: /^Read again/ }))

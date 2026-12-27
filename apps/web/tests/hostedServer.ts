@@ -13,7 +13,7 @@ export interface HostedServer {
 
 /** What the server says when it refuses. */
 export class Refusal {
-  constructor(readonly status: number, readonly message = '', readonly code = '') {}
+  constructor(readonly status: number, readonly message = '', readonly code = '', readonly about: object = {}) {}
 }
 
 export const FLAG = {
@@ -25,8 +25,12 @@ export const READY = {
   status: 'ready', label: 'Built by your assistant and machine checked. Not reviewed by faculty.',
   explanation: [{ text: 'Give epinephrine first.', source: 'Anaphylaxis', quote: 'Epinephrine is the first treatment.' }],
   abbreviations: [], flashcards: [],
-  podcast: { minutes: 5, audio: 'ready', script: [{ speaker: 'A', text: 'Today we cover anaphylaxis.' }] }
+  podcast: { minutes: 5, audio: 'ready', script: [{ speaker: 'A', text: 'Today we cover anaphylaxis.' }] },
+  built_at: '2026-12-23T11:00:00.000Z'
 }
+
+/** The line in the learning history of a gap that was cleared with a finished bundle. */
+export const READ = { id: 'evt_1', flag_id: FLAG.id, event_type: 'review', outcome: 'completed', created_at: FLAG.created_at }
 
 /** What the Improvement Map asks for, with nothing in it yet. */
 export const EMPTY_MAP = {
@@ -34,7 +38,11 @@ export const EMPTY_MAP = {
   '/api/improvement-map': { topics: [], report_areas: [] }, '/api/improvement-map/strengths': { topic_count: 0, specialties: [] }
 }
 
+/** How many tabs there were. Each server marks its own, because the desk keeps the mark from one test to the next. */
+let tabs = 0
+
 export function hostedServer(answers: Record<string, unknown> = {}, access: Record<string, unknown> = {}): HostedServer {
+  const view = `tab ${++tabs}`
   const server: HostedServer = {
     answers: {
       '/api/health': { pilot_enabled: true, tenancy: 'multi', model_mode: 'host' },
@@ -43,6 +51,7 @@ export function hostedServer(answers: Record<string, unknown> = {}, access: Reco
       '/api/learning-plan': { title: 'My plan', items: [] },
       '/api/literature/updates?limit=5': [],
       '/api/pilot/gaps?page=0': { items: [{ flag: FLAG, bundle: 'ready' }], more: false },
+      '/api/flags/kgf_one': FLAG,
       '/api/flags/kgf_one/bundle': READY,
       ...answers
     },
@@ -54,8 +63,8 @@ export function hostedServer(answers: Record<string, unknown> = {}, access: Reco
     if (!status) throw new TypeError('Failed to fetch')
     if (!body) return new Response(status === 204 ? null : '<title>Not Vademecum</title>', { status })
     // Like the gateway, which serves only these two to a tab that does not say whose it is.
-    const known = new Headers(init.headers).get('X-Vademecum-View') === 'test-view' || ['/api/health', '/api/pilot/access'].includes(url)
-    const headers = url === '/api/pilot/access' && status === 200 ? { 'X-Vademecum-View': 'test-view' } : undefined
+    const known = new Headers(init.headers).get('X-Vademecum-View') === view || ['/api/health', '/api/pilot/access'].includes(url)
+    const headers = url === '/api/pilot/access' && [200, 403].includes(status) ? { 'X-Vademecum-View': view } : undefined
     return known ? new Response(JSON.stringify(body), { status, headers }) : new Response(null, { status: 401 })
   }))
   return server
@@ -67,7 +76,7 @@ function reply(server: HostedServer, method = 'GET', path: string): { status: nu
   if (server.down === 'no connection') return { status: 0 }
   const answer = server.down ?? server.answers[call] ?? 404
   if (answer instanceof Refusal) {
-    const error = { code: answer.code, message: answer.message, fields: [] }
+    const error = { code: answer.code, message: answer.message, fields: [], ...answer.about }
     return { status: answer.status, body: { error }, error }
   }
   return typeof answer === 'number' ? { status: answer } : { status: 200, body: answer }

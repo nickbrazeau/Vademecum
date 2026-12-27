@@ -19,7 +19,7 @@ SUPPORTED = frozenset(ext for ext, kind in EXTENSIONS.items() if kind not in {KI
 
 
 class Unavailable(Exception):
-    """A fixed reason code only. The operator can locate a file by inventory number."""
+    """A fixed reason code, and with "excluded_media" the page or section. The operator can locate a file by inventory number."""
 
 
 @dataclass(frozen=True)
@@ -98,28 +98,32 @@ def extract_text(name: str, payload: bytes) -> list[tuple[str, str]]:
     if not result.coverage.complete:
         raise Unavailable("incomplete")
     passages = [(p.locator, p.text) for p in result.segments]
-    if any(not text_only(location, body) for location, body in passages):
-        raise Unavailable("excluded_media")
+    if excluded := next((location for location, body in passages if not text_only(location, body)), None):
+        raise Unavailable("excluded_media", excluded)
     return passages
 
 
 _MEDIA = re.compile(
-    r"!\[|<(?:img|picture|svg|iframe|object|embed)\b|data:image/|\b(?:power\s?point|slide deck|google slides)\b"
-    r"|\.(?:ppt[xm]?|pps[xm]?|pot[xm]?|key|odp|png|jpe?g|svg|webp|gif|bmp|heic|tiff?)\b"
+    r"!\[|<(?:img|picture|svg|iframe|object|embed)\b|data:image/|\b(?:power\s?point|google slides)\b"
+    r"|\.(?:ppt[xm]?|pps[xm]|pot[xm]|odp|png|jpe?g|webp|heic|tiff?)\b"
+    # Without the space after a period these can be words, as in "therapy.Key points" or "labs.BMP daily".
+    r"|(?-i:\.(?:key|pps|pot|svg|gif|bmp)\b|[A-Z0-9_]\.(?:KEY|PPS|POT|SVG|GIF|BMP)\b)"
     r"|docs\.google\.com/presentation|(?:^|\s)_figures/",
     re.IGNORECASE,
 )
 _SLIDE = re.compile(r"^\s*(?:#{1,6}\s*)?(?:slides?\s*(?:#?\s*\d+|deck)|speaker notes\b|image\s*\(OCR\))", re.IGNORECASE | re.MULTILINE)
+_DECK = re.compile(r"\bslide deck\b", re.IGNORECASE)
 
 
-def text_only(location: str, body: str) -> bool:
-    return not (_SLIDE.search(location) or _SLIDE.search(body) or _MEDIA.search(location) or _MEDIA.search(body))
+def text_only(label: str, body: str = "") -> bool:
+    """A title, credit or location that says "slide deck" tells what the text was made from. A passage may speak of one."""
+    return not (_DECK.search(label) or any(rule.search(text) for rule in (_SLIDE, _MEDIA) for text in (label, body)))
 
 
 def resident_text(*fields: str) -> bool:
     """Program objectives and explanations must stand on their own."""
     return all(
-        text_only("", text)
+        text_only(text)
         and not re.search(r"https?://|file://|/api/|/Users/|\b(?:doc|chn|src)_[0-9a-f]+", text, re.IGNORECASE)
         for text in fields
     )
@@ -133,7 +137,7 @@ def _check_pdf(payload: bytes) -> None:
         reader = PdfReader(io.BytesIO(payload))
         metadata = reader.metadata or {}
         producer = " ".join(str(metadata.get(k, "")) for k in ("/Producer", "/Creator"))
-        if (not text_only("", str(metadata.get("/Title", ""))) or
+        if (not text_only(str(metadata.get("/Title", ""))) or
                 re.search(r"powerpoint|keynote|presentation|google slides|impress\b|\.pptx?\b", producer, re.IGNORECASE)):
             raise Unavailable("presentation_pdf")
         # All-landscape, slide-proportioned PDFs need a separate text source.

@@ -270,8 +270,8 @@ def start(db: sqlite3.Connection, flag: flags.Flag) -> dict:
             return _outcome(questions)
         if not questions and not _quotes(statements):
             raise ConflictError("no_quoted_statement", (
-                "No statement of this bundle quotes the program's library, so it gets no practice questions. Tell the resident, "
-                "and do not build the bundle again for them."))
+                "Practice questions need a statement that quotes the program's library and is not about local practice, and this "
+                "bundle has none. Tell the resident, and do not build the bundle again for them."))
         turn = _open_turn(tx, flag, "questions", [], row["id"])
     if questions:
         step, rules = ("read", OPENED_RULES) if "answer" in asked[0] else ("solve", SOLVE_RULES)

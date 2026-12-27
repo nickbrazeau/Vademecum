@@ -38,7 +38,7 @@ export function HoldList({ held }: { held: () => void }) {
         {result.already_held > 0 && ` ${count(result.already_held, 'title was', 'titles were')} already on hold.`}
         {result.not_found.length > 0 && ` ${count(result.not_found.length, 'title is', 'titles are')} not in the library.`}</p>
       {!result.done && result.held > 0 && <div className="pilot-callout">
-        <p>No resident’s assistant will receive these sources, and every bundle that used them is withdrawn. To use one again, open it and activate it.</p>
+        <p>No resident’s assistant will receive these sources, and every bundle that used them is withdrawn. To use one again, open it and activate it. The bundles do not come back.</p>
         <button className="button primary" disabled={busy} onClick={() => send(true)}>Put {count(result.held, 'source', 'sources')} on hold</button>
       </div>}
       {result.not_found.length > 0 && <>

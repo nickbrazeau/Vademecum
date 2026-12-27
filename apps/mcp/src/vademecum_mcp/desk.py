@@ -221,7 +221,7 @@ def register(
 
     @mcp.custom_route(LOGIN_PATH, methods=["GET", "POST"], include_in_schema=False)
     async def login(request: Request) -> Response:
-        if request.method == "GET":
+        if request.method != "POST":                        # HEAD comes here, too. It is no attempt to sign in.
             if token_of(request) is not None:
                 return RedirectResponse("/", status_code=303, headers=pages.SECURITY_HEADERS)
             said = last_words(request)
@@ -241,13 +241,13 @@ def register(
             if not store.verify_passphrase(form.get("passphrase", "")):
                 logger.info("desk_sign_in_refused")
                 return login_page(consent.WRONG)
-            learner_id = OWNER_SUBJECT
+            token = mint(OWNER_SUBJECT)
         else:
-            learner_id, refusal, status = await consent.identify(store, request, form)
-            if learner_id is None:
+            token, refusal, status = await consent.identify(store, request, form, mint)
+            if token is None:
                 return login_page(refusal, status=status, typed=form)
         logger.info("desk_signed_in")
-        return set_session(RedirectResponse("/", status_code=303, headers=pages.SECURITY_HEADERS), mint(learner_id))
+        return set_session(RedirectResponse("/", status_code=303, headers=pages.SECURITY_HEADERS), token)
 
     @mcp.custom_route(LOGOUT_PATH, methods=["POST"], include_in_schema=False)
     async def logout(request: Request) -> Response:
@@ -505,7 +505,8 @@ def register(
             )
         passed = {name: value for name, value in upstream.headers.items() if name in FORWARDED_RESPONSE_HEADERS}
         passed.setdefault("cache-control", "no-store")
-        if pilot and path == "pilot/access" and upstream.status == 200:
+        if pilot and path == "pilot/access" and upstream.status in {200, 403}:
+            # Also with a refusal, because someone who is not let in still looks after their own sign-in.
             passed["X-Vademecum-View"] = view_of(session_learner(request))
         response = StreamingResponse(
             upstream.body,

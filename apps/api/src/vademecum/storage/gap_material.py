@@ -255,16 +255,28 @@ def preview(db: sqlite3.Connection, site: str, topic: str) -> dict:
 def corrections(db: sqlite3.Connection, site: str, source: dict) -> dict:
     """What always goes with a source that a director has open, or `instead` of one that is a correction itself.
 
-    A version that was replaced, or that has a later one, is never sent again. Nothing goes with it.
+    A hold takes a correction from every source at once. So each names the others it is sent with `also`, and a
+    correction that is open names all it is `sent_with`. A version that was replaced, or that has a later one, is
+    never sent again. Nothing goes with it.
     """
     if source["status"] == "superseded" or source["status"] == "held" and source["version"] < source["latest_version"]:
-        return {"instead": False, "items": []}
+        return {"instead": False, "items": [], "sent_with": []}
     with transaction(db):
         statements, against = _added(db, site, source["id"])
         found = dict.fromkeys(one for part in source["chunks"] for one in against(source["id"], part["body"]) if one != source["id"])
         rows = [row for one in found if (row := _anchor(db, site, one, 0))]
-        return {"instead": statements.get(source["id"]) == "correction", "items": [{
-            "document_id": row["doc"], "title": row["title"], "body": row["body"],
+        instead = statements.get(source["id"]) == "correction"
+        others: dict[str, set[str]] = defaultdict(set)
+        if rows or instead:
+            for part in db.execute(
+                "SELECT d.id, d.title, c.body FROM context_passages c JOIN knowledge_documents d ON d.id = c.document_id"
+                " WHERE d.site_id = ? AND d.title <> ? COLLATE NOCASE", (site, source["title"]),
+            ):
+                if statements.get(part["id"]) != "correction":  # One that was corrected itself is not sent at all.
+                    for one in against(part["id"], part["body"]):
+                        others[one].add(part["title"])
+        return {"instead": instead, "sent_with": sorted(others[source["id"]]), "items": [{
+            "document_id": row["doc"], "title": row["title"], "body": row["body"], "also": sorted(others[row["doc"]]),
             "decided_on": db.execute(  # Its first version is the one that was accepted or staged.
                 "SELECT max(p.decided_on) FROM knowledge_documents a JOIN source_proposals p ON p.added_document_id = a.id"
                 " WHERE a.site_id = ? AND a.title = ? COLLATE NOCASE", (site, row["title"]),

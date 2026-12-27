@@ -68,6 +68,7 @@ KIT = ROOT / "deploy/vm"
 MACHINE = "vademecum"
 LIMA = Path(os.environ.get("LIMA_HOME", Path.home() / ".lima")) / MACHINE
 SETTINGS = "/etc/vademecum/vademecum.env"
+PUBLISHED = "/etc/vademecum/public-address"       # The last one, also while it is off.
 CURRENT = "/opt/vademecum/current"
 COPIES = "/var/backups/vademecum"
 BACKUPS = Path.home() / "Library/Application Support/Vademecum Director/Backups/Hosted"
@@ -226,7 +227,8 @@ def facts() -> list[tuple[bool, str]]:
     lima = version is not None and tuple(map(int, version.group().split("."))) >= (2, 3)
     return [
         (os.uname().machine == "arm64", "This Mac has an Apple chip, which the machine needs."),
-        (free >= NEEDED or bool(state()), f"{free / 1024**3:.0f} GB of disk is free. The machine needs about 4 GB and may grow to 20 GB."),
+        (free >= NEEDED or bool(state()), f"{free // 1024**3} GB of disk is free. Making the machine takes {NEEDED // 1024**3} GB, "
+                                          "and it may grow to 20 GB."),
         (vault, "FileVault encrypts the disk, so a stolen Mac gives nothing away." if vault
          else "FileVault is off. Turn it on in System Settings > Privacy & Security before hosting anyone's records."),
         (firewall, "The Mac's own firewall is on." if firewall
@@ -330,10 +332,29 @@ def version(anyway: bool) -> str:
     return f"{commit}-changed" if changed else commit
 
 
+OLDER = ("The machine runs a newer version than this folder has, and an older one cannot open its records. Nothing changed there.\n"
+         "Use the folder with the newer version, or bring this one up to date first.")
+
+
+def not_older() -> None:
+    """An installation begins with the machine's own programs and services. From an older folder it would replace those,
+    and then its release could not start. So this is asked before anything is built."""
+    from vademecum.db import COMMON_DATABASE_FILENAME, common_migrations_dir
+    from vademecum.db.migrate import discover
+
+    try:
+        applied = asked(COMMON_DATABASE_FILENAME, "SELECT version, checksum FROM schema_migrations")
+    except Stop:
+        return                                    # There are no records yet.
+    if {tuple(step) for step in applied} - {(step.version, step.checksum) for step in discover(common_migrations_dir())}:
+        raise Stop(OLDER)
+
+
 def deploy(revision: str) -> None:
     need_running()
     if unfinished():
         raise Stop("A restore is not finished. Run ./scripts/host.sh start first.")
+    not_older()
     say("Building the desk and the server from this checkout.")
     run("npm", "run", "build", cwd=ROOT / "apps/web", quiet=True)
     with TemporaryDirectory() as temporary:
@@ -428,9 +449,10 @@ def opens_there(copy: Path) -> None:
     """Refuse a copy that the release in the machine could not open. The desk would not start on it."""
     released = json.loads(own(f"{CURRENT}/venv/bin/python", "-I", "-c", RELEASED))
     with closing(sqlite3.connect(f"{copy.as_uri()}?mode=ro", uri=True)) as db:
-        applied = db.execute("SELECT version, checksum FROM schema_migrations").fetchall()
-    if released != {str(version): checksum for version, checksum in applied}:
-        raise Stop("The hosted release and this library do not have matching database migrations.\n"
+        here = {str(version): checksum for version, checksum in db.execute("SELECT version, checksum FROM schema_migrations")}
+    if released != here:
+        raise Stop(OLDER if here.items() < released.items() else
+                   "The hosted release and this library do not have matching database migrations.\n"
                    "Run ./scripts/host.sh deploy first, then this again. Nothing changed in the machine.")
 
 
@@ -626,7 +648,7 @@ def enroll(role: str, handles: list[str], through: str | None, yes: bool = False
     if not asked(FILENAME, BUILT_ON)[0][0]:
         doubts.append(FIRST)
     directors = [handle for handle, person in known.items() if person.role == "director" and person.status != "graduated"]
-    new = [handle for handle in handles if handle not in directors]
+    new = [handle for handle in dict.fromkeys(handles) if handle in known and not known[handle].role]  # The others are renewed or refused.
     if role == "director" and new and len(directors + new) > 1:
         doubts.append(f"This makes {len(directors + new)} directors: {', '.join(directors + new)}. A director can change the library for "
                       "everyone, and a role stays for good.")
@@ -775,9 +797,11 @@ def tunnel(name: str | None) -> None:
     host = (me.get("DNSName") or "").rstrip(".")
     if not host or not {"funnel", "https"} <= set(me.get("CapMap") or {}):
         raise Stop(f"{POLICY}\nTailscale does not allow the public address yet. Then run ./scripts/host.sh tunnel again.")
-    same_name(host.partition(".")[0], name or me.get("HostName") or NAME)     # The second is what it was called when it joined.
     address = f"https://{host}"
+    if name or address != told("cat", PUBLISHED, check=False):                # The one it had last was accepted then.
+        same_name(host.partition(".")[0], name or me.get("HostName") or NAME)     # The second is what it was called when it joined.
     publish_as(address)
+    inside("tee", PUBLISHED, input=address.encode(), quiet=True)
     inside("tailscale", "funnel", "--bg", "--yes", "8766", quiet=True)
     say("The public address is on. The first visit fetches its certificate, which can take a minute.")
     for _ in range(12):
@@ -859,6 +883,10 @@ def survey(row: Callable[[str, str], None]) -> dict[str, str]:
     if age(release) > 60:
         look["release"] = ("This release is more than 60 days old, and its packages do not update by themselves. "
                            "Update them, run ./scripts/host.sh lock and then ./scripts/host.sh deploy")
+    beside = [KIT / name for name in ("backup.py", "library.py")]   # What the commands here talk to. A release puts them there.
+    if told("cat", *(f"/opt/vademecum/bin/{file.name}" for file in beside), check=False) != "".join(map(Path.read_text, beside)).strip():
+        look["version"] = ("The machine's own programs are of another version than this folder, so commands from here may not fit them. "
+                           "If this folder has the newest version, run ./scripts/host.sh deploy. If not, use the one that has it.")
     changes = changing()
     for unit, name in (("vademecum-api", "Records and library"), ("vademecum-gateway", "Desk and assistant")):
         serving = active(unit)
@@ -1014,19 +1042,23 @@ def setting(name: str | None, value: str | None) -> None:
         return
     choice, value = CHOICES[name], fitting(name, value)
     old = written(text, choice.variable)
-    if value == old:
-        say("It is set like that already. Nothing changed.")
-        return
     # Both stop the desk and start it again themselves. A restart meanwhile would open records that are being moved.
     if inside("flock", "--shared", "--wait", "180", DATA, "true", quiet=True, check=False).returncode or unfinished():
         raise Stop("A restore or a change of the library is not finished. Nothing changed. Run ./scripts/host.sh status")
     if value and choice.first:
         say(choice.first)
     say("Restarting the desk. It is off for a few seconds.")
-    write(choice.variable, value)
-    if not restarted():
-        write(choice.variable, old)
-        back = restarted()
+    try:                                          # Also when it was set like that before. That try may have been cut off.
+        write(choice.variable, value)
+        started = back = restarted()
+        if not started and value != old:
+            write(choice.variable, old)
+            back = restarted()
+    except (KeyboardInterrupt, Stop) as cut:
+        raise Stop(f"{cut}\nThe desk may be off. Run the same command again.".strip()) from None
+    if not started and value == old:
+        raise Stop("It was set like that before, and the desk does not start with it. Set another value, or run ./scripts/host.sh status")
+    if not started:
         raise Stop("The desk did not start with it, so the old value is back."
                    + ("" if back else " It does not start with that one either. Run ./scripts/host.sh status"))
     say(f"Done. {name}: {shown(name, value)}")
@@ -1450,8 +1482,9 @@ until you have seen to it.
    Look with ./scripts/host.sh people, then suspend, graduate or remove them once more.
  - Whoever got a new passphrase since then may have the old one again.
    Make them a new code with ./scripts/host.sh invite --for HANDLE
- - Whoever deleted their records or a passkey since then may have them back. Tell everyone, so that they can do it again.
+ - Whoever deleted their records since then may have them back. Tell everyone, so that they can do it again.
  - Sources that were put on hold since then may be in use again. Look in the desk as soon as it is on.
+ - Library texts and readers' names that were removed for good since then may be back. A director removes them again.
 Press Return to do that first. Type start if there is nothing to do."""
 
 
@@ -1464,7 +1497,7 @@ def reopen() -> None:
         copies("settled")
     services("start")
     say("The desk is on. Everyone has to sign in again.")
-    say("Repeat what was added since: people let in or renewed, passkeys, and sources added or activated.")
+    say("Repeat what was added since: people let in or renewed, and sources added or activated.")
 
 
 # --- the command line -------------------------------------------------------------------------

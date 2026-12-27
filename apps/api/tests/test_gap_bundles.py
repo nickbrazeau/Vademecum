@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
 import hosted
@@ -176,7 +177,7 @@ def test_rejected_and_unsure_proposals_never_become_sources(pilot):
     assert outcome(pilot.post(review, headers=f, json={"turn": pending["turn"], "verdicts": [
         {"handle": "P1", "verdict": "unsure"}]})) == (0, 0, 1, 0)
     # An unsure proposal is not asked again. It waits for the director.
-    assert pilot.post(review + "/start", headers=f, json={}).json() == {"status": "empty"}
+    assert pilot.post(review + "/start", headers=f, json={}).json() == {"status": "empty", "waiting_for_the_director": 1}
     waiting = pilot.get("/api/director/proposals", headers=f).json()["waiting"]
     assert waiting[0]["unsure"] == 1
     pilot.post(f"/api/director/proposals/{waiting[0]['id']}", headers=f, json={"action": "dismiss"})
@@ -185,10 +186,10 @@ def test_rejected_and_unsure_proposals_never_become_sources(pilot):
     assert pilot.post(review, headers=f, json={"turn": pending["turn"], "verdicts": [{"handle": "P1", "verdict": "reject", "reason": "inaccurate"}]}).json()["rejected"] == 1
     listed = pilot.get("/api/director/proposals", headers=f).json()
     assert listed == {"waiting": [], "added": [], "counts": {"waiting": 0, "added": 0, "rejected": 1}}
-    assert pilot.post(review + "/start", headers=f, json={}).json() == {"status": "empty"}
+    assert pilot.post(review + "/start", headers=f, json={}).json() == {"status": "empty", "waiting_for_the_director": 0}
     # The same statement is not offered twice.
     offer(pilot, AFTERWARDS)
-    assert pilot.post(review + "/start", headers=f, json={}).json() == {"status": "empty"}
+    assert pilot.post(review + "/start", headers=f, json={}).json() == {"status": "empty", "waiting_for_the_director": 0}
 
 
 def test_a_waiting_note_can_be_staged_on_hold_by_the_director(pilot):
@@ -233,7 +234,7 @@ def test_the_second_assistant_hears_what_still_waits_and_what_was_already_added(
     pending, done = judge(pilot)
     assert pending["waiting"] == 10 and len(pending["proposals"]) == 8
     assert outcome(done) == (8, 0, 0, 2) and "review_source_proposals" in done.json()["next"]
-    monkeypatch.setattr(proposals, "_today", lambda: "2031-01-01")  # Midnight does not end a review.
+    monkeypatch.setattr(proposals, "today", lambda: "2031-01-01")  # Midnight does not end a review.
     pending, done = judge(pilot, "reject", reason="restates_source")
     added = {text for p in pending["proposals"] for text in p["beside"]["already_added"]}
     assert len(added) == 8 and not added & {p["text"] for p in pending["proposals"]}
@@ -272,6 +273,41 @@ def test_the_second_assistant_hears_what_was_added_beside_this_source_and_no_oth
     source(pilot, title="Anaphylaxis in the clinic", body="In the clinic, anaphylaxis is treated first with epinephrine.")
     beside = dispute(pilot, SECOND_DOSE, handle="E2")["proposals"][0]["beside"]
     assert (beside["title"], beside["already_added"]) == ("Anaphylaxis in the clinic", [])
+
+
+def test_the_second_assistant_sees_an_added_statement_as_the_director_reworded_it(pilot):
+    """Or the broad statement comes back that the director has narrowed, and it would hold as the later one."""
+    source(pilot)
+    dispute(pilot, SECOND_DOSE)
+
+    def already(reason):
+        offer(pilot, reason)
+        return judge(pilot, "unsure")[0]["proposals"][0]["beside"]["already_added"]
+
+    assert already(REASONS[0]) == [SECOND_DOSE]
+    added = pilot.get("/api/director/proposals", headers=auth("faculty")).json()["added"][0]
+    narrower = "Outside a hospital, give a second dose of epinephrine after five minutes without improvement."
+    latest = source(pilot, title=added["title"], body=narrower, replaces_id=added["document_id"])
+    assert already(REASONS[1]) == [narrower]
+    visibility(pilot, latest, "held")
+    assert already(REASONS[2]) == []
+
+
+def test_a_statement_that_became_an_article_leaves_the_batch_as_short_as_the_assistant_needs_it(pilot):
+    """A director may reword at any length, with line breaks and quotation marks that take two bytes each."""
+    source(pilot, body="Anaphylaxis is treated first with epinephrine. \"Again\"\n" * 200)
+    offer(pilot, *REASONS)
+    judge(pilot)
+    judge(pilot)
+    for added in pilot.get("/api/director/proposals", headers=auth("faculty")).json()["added"]:
+        publish(pilot, title=added["title"], replaces_id=added["document_id"], chunks=[
+            {"locator": f"Page {n}", "body": f"{added['body']} Part {n}.\n" + "\"Ανακοπή\"\n" * 1000} for n in range(3)])
+    offer(pilot, "Observe the patient afterwards, reason eleven.")
+    pending = judge(pilot)[0]
+    already = pending["proposals"][0]["beside"]["already_added"]
+    assert wire(pending) < 39_000 and wire(already) <= 8_000
+    # The beginning of several, and not the whole of one.
+    assert len(already) == 3 and all("Part 0." in text and text.endswith("\n\nThis source goes on.") for text in already)
 
 
 def test_the_queue_and_its_counts_belong_to_one_site(pilot):
@@ -769,10 +805,14 @@ def test_an_explanation_says_nothing_about_the_resident(pilot, line, kept):
     "Give fluids first. 81F admitted with urosepsis got none.", "The second dose was missed in 72 y.o. woman.",
     "The 67-year-old with a GI bleed needed a second dose.", "The patient went from room 5 to surgery without a second dose.",
     "One of the residents struggles with the second dose.", "One of the second-year residents gave only one dose.",
+    # These two are meant in general. The refusal says what to write in another way.
+    "A pregnant patient should continue her levothyroxine and raise the dose by about 30%.",
+    "A woman who plans pregnancy should stop her ACE inhibitor before conception.",
 ])
 def test_a_note_to_the_director_speaks_of_no_single_person(note):
     (kind, message), = bundles._check_notes([{"handle": "E1", "note": note}], {"E1"})
     assert kind == "off_topic" and message.endswith("the outdated note for E1.") and note not in message
+    assert "a single person (she, her, his)" in message
 
 
 @pytest.mark.parametrize("note", [
@@ -799,6 +839,8 @@ def test_a_note_to_the_director_speaks_of_no_single_person(note):
     "The sheet is changed daily in the burn ward 2 weeks after grafting.",
     "Hypothermia is a temperature below 95 F with confusion.", "Adults 65 years old with M protein need a second test.",
     "If one of the residents of a nursing home has influenza, treat all of them.",
+    "Pregnant patients should continue levothyroxine and raise the dose by about 30%.",
+    "Women who plan pregnancy should stop ACE inhibitors before conception.",
 ])
 def test_a_general_note_reaches_the_director(note):
     assert bundles._check_notes([{"handle": "E1", "note": note}], {"E1"}) == []
@@ -1226,7 +1268,7 @@ def test_a_cleared_gap_keeps_its_bundle_to_read_and_nothing_more(pilot, change):
     assert pilot.post(path + "/clear", headers=h, json={}).status_code == 200
     assert old["status"] == "ready" and shown(pilot, gap) == old
     for step, body in (("/bundle/start", {"words": ["a", "b", "c", "d", "e"]}), ("/bundle", build(turn)), ("/bundle/check/start", {}),
-                       ("/bundle/check", {"turn": turn, "corrections": [], "missing": []}), ("/clear", {})):
+                       ("/bundle/check", {"turn": turn, "corrections": [], "missing": []})):
         assert pilot.post(path + step, headers=h, json=body).json()["error"]["code"] == "flag_not_open"
     assert pilot.get(path + "/bundle/podcast", headers=h).json()["error"]["code"] == "flag_not_open"
     assert [pilot.get(path + "/bundle", headers=auth(actor)).status_code for actor in ("peer", "faculty")] == [404, 403]
@@ -1238,12 +1280,48 @@ def test_a_cleared_gap_keeps_its_bundle_to_read_and_nothing_more(pilot, change):
     assert shown(pilot, gap) == {"status": "outdated"}
 
 
+def test_clearing_a_gap_again_gives_the_same_answer_and_changes_nothing(pilot):
+    """An assistant whose answer was lost asks once more. A refusal would send it to another gap."""
+    source(pilot)
+    h = auth("learner")
+    again = lambda gap: pilot.post(f"/api/flags/{gap}/clear", headers=h, json={}).json()
+    kept = lambda: (pilot.get("/api/flags", headers=h).json(), pilot.get("/api/learning-events", headers=h).json())
+    with ThreadPoolExecutor(8) as at_once:
+        for gap, receipt in ((ready_bundle(pilot), True), (flag(pilot, text="What comes after that?"), False)):
+            first, *others = at_once.map(again, [gap] * 8)
+            assert first["cleared"] and bool(first["id"]) is receipt and others == [first] * 7
+            before = kept()
+            assert again(gap) == first and kept() == before
+    assert [event["event_type"] for event in before[1]] == ["review"]
+    # Marked as cleared on another path, it has a bundle and no receipt. None is made up afterwards.
+    gap = ready_bundle(pilot, text="What helps against itching?")
+    pilot.patch(f"/api/flags/{gap}", headers=h, json={"status": "addressed"})
+    before = kept()
+    assert again(gap) == {"id": None, "reviewed_at": None, "cleared": True} and kept() == before
+    assert pilot.post(f"/api/flags/{gap}/clear", headers=auth("peer"), json={}).status_code == 404
+
+
 def test_a_gap_cleared_before_its_bundle_passed_has_none_to_read(pilot):
     source(pilot)
     gap = flag(pilot)
     send(pilot, gap)
     pilot.post(f"/api/flags/{gap}/clear", headers=auth("learner"), json={})
     assert shown(pilot, gap) == {"status": "none"}
+
+
+@pytest.mark.parametrize("built", [True, False])
+def test_clearing_a_gap_twice_is_clearing_it_once(pilot, built):
+    """The first reply was lost, or the gap was cleared in a chat while the desk still showed it."""
+    source(pilot)
+    gap = ready_bundle(pilot) if built else flag(pilot)
+    path, h = f"/api/flags/{gap}", auth("learner")
+    state = lambda: [pilot.get(at, headers=h).json() for at in (path, "/api/learning-events", "/api/arxive")]
+    first = pilot.post(path + "/clear", headers=h, json={})
+    after = state()
+    assert first.json()["cleared"] and bool(first.json()["reviewed_at"]) is built and after[0]["status"] == "addressed"
+    again = pilot.post(path + "/clear", headers=h, json={})
+    assert (again.status_code, again.json()) == (200, first.json()) and state() == after
+    assert pilot.post(path + "/clear", headers=auth("peer"), json={}).status_code == 404
 
 
 def test_a_gap_is_cleared_with_the_bundle_that_was_read(pilot):
@@ -1651,6 +1729,12 @@ def test_a_first_topic_keeps_what_was_read_in_the_archive_and_no_other_change_do
     assert len(archive()) == 1
     assert pilot.patch(f"/api/flags/{another}", headers=h, json={"topic": "Anaphylaxis", "text": "What is given next?"}).status_code == 200
     assert archive() == []
+    # Nor does a first topic bring back what was read for older words.
+    reworded = ready_bundle(pilot, topic=None)
+    pilot.post(f"/api/flags/{reworded}/clear", headers=h, json={})
+    assert len(archive()) == 1
+    for fields in ({"text": "What is given last?"}, {"topic": "Anaphylaxis"}):
+        assert pilot.patch(f"/api/flags/{reworded}", headers=h, json=fields).status_code == 200 and archive() == []
 
 
 def clear(pilot, gap, actor="learner"):
@@ -1707,6 +1791,24 @@ def test_a_withdrawn_topic_waits_for_its_resident_and_holds_again_with_a_new_bun
     assert send(pilot, gap).json()["status"] == "needs_check" and check(pilot, f"/api/flags/{gap}").json() == {"status": "ready"}
     clear(pilot, gap)
     assert archived(pilot) == {"Anaphylaxis": (gap, False)}
+    # The bundle that was withdrawn is gone. Having read it still counts.
+    assert [entry["review_count"] for entry in pilot.get("/api/arxive", headers=h).json()["entries"]] == [2]
+
+
+def test_an_open_question_on_the_same_topic_hides_no_withdrawn_source(pilot):
+    """Working on a topic again does not tell anyone that what they read before was wrong."""
+    doc = source(pilot)
+    read = {ready_bundle(pilot), ready_bundle(pilot, text="Where is epinephrine given in anaphylaxis?")}
+    for gap in read:
+        clear(pilot, gap)
+    flag(pilot, text="How long is someone observed after anaphylaxis?")
+    assert archived(pilot) == {}  # Every source holds, so the topic is an open one.
+    visibility(pilot, doc, "held")
+    while read:  # Reopening one question leaves the notice about the other.
+        named, changed = archived(pilot)["Anaphylaxis"]
+        assert changed and pilot.patch(f"/api/flags/{named}", headers=auth("learner"), json={"status": "open"}).status_code == 200
+        read.remove(named)
+    assert archived(pilot) == {}
 
 
 def test_a_topic_with_several_questions_leads_to_the_one_whose_source_changed(pilot, monkeypatch):
@@ -1724,6 +1826,22 @@ def test_a_topic_with_several_questions_leads_to_the_one_whose_source_changed(pi
     assert archived(pilot) == {"Anaphylaxis": (newer, False)} and len(looked) == 1  # Once, however much was read.
     visibility(pilot, doc, "held")
     assert archived(pilot) == {"Anaphylaxis": (older, True)}
+
+
+def test_the_desk_and_an_assistant_keep_what_the_other_one_saved_about_how_the_resident_learns(pilot):
+    def save(**changes):
+        reply = pilot.put("/api/learner-profile", headers=auth("learner"), json=changes)
+        return reply.status_code, reply.json().get("error", {}).get("code") or (reply.json()["preferences"], reply.json()["podcast_minutes"])
+
+    assert save(podcast_minutes=9) == (200, ("", 9))
+    assert save(preferences="Short sentences.") == (200, ("Short sentences.", 9))
+    assert save(podcast_minutes=8) == save() == (200, ("Short sentences.", 8))
+    # A page says which notes it showed. If there are others by now, they are not replaced unseen.
+    assert save(preferences="Tables first.", replaces="") == (409, "notes_changed")
+    assert save(preferences="Tables first.", replaces="Short sentences.") == (200, ("Tables first.", 8))
+    assert save(preferences="Tables first.", replaces="Short sentences.") == (200, ("Tables first.", 8))  # The first reply was lost.
+    assert save(preferences="", replaces="Tables first.") == (200, ("", 8))
+    assert [save(**wrong)[0] for wrong in ({"podcast_minutes": 1}, {"podcast_minutes": 21}, {"preferences": "x" * 1201})] == [422] * 3
 
 
 def test_bundles_profiles_and_turns_are_private_to_one_resident(pilot):

@@ -2,7 +2,7 @@
 
 Accepted 23 December 2026 by the program director. This replaces the delivery half of [ADR 0044](0044-director-context-and-gap-notes.md): a resident no longer receives a pre-written study note. Enrollment, site and resident isolation, intake rules, media exclusions and the director-only library desk are unchanged.
 
-**On this branch** [ADR 0048](0048-library-first-then-look-up.md) replaces three parts: the limit of five sections, going beyond the sources only sparingly, and the second check. Statements beyond the sources are no longer offered to the library. The text below records the version of 23 to 25 December 2026.
+[ADR 0048](0048-library-first-then-look-up.md) replaces three parts: the limit of five sections, going beyond the sources only sparingly, and the second check. Statements beyond the sources are no longer offered to the library. The text below records the version of 23 to 25 December 2026.
 
 ## Decision
 
@@ -18,7 +18,7 @@ A turn expires after 30 minutes and is used once. A changed question, profile or
 
 ## The resident's memory
 
-`learner_profile` holds stated preferences and podcast length. Each build also receives the topics and status of the resident's other flags. Both stay in the resident's own database, are exported and deleted with it, and are never visible to a director. The bundle is stored with its flag and removed with it. It keeps the source titles, the quotes it used and opaque references for rechecking those sections. No other source text is copied into the resident database.
+`learner_profile` holds stated preferences and podcast length. Each build also receives up to 20 of the resident's other flags: the topic of each or, if it has none, the first 120 characters of the question, and whether it is open. Both stay in the resident's own database, are exported and deleted with it, and are never visible to a director. The bundle is stored with its flag and removed with it. It keeps the source titles, the quotes it used and opaque references for rechecking those sections. No other source text is copied into the resident database.
 
 ## Feeding the library
 

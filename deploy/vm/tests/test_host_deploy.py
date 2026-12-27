@@ -4,10 +4,14 @@ import io
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import tarfile
+from contextlib import closing
+from types import SimpleNamespace
 
 import pytest
+from vademecum.db import COMMON_DATABASE_FILENAME
 
 from deploy.vm.tests.stand_in import founded, nothing_real, vm  # noqa: F401
 from scripts import host
@@ -94,8 +98,32 @@ def test_a_folder_without_a_commit_has_no_name_to_give(vm, checkout):
     assert host.main(["deploy", "--anyway"]) == 0 and installed(vm).endswith("-unknown-changed")
 
 
+def test_an_older_folder_is_stopped_before_it_builds_or_sends_anything(vm, checkout):
+    """The installation begins with the machine's own programs. An older folder's would stay there, and its release would not start."""
+    with closing(sqlite3.connect(vm.data / COMMON_DATABASE_FILENAME)) as db, db:
+        db.execute("INSERT INTO schema_migrations SELECT max(version) + 1, 'later', 'digest', '2027-01-01' FROM schema_migrations")
+    with pytest.raises(host.Stop, match="The machine runs a newer version than this folder has") as reason:
+        host.main(["deploy"])
+    assert "Use the folder with the newer version" in str(reason.value)
+    assert not [line for line in vm.ran if any(part in line for part in ("npm run", "pip wheel", "/root/release"))]
+
+
+def test_a_machine_without_records_gets_its_first_release(vm, checkout):
+    (vm.data / COMMON_DATABASE_FILENAME).unlink()
+    assert host.main(["deploy"]) == 0 and installed(vm)
+
+
 def test_making_the_machine_and_installing_a_release_start_no_watch(vm, checkout, monkeypatch):
     monkeypatch.setattr(host, "facts", lambda: [(True, "")] * 7)
     for command in ("create", "deploy"):
         assert host.main([command]) == 0
     assert not host.AGENT.exists() and not any("launchctl" in line for line in vm.ran)
+
+
+def test_the_check_and_the_guide_name_the_free_disk_that_making_the_machine_takes(vm, monkeypatch):
+    vm.says |= dict.fromkeys(("fdesetup", "socketfilterfw", "pmset", "limactl --version"), "")
+    monkeypatch.setattr(host, "state", lambda: "")
+    monkeypatch.setattr(host.shutil, "disk_usage", lambda _: SimpleNamespace(free=host.NEEDED - 1))
+    needed, low = host.NEEDED // 1024**3, host.LOW // 1024**3
+    assert host.facts()[1] == (False, f"{needed - 1} GB of disk is free. Making the machine takes {needed} GB, and it may grow to 20 GB.")
+    assert f"- {needed} GB of free disk to make the machine, and {low} GB kept free after that." in (host.ROOT / "docs/hosting.md").read_text()

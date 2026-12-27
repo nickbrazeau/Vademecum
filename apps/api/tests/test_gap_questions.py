@@ -217,7 +217,8 @@ def test_what_a_hospital_does_its_own_way_is_never_asked(asking):
     publish(asking, title="Anaphylaxis", source_kind="local", chunks=[{"locator": "Ward", "body": ours}])
     local = quoted("Local practice is to call the emergency team.", ours)
     path = finished(asking, explanation=[local, STATEMENTS[3]])
-    refused(step(asking, path), "no_quoted_statement")  # Its only quote is from the local text.
+    # Its only quote is from the local text. That is a text of the program's library, so the refusal has to say what it lacks.
+    assert "quotes the program's library and is not about local practice" in refused(step(asking, path), "no_quoted_statement")
     source(asking)
     path = make_flag(asking, "What comes first in anaphylaxis?", "Anaphylaxis")
     pending = start(asking, path).json()

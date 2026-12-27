@@ -187,6 +187,20 @@ def test_the_backend_reaches_no_provider_directly() -> None:
     assert offenders == [], offenders
 
 
+def test_the_scripts_and_the_deployment_name_no_provider_and_no_key() -> None:
+    """The gateway and the desk have a test like this of their own. Together they read all of the code (AGENTS.md, boundary 1)."""
+    skipped = {"tests", "node_modules", "__pycache__", ".wrangler"}
+    texts = {
+        path.name: path.read_text(encoding="utf-8", errors="ignore").lower()
+        for folder in ("scripts", "deploy") for path in (REPO_ROOT / folder).rglob("*")
+        if path.is_file() and not skipped & set(path.relative_to(REPO_ROOT).parts)
+    }
+    assert {"host.py", "release.sh", "vademecum.env"} <= texts.keys()
+    forbidden = ("openai.com", "anthropic", "api_key", "apikey", "embedding")
+    offenders = [f"{name}: {needle}" for name, text in texts.items() for needle in forbidden if needle in text]
+    assert offenders == [], offenders
+
+
 def test_api_key_billing_appears_only_where_it_is_refused() -> None:
     """`apiKey` may be recognised. It may not be constructed or configured."""
     offenders: list[str] = []

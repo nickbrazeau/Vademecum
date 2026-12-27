@@ -26,7 +26,9 @@ _SET_STATUS = (
 
 
 def documents(db: sqlite3.Connection, site: str) -> list[dict]:
-    return [dict(r) for r in db.execute(_DOCUMENTS + " ORDER BY d.updated_at DESC, d.id", (site,))]
+    # A version and the one it replaces change in the same moment.
+    order = " ORDER BY d.updated_at DESC, d.title COLLATE NOCASE, d.version DESC"
+    return [dict(r) for r in db.execute(_DOCUMENTS + order, (site,))]
 
 
 def held_passages(db: sqlite3.Connection, site: str, text: str) -> dict:
@@ -67,6 +69,18 @@ def document(db: sqlite3.Connection, site: str, document_id: str) -> dict:
     if row["study_area"]:
         detail.update(study_notes.references(db, site, document_id))
     return detail
+
+
+def other_versions(db: sqlite3.Connection, site: str, source: dict) -> list[dict]:
+    """What else under this title is in use or on hold, the latest first, and whether it has the very same words."""
+    words = knowledge.fingerprint([chunk["body"] for chunk in source["chunks"]])
+    return [{
+        "document_id": other["id"], "version": other["version"], "status": other["status"],
+        "same_words": knowledge.fingerprint(knowledge.passages_of(db, other["id"])) == words,
+    } for other in db.execute(
+        "SELECT id, version, status FROM program_documents WHERE site_id = ? AND title = ? COLLATE NOCASE AND id <> ?"
+        " AND status <> 'superseded' ORDER BY version DESC", (site, source["title"], source["id"]),
+    ).fetchall()]
 
 
 def change_status(

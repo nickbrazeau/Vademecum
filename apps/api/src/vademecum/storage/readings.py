@@ -63,7 +63,7 @@ def draw(db: sqlite3.Connection, site: str, asked: int) -> None:
 def record(db: sqlite3.Connection, site: str, document_id: str, *, reader: str, verdict: str, note: str) -> None:
     """What a person found in this text. It answers every sample that waits for the text. A serious fault takes the text out of use."""
     with transaction(db, immediate=True) as tx:
-        curriculum.document(tx, site, document_id)  # Only a source of this site can be read.
+        source = curriculum.document(tx, site, document_id)  # Only a source of this site can be read.
         text, = tx.execute("SELECT content_hash FROM knowledge_documents WHERE id = ?", (document_id,)).fetchone()
         found = (verdict, reader, note, utc_now(), site, text)
         waited = tx.execute(
@@ -76,11 +76,14 @@ def record(db: sqlite3.Connection, site: str, document_id: str, *, reader: str, 
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (*found, new_id("read"), document_id),
             )
         if verdict == "serious_fault":
-            # By its text, because the version that was read may have been replaced since by one with the same words.
-            for source in tx.execute(
-                "SELECT id, revision FROM knowledge_documents WHERE site_id = ? AND content_hash = ? AND status = 'active'", (site, text),
+            # The version that was read may have been replaced since by one with the same words, perhaps with another credit.
+            words = knowledge.fingerprint(knowledge.passages_of(tx, document_id))
+            for used in tx.execute(
+                "SELECT id, revision FROM knowledge_documents WHERE site_id = ? AND title = ? COLLATE NOCASE AND status = 'active'",
+                (site, source["title"]),
             ).fetchall():
-                curriculum.change_status(tx, site, source["id"], status="held", revision=source["revision"])
+                if knowledge.fingerprint(knowledge.passages_of(tx, used["id"])) == words:
+                    curriculum.change_status(tx, site, used["id"], status="held", revision=used["revision"])
         leave_to_the_director(tx, site)
 
 

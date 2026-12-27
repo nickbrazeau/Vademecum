@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import secrets
+import signal
 import socket
 import sys
 import threading
@@ -131,8 +132,10 @@ class Assistant:
     def renew(self) -> None:
         """As every hour. The first reply is lost, so the app asks once more in the same way."""
         old = self.tokens["refresh_token"]
-        self.fetch(grant_type="refresh_token", refresh_token=old).raise_for_status()
-        self.tokens = self.fetch(grant_type="refresh_token", refresh_token=old).raise_for_status().json()
+        for _ in range(2):
+            reply = self.fetch(grant_type="refresh_token", refresh_token=old)
+            require(reply.status_code == 200, "an assistant can renew its sign-in")
+        self.tokens = reply.json()
 
     def ask(self, method: str, **params) -> httpx.Response:
         return self.web.post(self.address, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, headers={
@@ -145,8 +148,10 @@ class Assistant:
 
     def use(self, tool: str, **arguments) -> tuple[bool, str]:
         """Whether the tool did it, and what it said."""
-        reply = self.ask("tools/call", name=tool, arguments=arguments).raise_for_status().text
-        result = json.loads(reply[reply.index("{"):])["result"]  # As it is, or as the one event of a stream.
+        reply = self.ask("tools/call", name=tool, arguments=arguments)
+        require(reply.status_code != 401, "an assistant is still signed in")
+        text = reply.raise_for_status().text
+        result = json.loads(text[text.index("{"):])["result"]  # As it is, or as the one event of a stream.
         said = result["content"][0]["text"]
         self.largest = max(self.largest, len(said.encode()) + wire(result.get("structuredContent")))  # Some go out twice.
         require(self.largest < SEEN, "no result of a tool is longer than an assistant sees")
@@ -350,6 +355,14 @@ def written(pending: dict, turns: int = 16) -> dict:
     }
 
 
+def longest(pending: dict, turns: int) -> dict:
+    """As many statements and cards as a bundle can have. Its check comes in parts, and an assistant reads it without its script."""
+    bundle, long = written(pending, turns), " ".join([NEW_STATEMENT] * 12)
+    bundle["explanation"] += [{"text": long, "basis": "new"}] * 14
+    bundle["flashcards"] += [{"front": f"Sample prompt {n}", "back": long, "rests_on": [3]} for n in range(4, 13)]
+    return bundle
+
+
 def assistant_builds(desk: httpx.Client, path: str, site: str) -> dict:
     """The requests a resident's assistant makes for one flag."""
     pending = desk.post(path + "/bundle/start", json={"words": WORDS}).raise_for_status().json()
@@ -404,13 +417,24 @@ def populate(demo: Demo) -> tuple[Account, Account]:
     return resident, director
 
 
+def stop(*_) -> None:
+    """Ctrl-C ends the rehearsal. When it is ending already, another one would only cut off the clean-up."""
+    if sys.exception() is None:
+        print("Stopping. This can take up to a minute.", file=sys.stderr, flush=True)
+        raise KeyboardInterrupt
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rehearse", action="store_true")
     if parser.parse_args().rehearse:
         sys.path.insert(0, str(ROOT))  # Started as a file, this folder alone is on the path.
         from scripts.pilot_rehearsal import rehearse
-        return rehearse()
+        signal.signal(signal.SIGINT, stop)
+        try:
+            return rehearse()
+        except KeyboardInterrupt:
+            raise SystemExit("Stopped. The temporary folder is removed.") from None
     if not (DIST / "index.html").is_file():
         parser.error("Build the web app first or run ./scripts/dev.sh --pilot")
     if not sys.stdout.isatty():

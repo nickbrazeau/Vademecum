@@ -24,7 +24,7 @@
 .pilot .pilot-skip:not(:focus) { transform: translateY(-5rem); }
 /* A lost connection or an ended sign-in has to be seen from the middle of a long page as well. */
 .pilot .pilot-line { position: sticky; top: max(.4rem, env(safe-area-inset-top)); z-index: 1; }
-.pilot .pilot-line .offline { box-shadow: 0 2px 8px #0003; }
+.pilot .pilot-line > p { box-shadow: 0 2px 8px #0003; }
 .pilot .update-banner .button { flex: none; }
 .pilot .header-row { flex-wrap: wrap; gap: .5rem 1rem; padding-top: .45rem; }
 .pilot .header-row:last-child { margin-bottom: 1rem; }
@@ -176,9 +176,14 @@
   .pilot .header-row .brand { margin-right: auto; }
   .pilot .nav { flex-wrap: wrap; gap: .05rem; margin-bottom: 1rem; }
   .pilot .nav :is(a, button) { padding: 0 .55rem; font-size: .89rem; }
-  .pilot .nav[aria-label='Sections'] { flex-wrap: nowrap; justify-content: space-between; }
+  .pilot .nav[aria-label='Sections'] { justify-content: space-between; }
+  /* A link is as wide as its longest word, and as its words side by side where there is room. The rest goes to the next row. */
   .pilot .nav a {
+    flex: 1 1 auto;
+    width: min-content;
     min-width: 44px;
+    max-width: max-content;
+    overflow-wrap: break-word;
     justify-content: center;
     font-size: clamp(.81rem, 3.45vw, .89rem);
     line-height: 1.2;

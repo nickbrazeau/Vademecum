@@ -108,14 +108,15 @@ class OwnerAuthorizationServer:
     async def exchange_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: AuthorizationCode
     ) -> OAuthToken:
-        if not self.store.mark_code_used(authorization_code.code):
-            raise TokenError("invalid_grant", "authorization code already used")
-        resource = self.resource_url
-        if authorization_code.resource is not None and canonical(authorization_code.resource) != resource:
+        if authorization_code.resource is not None and canonical(authorization_code.resource) != self.resource_url:
             raise TokenError("invalid_target", "token requested for a different resource")
         # The learner the consent page signed in, carried by the code. None in
         # single tenancy, where the token is the owner's and needs no name.
-        return self._issue(client.client_id, authorization_code.scopes, family_id=None, learner_id=authorization_code.subject)
+        issued = self.store.mark_code_used(authorization_code.code, lambda: self._issue(
+            client.client_id, authorization_code.scopes, family_id=None, learner_id=authorization_code.subject))
+        if issued is None:
+            raise TokenError("invalid_grant", "authorization code already used")
+        return issued
 
     # --- refresh --------------------------------------------------------
 
@@ -145,9 +146,10 @@ class OwnerAuthorizationServer:
         record = self.store.load_token(refresh_token.token, "refresh", include_revoked=True)
         if record is None:
             raise TokenError("invalid_grant", "refresh token does not exist")
-        if not self.store.renew(refresh_token.token):
+        issued = self.store.renew(refresh_token.token, lambda: self._issue(
+            client.client_id, record.scopes, family_id=record.family_id, learner_id=record.learner_id))
+        if issued is None:
             raise TokenError("invalid_grant", ENDED)
-        issued = self._issue(client.client_id, record.scopes, family_id=record.family_id, learner_id=record.learner_id)
         issued.scope = " ".join(scopes)         # Asking for less once does not give the rest up (RFC 6749, section 6).
         return issued
 

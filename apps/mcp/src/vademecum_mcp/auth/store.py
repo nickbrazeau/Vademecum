@@ -36,13 +36,14 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from mcp.server.auth.provider import AuthorizationCode, AuthorizationParams
-from mcp.shared.auth import OAuthClientInformationFull
+from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
 from . import passphrase as pp
 
@@ -92,7 +93,8 @@ CREATE TABLE IF NOT EXISTS oauth_clients (
     client_id  TEXT PRIMARY KEY,
     info       TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    used       INTEGER NOT NULL DEFAULT 1
+    used       INTEGER NOT NULL DEFAULT 1,
+    learner_id TEXT
 );
 CREATE TABLE IF NOT EXISTS pending_authorizations (
     id         TEXT PRIMARY KEY,
@@ -174,6 +176,7 @@ ADDED_COLUMNS = (
     ("oauth_clients", "used", "INTEGER NOT NULL DEFAULT 1"),
     ("invites", "learner_id", "TEXT"),  # Whose passphrase the code replaces. Empty for someone new.
     ("tokens", "renewed_at", "REAL"),   # When a refresh token was exchanged for its successor.
+    ("oauth_clients", "learner_id", "TEXT"),  # The only person who approved it. Its name can name them, so it goes with them.
 )
 
 
@@ -249,7 +252,7 @@ def subject_of(handle: str) -> str:
     return "typed:" + pp.digest(handle)
 
 
-def _network(address: str) -> str:
+def network_of(address: str) -> str:
     """One household or hospital: an IPv4 address, or the /48 that is the most one IPv6 line gets."""
     try:
         ip = ipaddress.ip_address(address)
@@ -267,7 +270,7 @@ class AccessStore:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         existed = path.exists()
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # Reentrant, because `then` opens a session while its check still holds the lock.
         self._failures: dict[str, list[float]] = {}
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
@@ -279,12 +282,14 @@ class AccessStore:
             if column not in present:
                 self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
         self._conn.commit()
-        if self._conn.execute("SELECT 1 FROM consent_attempts WHERE subject LIKE 'handle:%'").fetchone():
+        cleared, = self._conn.execute("PRAGMA user_version").fetchone()
+        if not cleared or self._conn.execute("SELECT 1 FROM consent_attempts WHERE subject LIKE 'handle:%'").fetchone():
             # Count attempts by the digest of the typed handle. Discard older entries when opening the file.
             self._conn.execute("DELETE FROM consent_attempts WHERE subject LIKE 'handle:%'")
             self._conn.commit()
             self._conn.execute("VACUUM")
             self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            self._conn.execute("PRAGMA user_version = 1")
         if not existed:
             path.chmod(0o600)
         self.path = path
@@ -355,7 +360,7 @@ class AccessStore:
 
     def address_lockout(self, address: str, handle: str = "") -> int:
         """Seconds until anyone at this address may try to sign in again, or to sign in as this person. Or 0."""
-        now, network, wait = time.time(), _network(address), 0
+        now, network, wait = time.time(), network_of(address), 0
         with self._lock:
             for key, attempts in ((network, ADDRESS_ATTEMPTS), (f"{network} {handle}", LOCKOUT_ATTEMPTS)):
                 recent = [at for at in self._failures.get(key, ()) if at > now - LOCKOUT_WINDOW_SECONDS][-attempts:]
@@ -364,7 +369,7 @@ class AccessStore:
         return wait
 
     def record_address_failure(self, address: str, handle: str = "") -> None:
-        network = _network(address)
+        network = network_of(address)
         with self._lock:
             for key in {network, f"{network} {handle}" if handle else network}:
                 attempts = [*self._failures.pop(key, ()), time.time()]
@@ -530,8 +535,14 @@ class AccessStore:
             )
         return learner_id
 
-    def authenticate(self, *, handle: str, passphrase: str, subject: str = "") -> str | None:
-        """The learner id for a handle and passphrase, or None. Records the attempt. Whoever has its `subject` saves a slow digest."""
+    def authenticate(
+        self, *, handle: str, passphrase: str, subject: str = "", then: Callable[[str], str] = str,
+    ) -> str | None:
+        """The learner id for a handle and passphrase, or None. Records the attempt. Whoever has its `subject` saves a slow digest.
+
+        With `then`, what that opens for the id. It is one step with the last look at the passphrase, so
+        that a new passphrase also ends a session that was just being opened with the old one.
+        """
         handle = handle.strip().lower()
         if not HANDLE.match(handle):
             return None
@@ -544,12 +555,13 @@ class AccessStore:
         self._record_attempt(subject or subject_of(handle), ok)
         if not ok:
             return None
-        with self._lock:
-            self._conn.execute(
-                "UPDATE learners SET last_sign_in = ? WHERE id = ?", (_now_iso(), row["id"])
-            )
-            self._conn.commit()
-        return str(row["id"])
+        with self._lock, self._conn:
+            # The check was slow. The passphrase may be another one by now, or the person shut out.
+            still = self._conn.execute(
+                "UPDATE learners SET last_sign_in = ? WHERE id = ? AND passphrase = ? AND disabled = 0",
+                (_now_iso(), row["id"], row["passphrase"]),
+            ).rowcount
+            return then(str(row["id"])) if still else None
 
     def list_learners(self) -> list[LearnerRecord]:
         with self._lock:
@@ -694,7 +706,12 @@ class AccessStore:
                 " VALUES (?, ?, ?, ?, ?)",
                 (_hash(code), client_id, params.model_dump_json(), time.time() + CODE_TTL_SECONDS, learner_id),
             )
-            self._conn.execute("UPDATE oauth_clients SET used = 1 WHERE client_id = ?", (client_id,))
+            # Once a second person approves it, it is nobody's, so that removing one of them does not disconnect the other.
+            self._conn.execute(
+                "UPDATE oauth_clients SET used = 1, learner_id = CASE WHEN used = 0 OR learner_id = ? THEN ? END"
+                " WHERE client_id = ?",
+                (learner_id, learner_id, client_id),
+            )
             self._conn.execute(
                 "DELETE FROM authorization_codes WHERE expires_at < ?", (time.time() - 3600,)
             )
@@ -724,15 +741,14 @@ class AccessStore:
             subject=row["learner_id"],
         )
 
-    def mark_code_used(self, code: str) -> bool:
-        """True the first time; False for a replay."""
-        with self._lock:
-            cursor = self._conn.execute(
+    def mark_code_used(self, code: str, then: Callable[[], OAuthToken]) -> OAuthToken | None:
+        """What `then` issues for it, in the same step. None for a replay, or when a sign-out took the code away."""
+        with self._lock, self._conn:
+            first = self._conn.execute(
                 "UPDATE authorization_codes SET used = 1 WHERE code_hash = ? AND used = 0",
                 (_hash(code),),
-            )
-            self._conn.commit()
-            return cursor.rowcount == 1
+            ).rowcount
+            return then() if first else None
 
     # --- tokens ---------------------------------------------------------
 
@@ -804,11 +820,11 @@ class AccessStore:
             )
             self._conn.commit()
 
-    def renew(self, token: str) -> bool:
-        """Take a refresh token out of play for its successor. False when it was used before: a sign of theft.
+    def renew(self, token: str, then: Callable[[], OAuthToken]) -> OAuthToken | None:
+        """Take a refresh token out of play for its successor, which `then` issues. None when it was used before: a sign of theft.
 
         A second request with the same token is honoured for a minute, and only while the
-        connection is alive. One that was ended stays ended.
+        connection is alive. One that was ended stays ended, also one that ends at this moment.
         """
         digest, now = _hash(token), time.time()
         with self._lock, self._conn:
@@ -817,17 +833,17 @@ class AccessStore:
                 "SELECT family_id, revoked, renewed_at FROM tokens WHERE token_hash = ? AND kind = 'refresh'", (digest,)
             ).fetchone()
             if row is None:
-                return False
+                return None
             if not row["revoked"]:
                 self._conn.execute("UPDATE tokens SET revoked = 1, renewed_at = ? WHERE token_hash = ?", (now, digest))
-                return True
+                return then()
             alive = self._conn.execute(
                 "SELECT 1 FROM tokens WHERE family_id = ? AND kind = 'refresh' AND revoked = 0", (row["family_id"],)
             ).fetchone()
             if alive and row["renewed_at"] is not None and now - row["renewed_at"] < RENEW_AGAIN_SECONDS:
-                return True
+                return then()
             self._conn.execute("UPDATE tokens SET revoked = 1 WHERE family_id = ?", (row["family_id"],))
-            return False
+            return None
 
     def revoke_family(self, family_id: str) -> None:
         with self._lock:

@@ -1,9 +1,9 @@
 /** Hosted curriculum and private learning. Site and role always come from the session. */
-import { request } from './api'
+import { request, type WhomToAsk } from './api'
 import type { Flag, ReportArea } from './types'
 import { update } from './normalize'
 
-export interface Access {
+export interface Access extends WhomToAsk {
   role: 'resident' | 'director'
   program: string
   /** The last full day of access, as YYYY-MM-DD. */
@@ -13,9 +13,6 @@ export interface Access {
   /** Whether this server looks for papers, and whether the program uses the weekly topics. */
   literature: boolean
   review_topics: boolean
-  /** Whom to ask, as the program wrote it, and the https address of its terms. */
-  contact: string | null
-  terms: string | null
   /** For a director, how many notes about sources wait under New material. */
   waiting?: number
 }
@@ -42,6 +39,7 @@ export interface Draft {
   rights_confirmed: boolean
   replaces_id?: string
   chunks: Chunk[]
+  again?: boolean  // The server said that this very text was removed for good, and it is to come back.
 }
 
 export interface Publication extends Pick<Draft, 'title' | 'license' | 'attribution'> {
@@ -73,8 +71,14 @@ export interface Sample extends Record<Verdict, number> {
 export type DocumentDetail = Publication & {
   chunks: Chunk[]
   reading?: Reading | null
-  /** Sent with this text wherever it goes, or `instead` of it when the text is a correction itself. */
-  corrections?: { instead: boolean; items: { document_id: string; title: string; body: string; decided_on: string }[] }
+  /** What else under this title is in use or on hold, the latest first. */
+  versions?: { document_id: string; version: number; status: Publication['status']; same_words: boolean }[]
+  /** Sent with this text wherever it goes, or `instead` of it when the text is a correction itself. The titles are of other sources. */
+  corrections?: {
+    instead: boolean
+    items: { document_id: string; title: string; body: string; decided_on: string; also: string[] }[]
+    sent_with: string[]
+  }
   credits?: { chunk_index: number; paragraph: number; credit: string }[]
   note_reference_list?: boolean
   eligible: number[]
@@ -146,6 +150,7 @@ export type Bundle = { status: 'none' | 'needs_check' | 'held' | 'outdated' } | 
   abbreviations: { short: string; full: string }[]
   flashcards: { front: string; back: string; beyond?: true }[]
   podcast: { minutes: number; script: { speaker: 'A' | 'B'; text: string; beyond?: true }[]; audio: Recording }
+  built_at: string  // Another one for every bundle, also when the words are the same.
   read_by_faculty?: number  // So many of the library texts that the explanation quotes.
   questions?: number  // Only where the program has turned on practice questions.
 }
@@ -180,6 +185,8 @@ export interface HeldMatches {
   items: { id: string; title: string; version: number; locator: string; chunk_index: number; excerpt: string }[]
   more: boolean
 }
+/** A source that still has words of a text that was removed. */
+export interface SameWords { document_id: string; title: string }
 /** `held` sources go on hold, or went. The other two count titles on the list. */
 export interface HeldList { held: number; already_held: number; not_found: string[] }
 export interface StudyContext {
@@ -215,7 +222,8 @@ export const pilot = {
       status, revision: doc.revision, review_confirmed: reviewConfirmed
     }, 'PATCH'),
   /** Every version, for good. */
-  removeSource: (doc: Publication) => send<void>('/director/sources/' + doc.id, { revision: doc.revision }, 'DELETE'),
+  removeSource: (doc: Publication) =>
+    send<{ still_under: SameWords[] }>('/director/sources/' + doc.id, { revision: doc.revision }, 'DELETE'),
   recordReading: (id: string, reading: Omit<Reading, 'read_at'>) =>
     send<DocumentDetail>('/director/sources/' + id + '/readings', reading),
   readers: () => request<string[]>('/director/readers'),
@@ -243,6 +251,7 @@ export const pilot = {
   score: (data: Omit<Score, 'id'>) => send<Score>('/board-scores', data),
   removeScore: (id: string) => request<void>('/board-scores/' + id, { method: 'DELETE' }),
   events: () => request<LearningEvent[]>('/learning-events'),
+  flag: (id: string) => request<Flag>('/flags/' + id),
   bundle: (id: string) => request<Bundle>('/flags/' + id + '/bundle'),
   podcast: (id: string) =>
     request<Blob>('/flags/' + id + '/bundle/podcast', { headers: { Accept: 'audio/mpeg' } }, (response) => response.blob()),
@@ -251,8 +260,8 @@ export const pilot = {
   /** The receipt. It has no date when there was no finished bundle to read. */
   clearGap: (id: string) => send<{ reviewed_at: string | null }>('/flags/' + id + '/clear', {}),
   profile: () => request<LearnerProfile>('/learner-profile'),
-  saveProfile: (preferences: string, podcast_minutes: number) =>
-    send<LearnerProfile>('/learner-profile', { preferences, podcast_minutes }, 'PUT'),
+  /** Only what was changed is sent. `replaces` are the notes that were shown: others are not replaced unseen. */
+  saveProfile: (change: Partial<LearnerProfile> & { replaces?: string }) => send<LearnerProfile>('/learner-profile', change, 'PUT'),
   assistants: () => request<Assistants>('/assistants'),
   endAssistant: (id: string) => request<void>('/assistants/' + id, { method: 'DELETE' }),
   changePassphrase: (form: HTMLFormElement) => request<void>('/passphrase', { method: 'PUT', body: new FormData(form) }),

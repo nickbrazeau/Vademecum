@@ -211,7 +211,11 @@ def improvement_map(connection: sqlite3.Connection, *, include_legacy: bool = Tr
             }
             for gap in topics
         ],
-        "report_areas": areas,
+        # The name places an area whose report gave no specialty, as in the Improvement Finder.
+        "report_areas": [
+            {**area, "specialty_id": area["specialty_id"] or (specialty(area["topic"]) or {}).get("id")}
+            for area in areas
+        ],
         "specialties": [entry.as_dict() for entry in specialties],
         "positions": map_store.positions(connection),
         "unfiled_flag_count": sum(gap.open_flags for gap in topics if gap.topic is None),

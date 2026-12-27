@@ -98,7 +98,7 @@ operator from reading the files.
 | Shared database, one for all sites | For each site its library with rights and credits, its learning goals, notes about outdated texts, and what faculty found when they read a text, with the reader's name. Also who has access: a random account number, role, status and last day | The API. A director sees the library, goals, notes and readings of their own site in the browser | Until someone changes it. Older versions of a library text are kept until a director removes the text for good. Then a random number, the date and a hash of its words stay. A director can also remove a reader's name |
 | One database for each resident | Questions, study bundles, learning notes, goals, learning history, lines from exam reports and exam scores. Practice questions and what the resident answered, where these are switched on | The API, for this resident's own sessions | Until the resident deletes it or the operator removes the person |
 | Recordings | The podcast of a finished bundle, as an MP3 file | The API. It is played only in the resident's browser | Until the question is cleared, changed or deleted, or a newer bundle has passed its check |
-| Sign-in store | Handle, hash of the passphrase, dates of registration and last sign-in, times of sign-ins and renewals for up to about a month, connected assistants, digests of sessions, invitation codes and the handles tried last | The gateway and the API. A command shows the operator each handle with its dates | Until the operator removes the person. Sessions and codes end as listed in [section 6](#6-assistants) |
+| Sign-in store | Handle, hash of the passphrase, times of registration, of each new passphrase and of the last sign-in, times of sign-ins and renewals for up to about a month, connected assistants, each with its name, return address and time of registration, digests of sessions, invitation codes and the handles tried last | The gateway and the API. A command shows the operator each handle with its dates | Until the operator removes the person. An assistant that someone else approved as well stays registered, and so do the newest 200 that nobody approved. Sessions and codes end as listed in [section 6](#6-assistants) |
 | Marks of deletions | For each deletion a random account number, the time, and whether the person or only the records went | The API | They are not removed |
 | Nightly copies in the machine | Every database. No recordings | The API and the jobs that make and test them | 14 days, and always the newest 3 |
 | Sealed copies on the Mac, and in a second place if the operator named one | The same, encrypted | Whoever has both the file and the key | At least 14 days, and until 3 newer ones exist, or 1 newer one in the second place. Old ones go when a new one arrives in the same place |
@@ -147,7 +147,8 @@ Duke sign-in yet.
 A resident can download their records, as a file for programs or as a page to read, and can delete them. Both are done in
 the browser and still work after the last day, but not while the person is suspended. Deleting takes the database and the
 recordings away. The handle and the enrollment stay until the operator removes the person. After that only the ended
-enrollment and the mark of the deletion are left, both under a random number, and the copies until they are removed.
+enrollment and the mark of the deletion are left, both under a random number, and the copies until they are removed. Only
+the log of the machine names the handle for up to 30 days, because it holds the operator's command.
 [ADR 0050](adr/0050-leaving-and-removal.md) has the details. Nothing is deleted by itself when a last day passes. How long
 the records of former residents may stay is not decided yet.
 
@@ -194,13 +195,13 @@ person's role. The library and all other work of a director stay in the browser.
 | --- | --- | --- |
 | The question and its topic, the meanings of its abbreviations, the resident's learning notes and podcast length, up to 20 of their other questions (the topic, or the first 120 characters if there is none, and whether it is open), and up to 20 sections of library texts with their titles and any corrections that belong to them | The maker of the resident's assistant | The resident asks it for a bundle |
 | The lines of the bundle and the library texts they quote | The maker of the resident's assistant | The assistant makes its second check |
-| Questions, finished bundles, goals, learning notes, learning history and exam scores | The maker of the resident's assistant | The resident asks for them, or opens the desk inside the conversation |
+| Questions, finished bundles, goals, learning notes, learning history, exam scores and lines from exam reports | The maker of the resident's assistant | The resident asks for them, or opens the desk inside the conversation |
 | The statements of a finished bundle, and practice questions with their answers. Never what the resident answered | The maker of the resident's assistant | The resident asks for practice questions, and only while they are switched on |
 | Notes about outdated library texts, with the text beside them. No name and no question | The maker of the director's assistant | The director asks for the review |
 | Encrypted traffic, and with it which network connects and when | Tailscale | While the public address is on |
 | Requests for updates and for the time | The servers of Debian and Tailscale, and time servers | Every day |
 | Requests for program packages and for the voice files | The Python package index and GitHub | The operator installs a release |
-| The public name of the service, as a name lookup | The name server 1.1.1.1 | The operator's command checks whether the address answers |
+| The public name of the service, as a name lookup | The name server 1.1.1.1 | The operator's command, or the watch every 15 minutes, checks whether the address answers |
 
 What an assistant receives becomes part of the conversation with it, under the terms of that person's own account.
 Vademecum cannot delete it there.
@@ -256,8 +257,9 @@ Nobody checks these things:
 - Nothing checks whether a question or a bundle speaks about a patient.
 
 Every finished bundle says that it was built by the assistant, that a machine checked it and that no faculty member
-reviewed it. It says how many of its statements quote the library. Every other statement carries the words "From your
-assistant. Not checked by Vademecum."
+reviewed it. It says how many of its statements quote the library and that Vademecum did not check the rest. On the desk
+each of those is marked "From your assistant". In a conversation the mark is longer: "From your assistant. Not checked by
+Vademecum."
 
 When an assistant finds a library text out of date, its note goes to the director without the resident's name or question.
 The API refuses a note with certain phrases that speak of a person. It cannot find every such note. The director's own
@@ -293,16 +295,20 @@ sign-in. It does not protect the files on a Mac that is running with someone sig
 
 For each request the API writes the time, a random number, the kind of request, the path, the status and how long it took.
 The gateway writes events such as "signed in" or "sign-in refused". Of an error both write the type and where in the
-program it happened, and not its message, which could quote a question. Neither writes a name, a handle, a network
-address, a question, an answer or a search word. The logs of Debian and of Tailscale's program are kept in the same
-place, and Vademecum does not decide what is in them.
+program it happened, and not its message, which could quote a question. Only an error while one of them starts or stops
+is written in full, for the operator. Nothing that a resident wrote is read at that moment. Neither writes a name, a
+handle, a network address, a question, an answer or a search word. The logs of Debian and of Tailscale's program are kept
+in the same place, and Vademecum does not decide what is in them.
 
 This protects the residents' privacy and limits what an investigation can find:
 
 - The logs show that a request was made and not by whom.
+- Debian writes each command of the operator into its log, and with it the handle the command was about. The handle of
+  someone who was removed is gone from it after 30 days.
 - A path can hold the random number of a question. Only someone who can also open the databases can tell whose it is.
 - The sign-in store keeps the last sign-in of each handle. It also keeps when a person signed in, for about eight days,
-  and when their assistants renewed their sign-in, for about a month. No older times are kept.
+  and when their assistants renewed their sign-in, for about a month. The times at which a person registered, connected an
+  assistant or chose a new passphrase stay until the operator removes the person.
 - The shared database keeps when a library text was changed and not which director changed it.
 
 ## 11. Packages and updates
@@ -315,22 +321,25 @@ Debian and Tailscale's program update themselves every day. If an update needs a
 The Python packages do not update themselves. The operator installs new versions, runs the tests, records the digests and
 installs a new release. The status command says so when a release is more than 60 days old.
 
-A release first makes a copy of the records and opens every resident's database in it, beside the running service. If it
-cannot open one, it is not put in use. Nothing a resident wrote is shown or logged. The message says only how many
-databases there are and how many did not open. If the release then does not start, the one before it is started again.
-Changes to the databases go one way only, so an older release may not be able to open them. The copy is for that case.
+A release first makes a copy of the records, starts on it and opens every resident's database in it, beside the running
+service. If it does not start or cannot open one, it is not put in use. Nothing a resident wrote is shown or logged. The
+message says only how many databases there are and how many did not open. If the release then does not start on the records
+themselves, the one before it is started again. Changes to the databases go one way only, so an older release may not be
+able to open them. The copy is for that case.
 
 ## 12. Copies, restoring and moving
 
 Every night at 03:30 the machine copies all databases, checks each copy and packs them. These copies stay in the machine
 and are not encrypted. The operator's command `backup` makes a new one, encrypts it and keeps it on the Mac. With `--also`
 it puts the same file in a second place, such as a disk that is kept elsewhere. With `--test` it unpacks the newest copy in
-the machine, starts the API on it and opens every resident's database, and it compares the newest copy on the Mac with the
-list inside it.
+the machine, starts the API and the gateway on it and opens every resident's database, and it compares the newest copy on
+the Mac with the list inside it.
 
 A resident's database that is damaged or cannot be read is left out, so that everyone else's is still copied. The name of
 the copy and every message about it say how many are missing and not whose. The status command and the watch report it. If
-the shared database or the store of sign-ins is damaged, no copy is made, and that is reported as well.
+nothing is left of someone's records, the copy puts a note in their place. Their desk then does not open, so that they do
+not begin an empty one. If the shared database or the store of sign-ins is gone or damaged, no copy is made, and that is
+reported as well.
 
 The operator can also switch on a watch. It looks at the service every 15 minutes and makes a sealed copy once a week, as
 long as the Mac is awake and the operator is signed in to it. The [hosting guide](hosting.md#keep-it-healthy) has the
@@ -354,6 +363,9 @@ from their scripts, and no settings, which have to be set again. Moving to a dif
 - The service runs on one computer. When this Mac sleeps, loses its network or restarts and nobody signs in to it, nobody
   can use the service. That can suit a few testers and not 150 residents. The operator learns of a stop only from a notice
   of the watch on the same Mac.
+- The operator's commands serve one site. A second site needs more work first.
+- Someone whose records are lost, and who comes back before the next copy, finds an empty desk. No message tells the
+  operator. The copies with those records go after two weeks.
 - One person can open everything. No second person has to agree, and nobody else would notice.
 - No one from outside has reviewed the security. No institution has approved the service, and Duke's rules for networks,
   sign-in and records have not been applied to it.

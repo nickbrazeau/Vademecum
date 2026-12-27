@@ -14,7 +14,7 @@ from vademecum_mcp.auth.store import AccessStore
 from vademecum_mcp.config import McpSettings
 from vademecum_mcp.server import build_http_app
 
-from tests.mcp_support import API_ORIGIN, MCP_ORIGIN
+from tests.mcp_support import API_ORIGIN, MCP_ORIGIN, PASSPHRASE
 from tests.test_mcp_auth import pkce, register, start_authorization
 from tests.test_mcp_desk import dist, gateway, sign_up  # noqa: F401 - fixtures
 from tests.test_pilot_gateway import ORIGIN, enroll, hosted, open_view  # noqa: F401 - a fixture
@@ -59,7 +59,8 @@ async def test_anyone_may_read_what_is_kept_before_signing_in(tmp_path, dist):  
         assert page.status_code == 200 and page.headers["content-security-policy"].startswith("default-src 'none'")
     told = words(page)
     for fact in (
-        "Your handle, your access dates, when you last signed in and which assistants you connected.",
+        "Your handle, your access dates and the assistants you connected. Also when you joined, when you last signed in, and when"
+        " you connected each assistant or chose a new passphrase.",
         "Your passphrase is kept only in a scrambled form that nobody can read.",
         "What you write or build here, with the dates: questions, goals, exam scores, report lines, learning notes, study bundles"
         " and your settings.",
@@ -92,6 +93,17 @@ def test_when_someone_signed_in_is_kept_for_about_a_month(tmp_path, monkeypatch)
     assert 28 <= days <= 32
 
 
+def test_when_someone_joined_and_chose_a_new_passphrase_stays_longer(tmp_path, monkeypatch):
+    """So the page has to name these times. Only by them does a restored copy know which passphrase was chosen last."""
+    with closing(AccessStore(tmp_path / "access.sqlite3")) as store:
+        for known in (None, "reader"):
+            store.redeem_invite(code=store.create_invite(handle=known), handle="reader", passphrase=PASSPHRASE)
+        monkeypatch.setattr("vademecum_mcp.auth.store.time.time", lambda now=time.time() + 60 * 86400: now)
+        store.create_invite()                        # Making one clears the codes that ran out.
+        kept, = store._conn.execute("SELECT count(used_at) FROM invites").fetchone()  # noqa: SLF001
+    assert kept == 2
+
+
 async def test_the_log_holds_the_number_of_a_question_but_no_handle_and_no_word(hosted, caplog):  # noqa: F811
     web, store, *_ = hosted
     with caplog.at_level(logging.DEBUG):
@@ -110,6 +122,8 @@ async def test_it_names_practice_questions_only_where_they_are_turned_on(tmp_pat
     for turned_on in (False, True):
         async with signed_out(tmp_path / str(turned_on), dist, questions_enabled=turned_on) as web:
             told.append(words(await web.get("/what-is-kept")))
+            asked = "build study bundles and practice questions, change" if turned_on else "build study bundles, change"
+            assert asked in words(await consent(web))
     off, on = told
     for added in (", answers to practice questions", " They cannot read your answers to practice questions."):
         assert added not in off and on.count(added) == 1
