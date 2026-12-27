@@ -205,6 +205,11 @@
 .pilot .pilot-abbreviations dt { font-weight: 650; min-width: 3.6rem; }
 .pilot .pilot-abbreviations dd { margin: 0; color: var(--muted); }
 
+/* Practice questions (ADR 0052) */
+.pilot .board-options legend { padding: 0 0 .55rem; color: var(--ink); font: 600 1rem/1.5 var(--pilot-ui); }
+.pilot .board-option { align-items: center; min-height: var(--tap); }
+.pilot .board-option input { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--accent); }
+
 /* Connecting an assistant. One tap selects the whole address. */
 .pilot .pilot-address { padding: .5rem .7rem; border: 1px solid var(--line); border-radius: .5rem; user-select: all; }
 .pilot .pilot-steps { padding-left: 1.4rem; }

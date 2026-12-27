@@ -999,7 +999,7 @@ def create_app(
         # The gateway serves the desk and authenticates its requests.
         from .api import routes_pilot
 
-        routes_pilot.install(app)
+        routes_pilot.install(app, questions=resolved.questions_enabled)
         return app
 
     for router in (

@@ -945,6 +945,59 @@ def test_a_director_adds_reads_and_holds_texts_on_a_phone(browser):
             tab.context.close()
 
 
+def test_a_resident_answers_a_practice_question_by_keyboard_on_a_phone(browser, monkeypatch):
+    """With the questions turned on (ADR 0052). The first choice counts, and the page says it again on return."""
+    from scripts.pilot_demo import QUESTION, hosted, populate
+
+    monkeypatch.setenv("VADEMECUM_QUESTIONS_ENABLED", "true")
+    with hosted() as demo:
+        student, _ = populate(demo)
+        tab = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        tab.set_default_timeout(8000)
+
+        def opens():
+            tab.get_by_role("button", name="Recall before feedback", exact=True).click()
+            expect(tab.get_by_role("heading", name="Practice questions")).to_be_visible()
+            expect(tab.get_by_text("Invented patients. Written by your assistant, not reviewed by faculty.", exact=True)).to_be_visible()
+            expect(tab.get_by_text(QUESTION["stem"], exact=True)).to_be_visible()
+            _no_overflow(tab)
+
+        try:
+            tab.goto(demo.url + "/login")
+            tab.get_by_label("Handle", exact=True).fill(student.handle)
+            tab.get_by_label("Passphrase", exact=True).fill(student.passphrase)
+            tab.get_by_role("button", name="Sign in", exact=True).click()
+            opens()
+            choices = tab.get_by_role("group", name=QUESTION["lead_in"]).get_by_role("radio")
+            expect(choices).to_have_count(5)
+            expect(tab.get_by_text(QUESTION["answer"]["why"])).to_have_count(0)
+            answer = tab.get_by_role("button", name="Answer: Question 1 of 1")
+            expect(answer).to_be_disabled()
+            choices.first.focus()
+            tab.keyboard.press("ArrowDown")
+            expect(choices.nth(1)).to_be_checked()
+            tab.keyboard.press("Tab")
+            expect(answer).to_be_focused()
+            tab.keyboard.press("Enter")
+            said = "You chose B. That is not the best choice. The best choice is E: Write down her answer from memory"
+            result = tab.get_by_text(said, exact=True)
+            expect(result).to_be_focused()
+            for reason in (QUESTION["answer"], *QUESTION["others"]):
+                expect(tab.get_by_text(reason["why"], exact=True)).to_be_visible()
+            _no_overflow(tab)
+
+            tab.reload()
+            opens()
+            expect(result).to_be_visible()
+            expect(result).not_to_be_focused()
+            expect(choices).to_have_count(0)
+            tab.get_by_role("navigation").get_by_text("Improvement Map").click()
+            tab.get_by_text("Learning history", exact=True).click()
+            expect(tab.get_by_text("Practice question answered · incorrect", exact=False)).to_be_visible()
+        finally:
+            tab.context.close()
+
+
 def test_a_saved_page_of_records_opens_offline_on_a_phone_and_prints_dark_on_white(browser, tmp_path):
     """The download as a resident finds it on their own disk, years later."""
     from vademecum.api import records_page

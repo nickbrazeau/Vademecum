@@ -96,7 +96,7 @@ operator from reading the files.
 | Store | Content | Who can open it | How long it stays |
 | --- | --- | --- | --- |
 | Shared database, one for all sites | For each site its library with rights and credits, its learning goals, notes about outdated texts, and what faculty found when they read a text, with the reader's name. Also who has access: a random account number, role, status and last day | The API. A director sees the library, goals, notes and readings of their own site in the browser | Until someone changes it. Older versions of a library text are kept until a director removes the text for good. Then a random number, the date and a hash of its words stay. A director can also remove a reader's name |
-| One database for each resident | Questions, study bundles, learning notes, goals, learning history, lines from exam reports and exam scores | The API, for this resident's own sessions | Until the resident deletes it or the operator removes the person |
+| One database for each resident | Questions, study bundles, learning notes, goals, learning history, lines from exam reports and exam scores. Practice questions and what the resident answered, where these are switched on | The API, for this resident's own sessions | Until the resident deletes it or the operator removes the person |
 | Recordings | The podcast of a finished bundle, as an MP3 file | The API. It is played only in the resident's browser | Until the question is cleared, changed or deleted, or a newer bundle has passed its check |
 | Sign-in store | Handle, hash of the passphrase, dates of registration and last sign-in, times of sign-ins and renewals for up to about a month, connected assistants, digests of sessions, invitation codes and the handles tried last | The gateway and the API. A command shows the operator each handle with its dates | Until the operator removes the person. Sessions and codes end as listed in [section 6](#6-assistants) |
 | Marks of deletions | For each deletion a random account number, the time, and whether the person or only the records went | The API | They are not removed |
@@ -195,6 +195,7 @@ person's role. The library and all other work of a director stay in the browser.
 | The question and its topic, the meanings of its abbreviations, the resident's learning notes and podcast length, up to 20 of their other questions (the topic, or the first 120 characters if there is none, and whether it is open), and up to 20 sections of library texts with their titles and any corrections that belong to them | The maker of the resident's assistant | The resident asks it for a bundle |
 | The lines of the bundle and the library texts they quote | The maker of the resident's assistant | The assistant makes its second check |
 | Questions, finished bundles, goals, learning notes, learning history and exam scores | The maker of the resident's assistant | The resident asks for them, or opens the desk inside the conversation |
+| The statements of a finished bundle, and practice questions with their answers. Never what the resident answered | The maker of the resident's assistant | The resident asks for practice questions, and only while they are switched on |
 | Notes about outdated library texts, with the text beside them. No name and no question | The maker of the director's assistant | The director asks for the review |
 | Encrypted traffic, and with it which network connects and when | Tailscale | While the public address is on |
 | Requests for updates and for the time | The servers of Debian and Tailscale, and time servers | Every day |
@@ -268,7 +269,9 @@ once, and no bundle built on it is shown any more.
 [ADR 0045](adr/0045-gap-bundles-built-from-sources.md) and [ADR 0048](adr/0048-library-first-then-look-up.md) describe the
 bundle and its checks, [ADR 0046](adr/0046-a-bundles-podcast-is-read-aloud-on-the-server.md) the recording, and
 [ADR 0051](adr/0051-faculty-reading-and-local-practice.md) local practice and what faculty read. Short practice questions
-on a finished bundle are switched off ([ADR 0052](adr/0052-practice-questions-on-a-finished-bundle.md)).
+on a finished bundle are switched off ([ADR 0052](adr/0052-practice-questions-on-a-finished-bundle.md)). While they are on,
+an assistant has three more tools: `write_gap_questions`, `submit_gap_questions` and `submit_gap_questions_check`. The API
+checks the form of a question. It cannot see a wrong answer.
 
 ## 9. Encryption
 

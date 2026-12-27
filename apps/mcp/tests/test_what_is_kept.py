@@ -105,6 +105,18 @@ async def test_the_log_holds_the_number_of_a_question_but_no_handle_and_no_word(
     assert not re.search("zorvexa|quillmark|fernhollow", caplog.text, re.IGNORECASE)
 
 
+async def test_it_names_practice_questions_only_where_they_are_turned_on(tmp_path, dist):  # noqa: F811
+    told = []
+    for turned_on in (False, True):
+        async with signed_out(tmp_path / str(turned_on), dist, questions_enabled=turned_on) as web:
+            told.append(words(await web.get("/what-is-kept")))
+    off, on = told
+    for added in (", answers to practice questions", " They cannot read your answers to practice questions."):
+        assert added not in off and on.count(added) == 1
+        on = on.replace(added, "")
+    assert on == off
+
+
 async def test_the_sign_in_and_consent_pages_point_to_it(tmp_path, dist):  # noqa: F811
     async with signed_out(tmp_path, dist) as web:
         for page in await sign_in_pages(web):

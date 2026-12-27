@@ -28,7 +28,8 @@ not persisted as generated question/card artifacts. The durable records are:
 
 > **Note of 26 December 2026.** [ADR 0045](0045-gap-bundles-built-from-sources.md) replaced this part two days later.
 > A resident now gets a study bundle with an explanation, flashcards and a podcast. It is stored with the flag it was
-> built for and is deleted with it.
+> built for and is deleted with it. [ADR 0052](0052-practice-questions-on-a-finished-bundle.md) adds practice questions
+> to a finished bundle, kept in the same way. They are switched off.
 
 The first release supports ABIM-style practice, podcasts, explicit outcomes and
 board-score tracking. Socratic tutoring is experimental and is not part of the

@@ -131,21 +131,33 @@ export interface LearningEvent {
   flag_id: string
   created_at: string
   event_type: 'practice' | 'podcast' | 'review'
-  outcome: string
+  outcome: string | null  // In a chat a practice question leaves it out.
 }
 
 /** The podcast read aloud: a file on the server, being made, or not possible there. */
 export type Recording = 'ready' | 'preparing' | 'unavailable'
 export type BundleStatus = 'none' | 'needs_check' | 'held' | 'outdated' | 'ready'
 export interface OpenGap { flag: Flag; bundle: BundleStatus }
+interface Statement { text: string; source: string | null; quote: string | null }
 export type Bundle = { status: 'none' | 'needs_check' | 'held' | 'outdated' } | {
   status: 'ready'
   label: string
-  explanation: { text: string; source: string | null; quote: string | null }[]
+  explanation: Statement[]
   abbreviations: { short: string; full: string }[]
   flashcards: { front: string; back: string; beyond?: true }[]
   podcast: { minutes: number; script: { speaker: 'A' | 'B'; text: string; beyond?: true }[]; audio: Recording }
   read_by_faculty?: number  // So many of the library texts that the explanation quotes.
+  questions?: number  // Only where the program has turned on practice questions.
+}
+/** A practice question. The best choice, the reasons and the statements come once the resident has chosen. */
+export interface Practice {
+  id: string
+  stem: string
+  lead_in: string
+  choices: { letter: string; text: string; why?: string }[]
+  chosen?: string
+  answer?: string
+  statements?: Statement[]
 }
 export interface LearnerProfile { preferences: string; podcast_minutes: number }
 /** Where an assistant connects, and the ones this person has let in. */
@@ -234,6 +246,8 @@ export const pilot = {
   bundle: (id: string) => request<Bundle>('/flags/' + id + '/bundle'),
   podcast: (id: string) =>
     request<Blob>('/flags/' + id + '/bundle/podcast', { headers: { Accept: 'audio/mpeg' } }, (response) => response.blob()),
+  questions: (id: string) => request<{ note: string; questions: Practice[] }>('/flags/' + id + '/bundle/questions'),
+  choose: (id: string, question: string, letter: string) => send<Practice>('/flags/' + id + '/bundle/questions/' + question, { letter }),
   /** The receipt. It has no date when there was no finished bundle to read. */
   clearGap: (id: string) => send<{ reviewed_at: string | null }>('/flags/' + id + '/clear', {}),
   profile: () => request<LearnerProfile>('/learner-profile'),

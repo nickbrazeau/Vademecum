@@ -53,9 +53,10 @@ async def test_gateway_rejects_a_personal_api_on_the_configured_port(tmp_path):
 
 
 @asynccontextmanager
-async def start_stack(data, monkeypatch, *, restored=False):
-    cfg = Settings(data_dir=data, tenancy="multi", model_provider="host", pilot_enabled=True, literature_enabled=False)
-    proxy = McpSettings(data_dir=data, mcp_public_url=MCP_ORIGIN, tenancy="multi", pilot_enabled=True)
+async def start_stack(data, monkeypatch, *, restored=False, questions=False):
+    cfg = Settings(data_dir=data, tenancy="multi", model_provider="host", pilot_enabled=True, literature_enabled=False,
+                   questions_enabled=questions)
+    proxy = McpSettings(data_dir=data, mcp_public_url=MCP_ORIGIN, tenancy="multi", pilot_enabled=True, questions_enabled=questions)
     proxy.prepare()
     monkeypatch.setattr(pilot, "get_settings", lambda: cfg)
     if not restored:

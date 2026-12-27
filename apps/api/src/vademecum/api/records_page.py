@@ -49,7 +49,8 @@ def page(records: dict) -> str:
     asked = {question["id"]: question["topic"] or question["text"] for question in tables["knowledge_gap_flags"]}
     reports = {report["id"]: report["display_name"] for report in tables["exam_reports"]}
     parts = {
-        "Questions": "".join(_question(one, tables["gap_bundles"]) for one in _newest(tables["knowledge_gap_flags"])),
+        "Questions": "".join(
+            _question(one, tables["gap_bundles"], tables["gap_questions"]) for one in _newest(tables["knowledge_gap_flags"])),
         "Goals": _list(map(_goal, _newest(tables["resident_plan_items"]))),
         "Exam scores": _list(map(_score, _newest(tables["board_scores"]))),
         "Report lines": _list(_report_line(area, reports[area["report_id"]]) for area in _newest(tables["exam_areas"])),
@@ -108,18 +109,19 @@ def _list(items: Iterable[str], kind: str = "ul") -> str:
     return inside and f"<{kind}>{inside}</{kind}>"
 
 
-def _question(question: dict, bundles: list[dict]) -> str:
+def _question(question: dict, bundles: list[dict], practice: list[dict]) -> str:
     written, changed, cleared = question["created_at"], question["updated_at"], question["addressed_at"]
     dates = (f"Cleared on {_day(cleared)}. " if cleared else "Open. ") + f"Written on {_day(written)}."
     if changed[:10] not in (written[:10], (cleared or "")[:10]):
         dates += f" Changed on {_day(changed)}."
     own = [bundle for bundle in bundles if bundle["flag_id"] == question["id"]]
+    built = "".join(_bundle(bundle, [one for one in practice if one["bundle_id"] == bundle["id"]]) for bundle in _newest(own))
     return (
         f'<article><h3>{escape(question["topic"] or "Your question")}</h3>{_text(question["text"])}{_text(dates, "small")}'
-        f'{"".join(map(_bundle, _newest(own))) or _text("No study bundle.", "small")}</article>')
+        f'{built or _text("No study bundle.", "small")}</article>')
 
 
-def _bundle(bundle: dict) -> str:
+def _bundle(bundle: dict, practice: list[dict]) -> str:
     def said(line: dict, words: str) -> str:
         return escape(words) + (OWN if "note" in line else "")
 
@@ -135,7 +137,21 @@ def _bundle(bundle: dict) -> str:
         f'<p class="line"><b>Host {escape(line["speaker"])}</b> {said(line, line["text"])}</p>' for line in bundle["podcast_script"])
     return (
         f"<h4>Study bundle, built on {built}</h4>{_text(bundle['about'], 'about')}"
-        f"<h5>Explanation</h5>{explanation}{outdated}<h5>Flashcards</h5>{cards}<h5>Podcast script</h5>{script}")
+        f"<h5>Explanation</h5>{explanation}{outdated}<h5>Flashcards</h5>{cards}<h5>Podcast script</h5>{script}"
+        f"{''.join(map(_practice, practice))}")
+
+
+def _practice(question: dict) -> str:
+    choices = "".join(
+        f'<p class="line"><b>{escape(choice["letter"])}</b> {escape(choice["text"])}</p>{_text(choice["why"], "small")}'
+        for choice in question["choices"])
+    result = f"Best choice: {question['answer']}."
+    if question["chosen"]:
+        result += f" You chose {question['chosen']} on {_day(question['answered_at'])}."
+    rests = f"It rests on these statements of the explanation: {', '.join(map(str, question['rests_on']))}."
+    return (
+        f"<h5>Practice question {question['number']}</h5>{_text(question['about'], 'about')}{_text(question['stem'])}"
+        f"{_text(question['lead_in'])}{choices}{_text(result)}{_text(rests, 'small')}")
 
 
 def _goal(goal: dict) -> str:
@@ -163,7 +179,8 @@ def _topic(topic: dict) -> str:
 
 
 def _event(event: dict, question: str) -> str:
-    """A review is written when a question is cleared while its bundle is ready. Anything else is older practice."""
-    practice = f"{event['event_type']}, {event['outcome'].replace('_', ' ')}".capitalize()
-    done = "Cleared with its study bundle" if event["event_type"] == "review" else practice
+    """A review is written when a question is cleared while its bundle is ready. A practice question leaves its result."""
+    outcome = event["outcome"].replace("_", " ")
+    done = {"review": "Cleared with its study bundle", "practice": f"Practice question, {outcome}"}.get(
+        event["event_type"], f"{event['event_type']}, {outcome}".capitalize())
     return escape(f"{_day(event['created_at'])}: {done}") + _text(question, "small")

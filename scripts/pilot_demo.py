@@ -314,6 +314,19 @@ CORRECTION = {"line": "C3", "why": "The answer is too short to learn from.", "ba
 NEW_STATEMENT = "Spacing the next attempt a day later strengthens recall."
 NOTE = "Compare your answer with two examples, not with one."
 WORDS = ["recall", "recall before feedback", "retrieval practice", "feedback", "self testing"]
+QUESTION = {
+    "stem": "A resident practices with an invented case of a patient with chest pain. She has read the case and put it away. "
+            "A page with feedback lies beside her.",
+    "lead_in": "What should she do before she turns that page?",
+    "answer": {"text": "Write down her answer from memory", "why": "An answer from memory comes before the feedback."},
+    "others": [
+        {"text": "Read the feedback twice", "why": "Reading comes after her own answer, not before it."},
+        {"text": "Ask a colleague for the answer", "why": "That is feedback, too, and she has not tried to recall anything yet."},
+        {"text": "Copy the case into her notes", "why": "Copying is not recalling."},
+        {"text": "Go on to the next case", "why": "Then she never compares her answer with the example."},
+    ],
+    "rests_on": [1],
+}
 
 
 def written(pending: dict, turns: int = 16) -> dict:
@@ -361,6 +374,20 @@ def assistant_builds(desk: httpx.Client, path: str, site: str) -> dict:
     return pending
 
 
+def assistant_asks(desk: httpx.Client, path: str) -> None:
+    """The requests an assistant makes for one practice question: write it, solve it without its answer, read it again."""
+    def step() -> dict:
+        return desk.post(path + "/start", json={}).raise_for_status().json()
+
+    desk.post(path, json={"turn": step()["turn"], "questions": [QUESTION]}).raise_for_status()
+    solve = step()
+    letter = next(one["letter"] for one in solve["questions"][0]["choices"] if one["text"] == QUESTION["answer"]["text"])
+    solved = {"turn": solve["turn"], "answers": [{"question": "Q1", "letter": letter}], "withdraw": []}
+    desk.post(path + "/check", json=solved).raise_for_status()
+    done = desk.post(path + "/check", json={"turn": step()["turn"], "answers": [], "withdraw": []}).raise_for_status().json()
+    require(done["status"] == "ready" and done["questions"] == 1, "a sample question passes both steps of its check")
+
+
 def populate(demo: Demo) -> tuple[Account, Account]:
     director = seed(demo)
     resident = demo.enroll("north", "resident")
@@ -370,7 +397,10 @@ def populate(demo: Demo) -> tuple[Account, Account]:
                             ("Recall before feedback", "Learning methods")):
             flag = desk.post("/api/flags", json={"text": text, "topic": topic}).raise_for_status().json()
         # One sample bundle, so both desks have something to read without an assistant connected.
-        assistant_builds(desk, "/api/flags/" + flag["id"], "North")
+        path = "/api/flags/" + flag["id"]
+        assistant_builds(desk, path, "North")
+        if "questions" in desk.get(path + "/bundle").json():  # Only with VADEMECUM_QUESTIONS_ENABLED=true (ADR 0052).
+            assistant_asks(desk, path + "/bundle/questions")
     return resident, director
 
 

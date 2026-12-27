@@ -16,6 +16,7 @@ from ..db import transaction
 from ..model.figures import known, stray
 from . import bundles, flags
 from .common import utc_now
+from .questions import LETTERS, NOTE
 
 WHAT = (
     "Your own records from Vademecum: what you wrote, and the study bundles your assistant built for you. "
@@ -50,11 +51,12 @@ LEFT_OUT = {
     "learning_events.review_key": "A fingerprint of the question and what you had read.",
 }
 FIRST = (  # The other tables follow by name.
-    "knowledge_gap_flags", "gap_bundles", "resident_plan_items", "board_scores", "exam_reports", "exam_areas",
+    "knowledge_gap_flags", "gap_bundles", "gap_questions", "resident_plan_items", "board_scores", "exam_reports", "exam_areas",
     "learner_profile", "learning_events",
 )
 JSON_COLUMNS = {  # Stored as text.
     "gap_bundles": ("handles", "explanation", "flashcards", "podcast_script", "pronunciations"),
+    "gap_questions": ("choices", "rests_on"),
     "literature_records": ("publication_types", "correction_notes"),
     "app_state": ("value",),
 }
@@ -65,10 +67,17 @@ ABOUT = {
     "outdated": "The desk no longer shows this bundle because your program changed, corrected or withdrew a text behind it.",
     "reworded": "The desk no longer shows this bundle because you changed the question or its topic afterwards.",
 }
+ABOUT_QUESTION = {
+    "ready": NOTE,
+    "unfinished": "The desk does not show this question because its check is not finished.",
+    "dropped": "The desk does not show this question because it did not pass its check. It may be wrong.",
+    "hidden": "The desk no longer shows this question because it no longer shows the study bundle.",
+    "off": "The desk does not show this question because your program has turned practice questions off.",
+}
 InUse = Callable[[list[dict]], bool]  # Whether every library text behind a bundle is still active and unchanged.
 
 
-def collect(db: sqlite3.Connection, in_use: InUse) -> dict:
+def collect(db: sqlite3.Connection, in_use: InUse, practice_on: bool = False) -> dict:
     """Everything of this resident's from one moment. It goes into the answer and nowhere else."""
     with transaction(db):
         questions = {flag.id: flag for flag in flags.list_flags(db)}
@@ -79,6 +88,9 @@ def collect(db: sqlite3.Connection, in_use: InUse) -> dict:
             rows = [_opened(name, dict(row)) for row in db.execute(f"SELECT * FROM {name}")]  # The name is the database's own.
             if name == "gap_bundles":
                 rows = [_bundle(row, questions[row["flag_id"]], in_use) for row in rows]
+            if name == "gap_questions":
+                shown = {bundle["id"] for bundle in tables.get("gap_bundles", ()) if bundle["status"] == "ready"}
+                rows = [_practice(row, row["bundle_id"] in shown, practice_on) for row in rows]
             if rows:
                 tables[name] = [{column: value for column, value in row.items() if f"{name}.{column}" not in LEFT_OUT} for row in rows]
     return {
@@ -139,3 +151,12 @@ def _bundle(row: dict, question: flags.Flag, in_use: InUse) -> dict:
     return top | {name: value for name, value in row.items() if name not in top} | {
         part: [noted(line) for line in row[part]] for part in ("explanation", "flashcards", "podcast_script")
     } | {"sources": [{"title": title, "found_out_of_date": notes} for title, notes in sources.items()]}
+
+
+def _practice(row: dict, bundle_shown: bool, practice_on: bool) -> dict:
+    """A practice question with its answer and every reason, also one that did not pass."""
+    state = "unfinished" if row["state"] in ("written", "solved") else row["state"]
+    if state == "ready":
+        state = "off" if not practice_on else "ready" if bundle_shown else "hidden"
+    choices = [{"letter": letter, **choice} for letter, choice in zip(LETTERS, row["choices"])]
+    return row | {"state": state, "about": ABOUT_QUESTION[state], "choices": choices}

@@ -112,9 +112,14 @@ def require_reviewing_director(request: Request) -> None:
         raise HTTPException(403, "This action requires director access.")
 
 
+def from_assistant(request: Request) -> bool:
+    """Whether a hosted person's assistant asks. Whatever it reads stays in a conversation that Vademecum cannot delete."""
+    return request.app.state.settings.pilot_enabled and not _from_desk(request)
+
+
 def require_desk(request: Request) -> None:
     """Sensitive record management stays in the authenticated browser."""
-    if request.app.state.settings.pilot_enabled and not _from_desk(request):
+    if from_assistant(request):
         raise HTTPException(403, "Open your browser desk to manage personal records.")
 
 

@@ -41,7 +41,7 @@ By these rules the library passes with the GPT model and fails with Claude. The 
 
 - **The pass is narrow.** If the library did nothing, at least one of two assistants would still pass about one time in five.
 - **Length may explain it.** With the library the GPT model wrote longer explanations, and the longer one won 33 of 46 times. A rule to write more fully might do the same without a library. That was not tried.
-- **The second check finds planted errors, not the assistant's own.** In all eight finished bundles that had a serious error, the error had stood there since the first version.
+- **The second check finds planted errors, not the assistant's own.** In all eight finished bundles that had a serious error, the error had stood there since the first version. A planted error may also be easier to find, because the assistant did not write that line. In at least 12 of its 48 conversations with a planted error Claude said that the line was not what it had submitted.
 - **The two companies' models judge differently.** The readers agreed on 38 and on 46 of the 64 pairs. One judge called most disputed lines serious and the other only a few, so the second one decided almost alone what counted.
 - **It is provisional** until two physicians have read the bundles in which an error counted.
 

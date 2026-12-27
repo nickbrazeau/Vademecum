@@ -31,6 +31,7 @@ LABEL = "Built by your assistant and machine checked. Not reviewed by faculty."
 IN_IT = {
     "knowledge_gap_flags": "id text topic status created_at updated_at addressed_at",
     "gap_bundles": "id flag_id explanation flashcards podcast_script pronunciations podcast_minutes status created_at checked_at",
+    "gap_questions": "id bundle_id number stem lead_in choices answer rests_on state chosen created_at answered_at",
     "learning_events": "id flag_id session_id event_type outcome score created_at",
     "resident_learning_plans": "id title status created_at updated_at",
     "resident_plan_items": "id plan_id origin title description status due_on created_at updated_at",
@@ -149,7 +150,7 @@ def test_the_download_says_what_it_is_and_what_it_leaves_out(pilot):
     assert {"gap_bundle_turns", "schema_migrations", "sync_log", "sync_state"} <= about["left_out"].keys()
 
     assert list(tables)[:3] == ["knowledge_gap_flags", "gap_bundles", "resident_plan_items"]
-    empty = {"learning_events", "literature_checks", "literature_records", "literature_topic_records"}
+    empty = {"gap_questions", "learning_events", "literature_checks", "literature_records", "literature_topic_records"}
     assert tables.keys() == IN_IT.keys() - empty  # What holds nothing is not listed.
     for name, rows in tables.items():
         for row in rows:
@@ -339,12 +340,15 @@ def test_the_page_runs_nothing_and_asks_no_address_whatever_was_written(pilot):
     with database(pilot) as db:
         db.execute("INSERT INTO learning_events (id, flag_id, event_type, outcome, created_at)"
                    " SELECT 'evt_1', id, 'practice', 'self_assessed', created_at FROM knowledge_gap_flags LIMIT 1")
+        db.execute("INSERT INTO gap_questions (id, bundle_id, number, stem, lead_in, choices, answer, rests_on, state, chosen, created_at,"
+                   " answered_at) SELECT 'question_1', id, 1, 'A case.', 'What next?', ?, 'A', '[1]', 'ready', 'B', created_at, created_at"
+                   " FROM gap_bundles", (json.dumps([{"text": "Mask", "why": "It hides the group."}] * 5),))
     records = download(pilot)
     bad = """--></title></style><script src="https://evil.example/x.js">alert('1')</script><img src=x onerror="alert(2)">"""
 
     def poisoned(value):
         if isinstance(value, dict):  # An id only ties the rows together.
-            return {name: one if name in ("id", "flag_id", "report_id") else poisoned(one) for name, one in value.items()}
+            return {name: one if name in ("id", "flag_id", "bundle_id", "report_id") else poisoned(one) for name, one in value.items()}
         return [poisoned(one) for one in value] if isinstance(value, list) else bad if isinstance(value, str) else value
 
     clean, harmed = Read(records_page.page(records)), Read(records_page.page(poisoned(records)))

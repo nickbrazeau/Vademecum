@@ -60,6 +60,17 @@ pbcopy < docs/pilot-reference-questions.tsv
 - [ ] **T3 · Resident** — Clearing the gap in step 10 enables an optional contribution. **Share my topic** stays disabled until you pick a broad topic. Select **Evidence appraisal** and share it. Reload and reopen the panel. No topic appears in the live results and there is no second contribution button.
 - [ ] **T4 · Both** — Check **How group privacy works**. The weekly topic list requires 12 distinct participants, five choosing the topic and five choosing something else. The previous week's results first appear on Tuesday in UTC. There are no rankings, counts by topic, names or individual questions. The director has no topic panel.
 
+### Optional practice question in the disposable demo
+
+Practice questions on a finished bundle are built and switched off. They stay off until they have passed the trial in [ADR 0052](adr/0052-practice-questions-on-a-finished-bundle.md#turning-them-on) and the director decides to turn them on. A demo started like this shows one invented sample question. Once it is answered, the download in step 21 holds that question and one more learning event.
+
+```sh
+VADEMECUM_QUESTIONS_ENABLED=true ./scripts/dev.sh --pilot
+```
+
+- [ ] **Q1 · Resident** — Open **Recall before feedback**. **Practice questions** stands between **Flashcards** and **Podcast** with the note **Invented patients. Written by your assistant, not reviewed by faculty.** Move through the choices with the arrow keys and select **Answer**. The page says in words whether yours was the best choice. The reason for each choice follows, and then the statement behind the question.
+- [ ] **Q2 · Both** — Reload both desks. The resident's first choice is still there and cannot be changed. The number of open questions and the **Improvement Finder** are the same as before, and no score or percentage appears. The director's desk shows nothing of it.
+
 ## 3. Check learner control and privacy
 
 - [ ] **12 · Resident** — On **Today**, add the personal goal `Outline a seminar`. Choose **Edit**, give it a note and a date and save. Both appear below the goal. Mark it complete and reload. It appears under **Completed goals**. Program objectives cannot be edited or removed and the open question count stays at three.

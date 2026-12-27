@@ -115,23 +115,26 @@ def about(contact: str, terms: str) -> str:
     )
 
 
-def what_is_kept(contact: str, terms: str) -> Response:
+def what_is_kept(contact: str, terms: str, practice: bool = False) -> Response:
     """The one text about records, for anyone to read before signing in. It states facts and is nobody's approval.
 
     What it says about copies is what deploy/vm/backup.py and scripts/host.py do. The month is that of the machine's
-    log (deploy/vm/provision.sh) and of an assistant's sign-in, which is renewed about every hour of use.
+    log (deploy/vm/provision.sh) and of an assistant's sign-in, which is renewed about every hour of use. Practice
+    questions are named only where the program has turned them on (ADR 0052).
     """
+    answers = ", answers to practice questions" if practice else ""
+    unseen = " They cannot read your answers to practice questions." if practice else ""
     return page(f"""
 <h1>What is kept here, and who can open it</h1>
 <h2>What Vademecum keeps</h2>
 <p>Your handle, your access dates, when you last signed in and which assistants you connected. Your passphrase is kept
 only in a scrambled form that nobody can read.</p>
 <p>What you write or build here, with the dates: questions, goals, exam scores, report lines, learning notes, study
-bundles and your settings.</p>
+bundles{answers} and your settings.</p>
 <p>For about a month the server also keeps when you signed in, when your assistants used it, and a log of requests that
 holds neither your handle nor your words.</p>
 <h2>Who can open it</h2>
-<p>You, and the assistants you connect.</p>
+<p>You, and the assistants you connect.{unseen}</p>
 <p>No page shows any of it to your program director. If your assistant finds a library text out of date, your director
 sees a note about that text, without your name, question or notes. That note stays after you delete your records.</p>
 <p>The person who runs this server, who may be your director, sees your handle, dates and last sign-in, and could open

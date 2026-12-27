@@ -37,6 +37,7 @@ from . import (
     routes_learning,
     routes_literature,
     routes_overview,
+    routes_questions,
     routes_workspace,
 )
 from .deps import (
@@ -78,11 +79,12 @@ def access_profile(
 
 @access.get("/workspace/export", dependencies=[Depends(require_own_records)])
 def export_workspace(
-    connection: Workspace, common: Program, site: Site, format: Literal["json", "page"] = "json",
+    connection: Workspace, common: Program, site: Site, settings: Annotated[Settings, Depends(get_settings_dep)],
+    format: Literal["json", "page"] = "json",
 ) -> Response:
     """A direct download for the resident, for a program to read or as a page. No export file is left on the server."""
     with transaction(common):
-        records = own_records.collect(connection, gap_material.in_use(common, site))
+        records = own_records.collect(connection, gap_material.in_use(common, site), practice_on=settings.questions_enabled)
     name = "vademecum.json" if format == "json" else "vademecum.html"
     headers = {"Content-Disposition": f'attachment; filename="{name}"'}
     return JSONResponse(records, headers=headers) if format == "json" else HTMLResponse(records_page.page(records), headers=headers)
@@ -202,7 +204,7 @@ async def tidy_recordings(request: Request, own: Annotated[Folder, Depends(get_w
         await asyncio.to_thread(request.app.state.narrator.tidy, own.data_dir)
 
 
-def install(app: FastAPI) -> None:
+def install(app: FastAPI, *, questions: bool) -> None:
     app.state.review_topics = review_topics.ReviewTopics()
     app.include_router(routes_health.router, prefix="/api")
     app.include_router(access, prefix="/api")
@@ -211,6 +213,8 @@ def install(app: FastAPI) -> None:
     app.include_router(routes_bundles.resident, prefix="/api", dependencies=[Depends(tidy_recordings)])
     app.include_router(routes_bundles.reviewer, prefix="/api")
     app.include_router(routes_bundles.director, prefix="/api")
+    if questions:
+        app.include_router(routes_questions.resident, prefix="/api")
     # Residents can still delete their records after their access has ended.
     for method, checks in (("GET", (require_resident, require_desk)), ("DELETE", (require_own_records,))):
         part = APIRouter()

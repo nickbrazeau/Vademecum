@@ -15,12 +15,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import Field, StringConstraints, model_validator
 
+from ..config import Settings
 from ..model.narrator import Narrator, recording
-from ..storage import bundles, flags, gap_material, proposals, readings, reviews
+from ..storage import bundles, flags, gap_material, proposals, questions, readings, reviews
 from ..tenancy import Workspace as Folder
 from .deps import (
     get_common_connection,
     get_connection,
+    get_settings_dep,
     get_site_id,
     get_workspace,
     require_desk,
@@ -45,6 +47,7 @@ def get_narrator(request: Request) -> Narrator:
 
 
 Voice = Annotated[Narrator, Depends(get_narrator)]
+Config = Annotated[Settings, Depends(get_settings_dep)]
 
 Turn = Annotated[str, StringConstraints(pattern=r"^turn_[0-9a-f]{32}$")]
 Handle = Annotated[str, StringConstraints(pattern=r"^E[1-9]\d?$")]
@@ -202,7 +205,9 @@ def save_profile(payload: Profile, connection: Workspace) -> dict:
 
 
 @resident.get("/flags/{flag_id}/bundle")
-def read_bundle(flag_id: str, connection: Workspace, common: Program, site: Site, own: Own, voice: Voice) -> dict:
+def read_bundle(
+    flag_id: str, connection: Workspace, common: Program, site: Site, own: Own, voice: Voice, settings: Config,
+) -> dict:
     """The bundle of a cleared gap can be read again on the same terms. Its recording went with the clearing."""
     flag = flags.get_flag(connection, flag_id)
     found = shown(connection, common, site, flag)
@@ -210,6 +215,8 @@ def read_bundle(flag_id: str, connection: Workspace, common: Program, site: Site
         found["podcast"]["audio"] = voice.state(own.data_dir, bundles.ready_id(connection, flag)) if flag.status == "open" else "unavailable"
         quoted = {line["source"] for line in found["explanation"] if line["source"]}
         found["read_by_faculty"] = readings.read_by_faculty(common, site, quoted)
+        if settings.questions_enabled:
+            found["questions"] = questions.count(connection, flag)
     return found
 
 
@@ -250,7 +257,7 @@ def start_check(flag_id: str, payload: Rest, connection: Workspace, common: Prog
 
 @resident.post("/flags/{flag_id}/bundle/check")
 def submit_check(
-    flag_id: str, payload: Check, connection: Workspace, common: Program, site: Site, own: Own, voice: Voice,
+    flag_id: str, payload: Check, connection: Workspace, common: Program, site: Site, own: Own, voice: Voice, settings: Config,
 ) -> dict:
     flag = bundles.require_flag(connection, flag_id)
     references, _ = bundles.turn_references(connection, flag, "check", payload.turn)
@@ -260,6 +267,8 @@ def submit_check(
         proposals.record(common, site, offered)
     if outcome["status"] == "ready":
         voice.state(own.data_dir, bundles.ready_id(connection, flag))  # Start reading it aloud now.
+        if settings.questions_enabled and questions.possible(connection, flag):
+            outcome["next"] = questions.OFFER
     return outcome
 
 

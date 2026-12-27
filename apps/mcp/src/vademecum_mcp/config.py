@@ -90,9 +90,11 @@ class McpSettings(BaseSettings):
     # Hosted pilot only: the assistants' own sites, the only ones an approval is
     # sent back to. An assistant on the resident's computer uses localhost.
     mcp_assistant_hosts: str = "claude.ai,claude.com,chatgpt.com"
-    # Also the hosted pilot's, and the same two the API reads: whom to ask, and the program's terms.
+    # Also the hosted pilot's, and the same three the API reads: whom to ask, the program's terms, and whether
+    # there are practice questions (ADR 0052).
     support_contact: str = ""
     terms_url: str = ""
+    questions_enabled: bool = False
 
     def assistant_hosts(self) -> frozenset[str]:
         return frozenset(host.strip().lower() for host in self.mcp_assistant_hosts.split(",") if host.strip())

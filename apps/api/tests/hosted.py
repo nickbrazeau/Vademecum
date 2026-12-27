@@ -24,10 +24,10 @@ def auth(name):
     return {TOKEN_HEADER: f"{name}-token"}
 
 
-def hosted_app(root, **changes):
+def hosted_app(root, *, questions=False, **changes):
     settings = Settings(
         data_dir=root, host="127.0.0.1", port=8765, model_provider="host",
-        tenancy="multi", pilot_enabled=True, literature_enabled=False,
+        tenancy="multi", pilot_enabled=True, literature_enabled=False, questions_enabled=questions,
     )
     resolver = StaticResolver({f"{name}-token": f"private_{name}" for name in NAMES})
     return create_app(settings, transport_factory=refusing_factory(), token_resolver=resolver, **changes)
@@ -50,6 +50,15 @@ def enroll_everyone(app):
 @pytest.fixture(name="pilot")
 def pilot(tmp_path):
     app = hosted_app(tmp_path / "pilot")
+    with TestClient(app, base_url=LOCAL_ORIGIN) as client:
+        enroll_everyone(app)
+        yield client
+
+
+@pytest.fixture(name="asking")
+def asking(tmp_path):
+    """The same two programs with practice questions switched on (ADR 0052)."""
+    app = hosted_app(tmp_path / "pilot", questions=True)
     with TestClient(app, base_url=LOCAL_ORIGIN) as client:
         enroll_everyone(app)
         yield client

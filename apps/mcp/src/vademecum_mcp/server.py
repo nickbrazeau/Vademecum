@@ -65,6 +65,10 @@ PILOT_INSTRUCTIONS = (
     "tools: judge machine-written notes on outdated sources critically before they become program sources. "
     "Quizzes with grading, Socratic tutoring and other source management are unavailable here."
 )
+# Where the program has turned on practice questions (ADR 0052), the last sentence is another one. Some clients cut
+# instructions after 2,048 characters, so it is short. The tools say the rest.
+QUESTIONS_INSTRUCTIONS = PILOT_INSTRUCTIONS.replace(
+    "Quizzes with grading,", "If the resident wants practice questions, call write_gap_questions. Other quizzes,")
 
 # Instructions for the compatibility installation.
 INSTRUCTIONS = (
@@ -84,6 +88,12 @@ INSTRUCTIONS = (
     "boundaries. Legacy encyclopedia, durable flashcard/board banks, automatic filing and "
     "production Socratic tools are compatibility-only and must not be used for the cloud pilot."
 )
+
+
+def _instructions(settings: McpSettings | None) -> str:
+    if not (settings and settings.pilot_enabled):
+        return INSTRUCTIONS
+    return QUESTIONS_INSTRUCTIONS if settings.questions_enabled else PILOT_INSTRUCTIONS
 
 
 class Server(MCPServer):
@@ -124,7 +134,7 @@ def create_server(
         "Vademecum",
         title="Vademecum",
         description="A site-scoped clinical-learning service centered on resident-owned plans and explicit gap practice.",
-        instructions=PILOT_INSTRUCTIONS if settings and settings.pilot_enabled else INSTRUCTIONS,
+        instructions=_instructions(settings),
         version=__version__,
         auth=auth,
         auth_server_provider=auth_server_provider,
@@ -222,7 +232,7 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
 
         @mcp.custom_route(pages.KEPT_PATH, methods=["GET"], include_in_schema=False)
         async def what_is_kept(request: Request) -> Response:
-            return pages.what_is_kept(settings.support_contact, settings.terms_url)
+            return pages.what_is_kept(settings.support_contact, settings.terms_url, settings.questions_enabled)
 
     consent.register(mcp, store, tenancy=settings.tenancy, public_url=public_url, pilot=settings.pilot_enabled, about=about)
 

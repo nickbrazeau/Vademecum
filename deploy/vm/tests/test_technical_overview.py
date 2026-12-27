@@ -39,9 +39,6 @@ PERSONAL = {f"VADEMECUM_{name}" for name in """
     SITE_NAME HOST_TURN_TTL LITERATURE_REQUEST_TIMEOUT LITERATURE_INTERVAL_HOURS LITERATURE_MAX_RESULTS LITERATURE_CONTACT_EMAIL
     LITERATURE_NCBI_KEY CASES_INTERVAL_HOURS CASES_MAX_RESULTS MCP_PASSPHRASE""".split()}
 
-# Described before the code that reads them was merged. Once it is, this set does nothing and can go.
-COMING = {"VADEMECUM_QUESTIONS_ENABLED"}
-
 
 def written(default: object) -> str:
     """A default the way the table writes it."""
@@ -66,8 +63,8 @@ def defaults() -> dict[str, set[str]]:
 def test_every_setting_is_in_the_table_with_its_default_or_belongs_to_the_personal_product():
     known = defaults()
     assert known.keys() - SETTINGS.keys() == PERSONAL and not PERSONAL & SETTINGS.keys()
-    assert SETTINGS.keys() - known.keys() <= COMING
-    for name in SETTINGS.keys() & known.keys():
+    assert SETTINGS.keys() <= known.keys()
+    for name in SETTINGS:
         assert known[name] == {SETTINGS[name][0]}, name
 
 
@@ -119,8 +116,15 @@ def test_the_numbers_in_the_text_are_those_in_the_code():
 # --- who can do what --------------------------------------------------------------------------
 
 
-def test_the_tools_in_the_table_are_all_the_tools_an_assistant_gets(tmp_path):
-    settings = McpSettings(tenancy="multi", pilot_enabled=True, data_dir=tmp_path, mcp_public_url=host.LOCAL)
+def tools(folder, **more) -> list[str]:
+    settings = McpSettings(tenancy="multi", pilot_enabled=True, data_dir=folder, mcp_public_url=host.LOCAL, **more)
     server = create_server(ApiClient("http://127.0.0.1:1", timeout=1), settings=settings, public_url=host.LOCAL)
+    return sorted(tool.name for tool in asyncio.run(server.list_tools()))
+
+
+def test_the_tools_in_the_table_are_all_the_tools_an_assistant_gets(tmp_path):
     named = [tool for row in table("Assistants") for tool in re.findall(r"`(\w+)`", row[1])]
-    assert sorted(named) == sorted(tool.name for tool in asyncio.run(server.list_tools()))
+    assert sorted(named) == tools(tmp_path)
+    # Those of the practice questions are named apart, because they are there only while the questions are on.
+    more = re.search(r"an assistant has three more tools: ([^.]+)\.", IN_ONE_LINE)[1]
+    assert sorted(named + re.findall(r"`(\w+)`", more)) == tools(tmp_path, questions_enabled=True)

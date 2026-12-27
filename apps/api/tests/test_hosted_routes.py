@@ -2,9 +2,10 @@
 
 import re
 
-from hosted import auth
+import pytest
+from hosted import asking, auth  # noqa: F401 - registers the shared fixtures
 from hosted import (
-    pilot as pilot_fixture,  # noqa: F401 - registers the shared pilot fixture
+    pilot as pilot_fixture,  # noqa: F401
 )
 
 # Whoever adds a route names it here, in the group of those who may use it. "Browser" keeps assistants out.
@@ -34,10 +35,20 @@ HOSTED = {
         POST /director/sources/batch, POST /director/sources/hold, POST /director/objectives/batch, GET /director/readings,
         POST /director/readings/draw, POST /director/sources/{document_id}/readings, GET /director/readers, DELETE /director/readers""",
 }
+# These join them only where the program has turned on practice questions (ADR 0052).
+WITH_QUESTIONS = {
+    "resident": """
+        POST /flags/{flag_id}/bundle/questions/start, POST /flags/{flag_id}/bundle/questions,
+        POST /flags/{flag_id}/bundle/questions/check""",
+    "resident's browser": "GET /flags/{flag_id}/bundle/questions, POST /flags/{flag_id}/bundle/questions/{question_id}",
+}
 
 
-def test_the_hosted_server_answers_at_these_addresses_and_each_admits_only_those_it_is_for(pilot, monkeypatch):
-    groups = {who: {" ".join(route.split()) for route in routes.split(",")} for who, routes in HOSTED.items()}
+@pytest.mark.parametrize(("profile", "more"), [("pilot", {}), ("asking", WITH_QUESTIONS)])
+def test_the_hosted_server_answers_at_these_addresses_and_each_admits_only_those_it_is_for(request, profile, more, monkeypatch):
+    pilot = request.getfixturevalue(profile)
+    listed = {who: routes.split(",") + (more[who].split(",") if who in more else []) for who, routes in HOSTED.items()}
+    groups = {who: {" ".join(route.split()) for route in routes} for who, routes in listed.items()}
     live = {f"{method.upper()} {path.removeprefix('/api')}" for path, methods in pilot.app.openapi()["paths"].items() for method in methods}
     assert live == set().union(*groups.values()) and sum(map(len, groups.values())) == len(live)
 

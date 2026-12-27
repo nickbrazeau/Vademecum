@@ -52,9 +52,9 @@ jobs:
       - name: Test
         run: >
           runuser -u vademecum -- "$PYTHON" -m pytest -p no:cacheprovider -o addopts="" -q
-          apps/api/tests/test_{config,director_library,gap_bundles,gap_centered_learning,hosted_pilot,migrations}.py
-          apps/api/tests/test_{narrator,persistence,privacy,spoken,tenancy,terminology}.py
-          apps/mcp/tests/test_{assistant_sign_in,mcp_auth,mcp_tenancy,passkeys,pilot_gateway,public_gateway}.py
+          apps/api/tests/test_{config,deletion_leaves_nothing,director_desk,director_library,figures,gap_bundles,gap_centered_learning,gap_questions,hosted_pilot,hosted_routes}.py
+          apps/api/tests/test_{local_practice,local_practice_rules,migrations,narrator,own_records,persistence,pilot_rehearsal,privacy,source_removal,spoken,tenancy,terminology}.py
+          apps/mcp/tests/test_{assistant_sign_in,mcp_auth,mcp_tenancy,own_sign_in,passkeys,pilot_gateway,practice_questions,public_gateway,what_is_kept}.py
           deploy/vm/tests
       - name: Exercise the two-site hosted pilot with 150 synthetic residents
         run: runuser -u vademecum -- "$PYTHON" scripts/pilot_demo.py --rehearse

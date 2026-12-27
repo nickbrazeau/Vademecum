@@ -213,6 +213,8 @@ class Settings(BaseSettings):
     pilot_enabled: bool = False
     # ADR 0043. The weekly topics need the program's approval before real residents see them.
     review_topics_enabled: bool = False
+    # ADR 0052. Practice questions stay off until they have passed a trial. The gateway reads this, too.
+    questions_enabled: bool = False
     # Site partition for the shared knowledge repository. Resident-owned
     # plans, flags and outcomes remain in each resident workspace.
     site_id: str = Field(

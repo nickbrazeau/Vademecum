@@ -11,7 +11,7 @@ from ..ingest.collection import resident_text
 from ..storage import curriculum, knowledge, learning_plan
 from ..storage.sources import ConflictError
 from . import schemas
-from .deps import get_common_connection, get_connection, get_site_id, get_workspace
+from .deps import from_assistant, get_common_connection, get_connection, get_site_id, get_workspace
 
 router = APIRouter(tags=["learning"])
 
@@ -110,8 +110,13 @@ def record_gap_outcome(session_id: str, payload: schemas.LearningOutcome, connec
 
 
 @router.get("/learning-events", response_model=list[schemas.LearningEvent])
-def read_learning_events(flag_id: str | None = Query(default=None), connection: sqlite3.Connection = Depends(get_connection)) -> list[dict]:
-    return learning_plan.list_events(connection, flag_id=flag_id)
+def read_learning_events(
+    request: Request, flag_id: str | None = Query(default=None), connection: sqlite3.Connection = Depends(get_connection),
+) -> list[dict]:
+    """A hosted resident's assistant reads that a practice question was answered, never whether it was right (ADR 0052)."""
+    hidden = from_assistant(request)
+    return [event | {"outcome": None, "score": None} if hidden and event["event_type"] == "practice" else event
+            for event in learning_plan.list_events(connection, flag_id=flag_id)]
 
 
 @router.get("/board-scores", response_model=list[schemas.BoardScore])

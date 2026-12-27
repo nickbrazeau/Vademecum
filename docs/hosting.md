@@ -123,6 +123,7 @@ It also tells them that what their assistant reads enters their conversation und
 | --- | --- |
 | Remove the contact or the terms | `./scripts/host.sh setting contact ""` |
 | Show residents the weekly topics, once you have approved the list | `./scripts/host.sh setting topics on`, and `off` to undo it |
+| Offer residents practice questions, once their [trial](adr/0052-practice-questions-on-a-finished-bundle.md#turning-them-on) is passed and you have decided | `./scripts/host.sh setting questions on`, and `off` to undo it |
 
 A release changes none of these, and a copy does not hold them.
 

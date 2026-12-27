@@ -196,7 +196,7 @@ class LearningEvent(BaseModel):
     flag_id: str
     session_id: str | None
     event_type: Literal["practice", "podcast", "review"]
-    outcome: LearningOutcomeValue
+    outcome: LearningOutcomeValue | None  # Left out where an assistant would read how a practice question went.
     score: float | None
     created_at: str
 

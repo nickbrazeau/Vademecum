@@ -34,6 +34,7 @@ EXPECTED_TABLES = {
     "learner_profile",
     "gap_bundles",
     "gap_bundle_turns",
+    "gap_questions",
     "source_segments",
     "sources",
     "specialties",
@@ -439,6 +440,7 @@ def test_applying_every_migration_produces_the_expected_schema(tmp_path: Path) -
         "0025_passage_reviews",
         "0026_gap_bundles",
         "0027_rebuilt_bundles",
+        "0028_gap_questions",
     ]
     assert _tables(connection) == EXPECTED_TABLES
     for table, columns in EXPECTED_COLUMNS.items():
@@ -488,7 +490,7 @@ def test_upgrade_preserves_existing_notes_flags_and_confidence(
     # Reopen as startup does, apply forward-only migrations, and verify repeat startup.
     connection = connect(database)
     applied = apply_migrations(connection)
-    assert applied[-1] == "0027_rebuilt_bundles"
+    assert applied[-1] == "0028_gap_questions"
     assert apply_migrations(connection) == []
     for name in tables:
         assert [tuple(row) for row in connection.execute(f"SELECT * FROM {name}")] == before[name]
@@ -613,7 +615,7 @@ def test_a_bundle_in_any_state_is_kept_and_a_gap_may_then_have_a_newer_one(tmp_p
     kept = lambda: [dict(row) for row in db.execute("SELECT * FROM gap_bundles ORDER BY rowid")]
     old = kept()
 
-    assert apply_migrations(db) == ["0027_rebuilt_bundles"]
+    assert apply_migrations(db) == ["0027_rebuilt_bundles", "0028_gap_questions"]
     assert kept() == old and len(old) == 3
     # A gap has one bundle that passed and one that did not. Never two of a kind, and never one without its gap.
     def add(name: str, gap: str, state: str) -> None:
@@ -629,6 +631,43 @@ def test_a_bundle_in_any_state_is_kept_and_a_gap_may_then_have_a_newer_one(tmp_p
     db.execute("DELETE FROM knowledge_gap_flags WHERE id <> 'kgf_ready'")
     assert [row["id"] for row in kept()] == ["bundle_ready", "bundle_newer_ready"]
     assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    db.close()
+
+
+def test_practice_questions_come_beside_the_bundles_and_change_none(tmp_path: Path) -> None:
+    before = tmp_path / "before"
+    before.mkdir()
+    for migration in discover():
+        if migration.version < 28:
+            (before / migration.path.name).write_bytes(migration.path.read_bytes())
+    db = connect(tmp_path / "db.sqlite3")
+    apply_migrations(db, before)
+    turn = "INSERT INTO gap_bundle_turns VALUES (?, 'kgf_1', ?, 'hash', '[]', 'pending', '2027', '2026')"
+    db.execute("INSERT INTO knowledge_gap_flags VALUES ('kgf_1', 'Which dose?', NULL, NULL, 'open', '2026', '2026', NULL)")
+    db.execute("INSERT INTO gap_bundles VALUES ('bundle_1', 'kgf_1', 'hash', '[1]', '[2]', '[3]', '[4]', '[5]', 7, 'ready', '2026', '2026')")
+    db.execute(turn, ("turn_1", "check"))
+    old = tuple(db.execute("SELECT * FROM gap_bundles").fetchone())
+
+    assert apply_migrations(db) == ["0028_gap_questions"]
+    assert [tuple(row) for row in db.execute("SELECT * FROM gap_bundles")] == [old]
+    assert db.execute("SELECT count(*) FROM gap_bundle_turns").fetchone()[0] == 0  # Whoever had one open starts it again.
+    for kind in ("build", "check", "questions"):
+        db.execute(turn, (f"turn_{kind}", kind))
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute(turn, ("turn_other", "other"))
+
+    def add(name: str, number: int, *, bundle: str = "bundle_1", answer: str = "B", chosen: str | None = None) -> None:
+        db.execute("INSERT INTO gap_questions (id, bundle_id, number, stem, lead_in, choices, answer, rests_on, chosen, created_at)"
+                   " VALUES (?, ?, ?, 'A case.', 'What next?', '[]', ?, '[1]', ?, '2026')", (name, bundle, number, answer, chosen))
+
+    add("question_1", 1, chosen="A")
+    for wrong in ({"number": 1}, {"number": 4}, {"number": 2, "bundle": "bundle_2"}, {"number": 2, "answer": "F"}, {"number": 2, "chosen": ""}):
+        with pytest.raises(sqlite3.IntegrityError):
+            add("question_2", **wrong)
+    assert db.execute("SELECT state FROM gap_questions").fetchone()[0] == "written"
+    db.execute("DELETE FROM knowledge_gap_flags")
+    for table in ("gap_bundles", "gap_questions", "gap_bundle_turns"):
+        assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0, table
     db.close()
 
 

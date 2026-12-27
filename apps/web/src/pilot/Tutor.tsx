@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { inChat } from '../lib/host'
 import { pilot, type Bundle, type Recording } from '../lib/pilot'
 import type { Flag } from '../lib/types'
+import { Questions } from './Questions'
 import { OpenFlags, type FlagActions } from './Today'
 import { InBrowser, useAction, useFocus, useKept, useLookAgain } from './shared'
 
@@ -29,6 +30,7 @@ function announced(bundle: Bundle) {
   if (bundle.status !== 'ready') return waiting[bundle.status].title
   const { audio } = bundle.podcast
   return 'Study bundle ready.' + (audio === 'ready' ? ' You can listen to the podcast.' : audio === 'preparing' ? ' Its audio is being made.' : '')
+    + (bundle.questions ? ' It has practice questions.' : '')
 }
 
 const CHECK_AGAIN_MS = 15_000
@@ -103,6 +105,8 @@ function Ready({ flag, bundle }: { flag: PastGap; bundle: Extract<Bundle, { stat
         </li>)}
       </ul>
     </section>
+    {/* A bundle that was built again has other questions. */}
+    {!!bundle.questions && <Questions key={bundle.explanation.map(line => line.text).join()} flag={flag.id} />}
     <section className="card">
       <h3>Podcast · about {bundle.podcast.minutes} minutes</h3>
       <Listen flag={flag} audio={bundle.podcast.audio} />
@@ -124,7 +128,8 @@ function Reading({ flag, back, cleared, settings }: {
 }) {
   const { value: bundle, pending, reload } = useKept(() => pilot.bundle(flag.id), [flag.id])
   const finished = bundle?.status === 'ready' && bundle.podcast.audio !== 'preparing'
-  useLookAgain(reload, finished ? null : CHECK_AGAIN_MS)
+  // Practice questions come after the bundle, where the program has turned them on.
+  useLookAgain(reload, !finished ? CHECK_AGAIN_MS : bundle.questions === 0 ? 60_000 : null)
   const action = useAction()
   const heading = useFocus<HTMLHeadingElement>()
   return <div className="stack">

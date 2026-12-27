@@ -14,6 +14,12 @@ import { useAction, useKept } from './shared'
 
 type MapActions = FlagActions & { readAgain: (gap: PastGap) => void }
 
+/** One line of the learning history. In a chat it does not say how a practice question went. */
+function happened({ event_type: kind, outcome }: LearningEvent) {
+  if (kind === 'review') return 'Study bundle read and gap cleared'
+  return (kind === 'practice' ? 'Practice question answered' : 'Podcast') + (outcome ? ' · ' + outcome.replaceAll('_', ' ') : '')
+}
+
 function FlagRow({ flag, events, refresh, review, readAgain }: Pick<MapActions, 'review' | 'readAgain'> & {
   flag: Flag; events: LearningEvent[]; refresh: () => void
 }) {
@@ -42,7 +48,7 @@ function FlagRow({ flag, events, refresh, review, readAgain }: Pick<MapActions, 
     {events.length > 0 && <details className="pilot-details">
       <summary aria-label={`Learning history: ${flag.text}`}>Learning history</summary>
       <ul className="list small">{events.map(e => <li key={e.id}>
-        {e.event_type === 'review' ? 'Study bundle read and gap cleared' : e.event_type + ' · ' + e.outcome.replaceAll('_', ' ')} · {momentLabel(e.created_at)}
+        {happened(e)} · {momentLabel(e.created_at)}
       </li>)}</ul>
     </details>}
     {edit && <form autoComplete="off" onSubmit={e => {

@@ -97,7 +97,8 @@ Only the resident clears a flag. The hosted profile intentionally excludes
 legacy build, bank, automatic discovery and model-bridge routes and tools.
 Bundles follow ADRs 0045 and 0048. Practice questions follow
 [ADR 0052](docs/adr/0052-practice-questions-on-a-finished-bundle.md) and stay off until the director turns
-them on after a trial. The last chapter of this file applies only to the personal Mac workspace.
+them on after a trial. No tool result ever says how a resident answered one. The last chapter of this
+file applies only to the personal Mac workspace.
 
 What it combines:
 
@@ -126,7 +127,7 @@ institutional guidance, or consultation with an appropriate specialist.
    internally; the hosted gateway is the public boundary. Each resident has a directory and a
    SQLite database of their own and a request's connection can open only that one (ADR 0010).
    The common site database contains only site membership, program objectives, licensed shared
-   knowledge and notes about its texts, never who sent them. The
+   knowledge, notes about its texts, never who sent them, and what faculty found when they read one. The
    storage layer does not know tenancy exists, and the operator has no interface that reads a
    resident's private learning records. Whoever runs the machine could still open its files, and the
    desk says so. Sharing is limited to program-owned teaching
@@ -169,6 +170,7 @@ institutional guidance, or consultation with an appropriate specialist.
 | Any tool call | The tool's result enters the resident's conversation with their assistant | The assistant, on the resident's account |
 | `build_gap_bundle` | The question and its topic, the learning notes, the topics and status of other flags, and up to 20 library sections with their titles | Vademecum, when the resident's assistant asks |
 | `submit_gap_bundle` → `check_gap_bundle` → `submit_gap_bundle_check` | The bundle comes in, goes out again line by line for the second check, and comes back with corrections | The assistant writes; the server checks |
+| `write_gap_questions` → `submit_gap_questions` → `submit_gap_questions_check`, only while practice questions are on | The statements of a finished bundle go out and questions come in. These go out again without their answers and then with them. Solutions and withdrawals come back | The assistant writes; the server checks the form |
 | `review_source_proposals` → `submit_source_proposal_review` | Notes on outdated library texts with the text beside them; verdicts come back | The director's own assistant |
 | Looking up current guidance | General medical words | The resident's assistant, from its own conversation. Vademecum looks nothing up |
 
@@ -217,8 +219,10 @@ and one that accepts a structured result. The rules:
    its own, or hold the bundle back. The label is written by the server.
 5. **One turn, one submission.** A turn expires after 30 minutes; a second
    submission for the same turn is refused, unless it sends the same bundle again; a submission for a turn whose
-   material changed since it was opened is refused.
-6. **Nothing is graded in the hosted service.** Reading carries no grade.
+   material changed since it was opened is refused. With practice questions a repeated submission is
+   refused as well, and `write_gap_questions` goes on from the right step.
+6. **Nothing is graded in the hosted service.** Reading carries no grade. The private history keeps
+   whether the first choice in a practice question was right, and nothing adds that up.
 7. **A resident's own words are never echoed back** in a refusal or a log.
 
 Never expose schema internals, queue states or provider terms in the learner's conversation.
@@ -351,8 +355,6 @@ Vademecum MCP server  --starts if absent-->  Vademecum API  -->  records directo
                                                    v
                                           PubMed (NCBI E-utilities)
 ```
-
-There is no model box. The model is the learner's assistant, and it is only ever on the other
 
 ### Evidence and grading
 

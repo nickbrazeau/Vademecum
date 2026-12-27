@@ -114,9 +114,11 @@ EXPORTED_TABLES: tuple[str, ...] = (
     "gap_sessions",
     "learning_events",
     "board_scores",
-    # Gap bundles (ADR 0045): the profile and what the assistant built per flag.
+    # Gap bundles (ADR 0045): the profile and what the assistant built per flag,
+    # with the practice questions on it (ADR 0052).
     "learner_profile",
     "gap_bundles",
+    "gap_questions",
 )
 
 DATABASE_MEMBER = "vademecum.sqlite3"
