@@ -4,12 +4,11 @@ import { PhiWarning } from '../components/PhiWarning'
 import { inChat } from '../lib/host'
 import { pilot } from '../lib/pilot'
 import type { ReportArea } from '../lib/types'
-import { useLoad } from '../lib/useLoad'
 import type { FlagActions } from './Today'
-import { Pending, useAction } from './shared'
+import { InBrowser, TwoSteps, useAction, useKept } from './shared'
 
 export function Scores() {
-  const { result, reload } = useLoad(pilot.scores)
+  const { value, pending, reload } = useKept(pilot.scores)
   const [exam, setExam] = useState('')
   const [date, setDate] = useState('')
   const [score, setScore] = useState('')
@@ -17,11 +16,18 @@ export function Scores() {
   return <section className="card">
     <h3>Board score history</h3>
     <p className="muted small">Scores are for your records only. They never create gaps or change your map.</p>
-    {result.state !== 'ready' ? <Pending result={result} reload={reload} /> :
-      <ul className="list">{result.value.map(item => <li key={item.id}>
-        <strong>{item.exam_name}</strong> · {[item.score_value, item.score_label].filter(v => v !== null && v !== '').join(' ')}
+    {pending}
+    {value && <ul className="list">{value.map(item => {
+      const result = [item.score_value, item.score_label].filter(v => v !== null && v !== '').join(' ')
+      return <li key={item.id}>
+        <strong>{item.exam_name}</strong> · {result}
         {item.taken_on && <span className="muted small"> · {item.taken_on}</span>}
-      </li>)}</ul>}
+        <div className="actions">
+          <TwoSteps first="Remove" second="Delete result" name={[item.exam_name, result, item.taken_on].filter(Boolean).join(', ')}
+            busy={action.busy} run={() => void action.run(async () => { await pilot.removeScore(item.id); reload() })} />
+        </div>
+      </li>
+    })}</ul>}
     <details className="pilot-details">
       <summary>Record an exam result</summary>
       <form autoComplete="off" onSubmit={e => {
@@ -48,9 +54,9 @@ export function Scores() {
           <input type="date" value={date} onChange={e => setDate(e.target.value)} />
         </label>
         <button className="button" disabled={action.busy || !exam.trim() || !score.trim()}>Save result</button>
-        {action.alert}
       </form>
     </details>
+    {action.alert}
   </section>
 }
 
@@ -61,7 +67,6 @@ export function ReportAreas({ areas, refresh, capture }: {
   const [topic, setTopic] = useState('')
   const [line, setLine] = useState('')
   const [standing, setStanding] = useState<ReportArea['standing'] | ''>('')
-  const [remove, setRemove] = useState<string>()
   const action = useAction()
   return <section className="card">
     <h3>Report areas</h3>
@@ -69,18 +74,13 @@ export function ReportAreas({ areas, refresh, capture }: {
       <strong>{area.topic}</strong> · {area.standing} the mark
       <p className="muted small">{area.report} · “{area.quote}”</p>
       <div className="actions">
-        <button className="button small" onClick={() => capture(area.topic)}>Flag a question</button>
-        {!inChat() && <button className="button ghost small" onClick={() => setRemove(
-          remove === area.report_id ? undefined : area.report_id)}>{remove === area.report_id ? 'Cancel' : 'Remove'}</button>}
-        {remove === area.report_id && <button className="button small" disabled={action.busy}
-          onClick={() => void action.run(async () => {
-            await pilot.removeArea(area.report_id)
-            setRemove(undefined)
-            refresh()
-          })}>Delete report line</button>}
+        <button className="button small" aria-label={`Flag a question about ${area.topic}, ${area.report}`}
+          onClick={() => capture(area.topic)}>Flag a question</button>
+        <TwoSteps first="Remove" second="Delete report line" name={`${area.topic}, ${area.report}`} busy={action.busy}
+          run={() => void action.run(async () => { await pilot.removeArea(area.report_id); refresh() })} />
       </div>
     </li>)}</ul>
-    {inChat() ? <p className="muted small">Enter report areas on the browser desk.</p> :
+    {inChat() ? <InBrowser>Enter report areas in your browser.</InBrowser> :
       <details className="pilot-details">
         <summary>Add an area from a report</summary>
         <p className="muted small">Enter one line without names or identifiers. You choose the area and standing. This adds it to the map and leaves flagging up to you.</p>

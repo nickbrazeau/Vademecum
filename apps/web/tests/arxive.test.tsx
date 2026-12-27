@@ -21,5 +21,12 @@ describe('ArXive', () => {
     expect(await screen.findByRole('heading', { name: 'ArXive' })).toBeInTheDocument()
     expect(screen.getByText('Sepsis')).toBeInTheDocument()
     expect(screen.getByText(/2 reviews/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Read again/ })).toBeNull()
+  })
+
+  it('says on the personal copy, which has no study bundles, how topics get there', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ entries: [] }))))
+    render(<ArXive />)
+    expect(await screen.findByText('Topics appear here once you have read their page and cleared them.')).toBeInTheDocument()
   })
 })

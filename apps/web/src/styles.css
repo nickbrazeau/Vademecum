@@ -330,8 +330,9 @@ kbd {
 }
 
 /* The keyboard hint is meaningless on a phone; the button is not. */
-@media (max-width: 34rem) {
-  .flag-button kbd {
+@media (max-width: 34rem), (hover: none) {
+  .flag-button kbd,
+  .button .shortcut {
     display: none;
   }
 }

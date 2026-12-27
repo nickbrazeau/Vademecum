@@ -22,6 +22,7 @@ from ..db import connect, connect_reader
 from ..storage import membership
 from ..storage.sources import ConflictError
 from ..tenancy import OWNER_ID, TOKEN_HEADER, Unauthenticated, Workspace
+from .errors import Refused
 
 
 def resolve_learner(request: Request) -> str:
@@ -40,11 +41,18 @@ def resolve_learner(request: Request) -> str:
     return learner
 
 
-def get_membership(request: Request, *, reviewing: bool = False) -> membership.Membership:
+def _from_desk(request: Request) -> bool:
+    """Whether the browser sent this. An assistant has a token of its own."""
+    token = (request.headers.get(TOKEN_HEADER) or "").strip()
+    return request.app.state.token_resolver.is_desk_token(token)
+
+
+def _member(request: Request, *, reviewing: bool = False, leaving: bool = False) -> membership.Membership:
     """The browser cannot choose a program or role. Cache only on this request.
 
     A director's assistant is refused everywhere except the proposal review
-    routes, which pass `reviewing` (ADR 0045).
+    routes, which pass `reviewing` (ADR 0045). A resident whose access has ended
+    gets no further than the routes that pass `leaving`, and only in the browser.
     """
     if not request.app.state.settings.pilot_enabled:
         raise HTTPException(404, "Pilot access is unavailable.")
@@ -53,15 +61,39 @@ def get_membership(request: Request, *, reviewing: bool = False) -> membership.M
         return cached
     account = resolve_learner(request)
     with closing(connect_reader(request.app.state.common_database_path)) as common:
-        member = membership.active(common, account)
+        member = membership.find(common, account)
     if member is None:
-        raise HTTPException(403, "Program access is inactive. Contact your program administrator.")
-    token = (request.headers.get(TOKEN_HEADER) or "").strip()
-    if member.role == "director" and not reviewing and not request.app.state.token_resolver.is_desk_token(token):
-        raise HTTPException(403, "Open the director desk in a browser.")
+        opens = " This page opens by itself." if _from_desk(request) else ""
+        raise Refused(
+            "not_enrolled",
+            "You are signed in, but your program has not let you in yet. Tell them the handle you chose." + opens,
+        )
+    if member.standing == "paused":
+        raise Refused("access_paused", "Your access is paused. Your records are kept. Ask your program about it.")
+    if member.standing == "ended" and not (leaving and member.role == "resident" and _from_desk(request)):
+        own = " You can still download or delete your records." if member.role == "resident" else ""
+        raise Refused("access_ended", "Your access has ended." + own)
+    if member.role == "director" and not reviewing and not _from_desk(request):
+        raise Refused("browser_only", "Open the browser desk to manage your program.")
     request.state.membership = member
     request.state.account = account
     return member
+
+
+def get_membership(request: Request) -> membership.Membership:
+    return _member(request)
+
+
+def get_own_access(request: Request) -> membership.Membership:
+    """For the first screen, which also tells a resident that their access has ended."""
+    return _member(request, leaving=True)
+
+
+def require_own_records(request: Request) -> None:
+    """A resident's export and deletion, in the browser. They outlast the resident's access."""
+    _member(request, leaving=True)  # Remembered on the request, so that the workspace opens as well.
+    require_resident(request)
+    require_desk(request)
 
 
 def require_resident(request: Request) -> None:
@@ -76,16 +108,14 @@ def require_director(request: Request) -> None:
 
 def require_reviewing_director(request: Request) -> None:
     """Only for the second review of machine-written proposals. Browser or assistant."""
-    if get_membership(request, reviewing=True).role != "director":
+    if _member(request, reviewing=True).role != "director":
         raise HTTPException(403, "This action requires director access.")
 
 
 def require_desk(request: Request) -> None:
     """Sensitive record management stays in the authenticated browser."""
-    if request.app.state.settings.pilot_enabled:
-        token = request.headers.get(TOKEN_HEADER, "")
-        if not request.app.state.token_resolver.is_desk_token(token):
-            raise HTTPException(403, "Open your browser desk to manage personal records.")
+    if request.app.state.settings.pilot_enabled and not _from_desk(request):
+        raise HTTPException(403, "Open your browser desk to manage personal records.")
 
 
 async def get_workspace(request: Request) -> Workspace:

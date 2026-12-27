@@ -220,8 +220,8 @@ def _form(
             )
             headers = pages.CONSENT_PASSKEY_HEADERS
     reach = (
-        "A connected assistant can read your flags, learning notes and scores, and the program passages for your "
-        "gaps. It can add, change and clear flags for you."
+        "A connected assistant can read your flags, learning plan, exam scores and learning notes, and library texts "
+        "for your gaps. It can add, change and clear flags, change your plan and your learning notes, and add exam scores."
         if pilot else
         "A connected assistant can read your study material and learning points, record knowledge-gap "
         "flags, and start builds and grading on your behalf."

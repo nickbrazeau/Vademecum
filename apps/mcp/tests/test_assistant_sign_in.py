@@ -329,6 +329,14 @@ def field(page, name):
     return re.search(f'<input id="{name}"[^>]*>', page.text)[0]
 
 
+async def test_a_resident_reads_what_an_assistant_can_see_and_change_before_approving_it(hosted):  # noqa: F811
+    web = hosted[0]
+    request_id = await start_authorization(web, (await register(web))["client_id"], pkce()[1])
+    page = " ".join((await web.get("/consent", params={"request": request_id})).text.split())
+    assert "can read your flags, learning plan, exam scores and learning notes, and library texts for your gaps." in page
+    assert "It can add, change and clear flags, change your plan and your learning notes, and add exam scores." in page
+
+
 async def test_a_refused_form_keeps_what_was_typed_and_never_a_passphrase(gateway):  # noqa: F811
     web, store = gateway
     code, secret = store.create_invite(), "a passphrase nobody sees"

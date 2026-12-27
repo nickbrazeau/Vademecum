@@ -29,6 +29,15 @@ def program_items(
             if resident_text(goal["title"], goal["terms"])]
 
 
+def _check_day(value: str | None, what: str) -> None:
+    """One check for the date of a goal and of an exam. An empty one is no date."""
+    try:
+        if value and date.fromisoformat(value).isoformat() != value:
+            raise ValueError
+    except ValueError:
+        raise ConflictError("invalid_date", f"Use the {what} date in YYYY-MM-DD format.") from None
+
+
 def _plan_view(connection: sqlite3.Connection, plan: learning_plan.Plan, objectives: list[dict]) -> dict:
     items = [item.as_dict() for item in learning_plan.list_items(connection, plan.id)]
     for goal in objectives:
@@ -58,9 +67,10 @@ def patch_learning_plan(
 
 @router.post("/learning-plan/items", response_model=schemas.PlanItem, status_code=status.HTTP_201_CREATED)
 def add_learning_plan_item(payload: schemas.PlanItemCreate, connection: sqlite3.Connection = Depends(get_connection)) -> dict:
+    _check_day(payload.due_on, "goal")
     plan = learning_plan.get_or_create_plan(connection)
     return learning_plan.create_item(
-        connection, plan_id=plan.id, title=payload.title, description=payload.description, due_on=payload.due_on
+        connection, plan_id=plan.id, title=payload.title, description=payload.description, due_on=payload.due_on or None
     ).as_dict()
 
 
@@ -68,6 +78,7 @@ def add_learning_plan_item(payload: schemas.PlanItemCreate, connection: sqlite3.
 def patch_learning_plan_item(item_id: str, payload: schemas.PlanItemUpdate, connection: sqlite3.Connection = Depends(get_connection)) -> dict:
     if item_id.startswith("obj_"):
         raise ConflictError("program_item", "Only the program can change a required objective.")
+    _check_day(payload.due_on, "goal")
     try:
         return learning_plan.update_item(
             connection, item_id, title=payload.title, description=payload.description,
@@ -116,15 +127,10 @@ def read_board_scores(connection: sqlite3.Connection = Depends(get_connection)) 
 def create_board_score(payload: schemas.BoardScoreCreate, connection: sqlite3.Connection = Depends(get_connection)) -> dict:
     if payload.score_value is None and not payload.score_label:
         raise ConflictError("missing_score", "Enter a score or result.")
-    if payload.taken_on is not None:
-        try:
-            if date.fromisoformat(payload.taken_on).isoformat() != payload.taken_on:
-                raise ValueError
-        except ValueError:
-            raise ConflictError("invalid_date", "Use the exam date in YYYY-MM-DD format.") from None
+    _check_day(payload.taken_on, "exam")
     return learning_plan.add_board_score(
         connection, exam_name=payload.exam_name, score_value=payload.score_value,
-        score_label=payload.score_label, taken_on=payload.taken_on,
+        score_label=payload.score_label, taken_on=payload.taken_on or None,
     ).as_dict()
 
 

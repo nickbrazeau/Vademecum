@@ -9,10 +9,12 @@
  * unsaved text between visits. Saving the flag is a deliberate act.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { ApiError, api } from '../lib/api'
 import type { Flag } from '../lib/types'
 import { FLAG_DRAFT_KEY, clearDraft, loadDraft, saveDraft } from '../lib/drafts'
+import { keys } from '../lib/format'
+import { Failure, OWN_RECORDS } from '../pilot/shared'
 import { PhiWarning } from './PhiWarning'
 
 export const MAX_FLAG_LENGTH = 4000
@@ -30,6 +32,7 @@ export function QuickFlagDialog({
   hosted?: boolean
   initialText?: string
 }) {
+  const heading = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState(() => hosted ? initialText : loadDraft(FLAG_DRAFT_KEY))
@@ -41,6 +44,7 @@ export function QuickFlagDialog({
     const dialog = dialogRef.current
     if (dialog === null) return
     if (open) {
+      setFailure(null)
       // `showModal` is the supported path; the attribute fallback keeps this
       // working anywhere the method is missing.
       if (typeof dialog.showModal === 'function') dialog.showModal()
@@ -88,7 +92,7 @@ export function QuickFlagDialog({
     <dialog
       ref={dialogRef}
       className="quick-flag"
-      aria-labelledby="quick-flag-heading"
+      aria-labelledby={heading}
       onCancel={(event) => {
         event.preventDefault()
         onClose()
@@ -108,7 +112,7 @@ export function QuickFlagDialog({
           void submit()
         }}
       >
-        <h2 id="quick-flag-heading">Flag a knowledge gap</h2>
+        <h2 id={heading}>Flag a knowledge gap</h2>
         <p className="muted">
           Whatever you were unsure about, in your own words. Nothing else is required.
         </p>
@@ -151,14 +155,14 @@ export function QuickFlagDialog({
         </label>
 
         <p className="muted small">{hosted
-          ? 'Saved in your resident workspace. Your program director cannot see your flags. Tool results in ChatGPT enter your conversation.'
+          ? `${OWN_RECORDS} What your assistant reads enters your conversation with it.`
           : 'Saved on Source. Not sent anywhere.'}</p>
 
-        {failure ? (
+        {failure && (hosted ? <Failure error={failure} /> : (
           <p className="failure" role="alert">
             {failure.message} Your text is still here.
           </p>
-        ) : null}
+        ))}
 
         <div className="actions">
           <button type="button" className="button ghost" onClick={onClose}>
@@ -167,7 +171,7 @@ export function QuickFlagDialog({
           <button type="submit" className="button primary" disabled={text.trim() === '' || saving}>
             {saving ? 'Saving…' : 'Save flag'}
             <kbd className="shortcut" aria-hidden="true">
-              ⌘S
+              {keys('S')}
             </kbd>
           </button>
         </div>

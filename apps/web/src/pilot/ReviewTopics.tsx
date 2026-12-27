@@ -1,8 +1,7 @@
 import { useId, useState } from 'react'
 import { inChat } from '../lib/host'
 import { pilot } from '../lib/pilot'
-import { useLoad } from '../lib/useLoad'
-import { Pending, useAction } from './shared'
+import { useAction, useKept } from './shared'
 
 type Props = { capture: (text: string) => void }
 
@@ -28,13 +27,14 @@ function TopicDraw({ topics, capture }: Props & { topics: string[] }) {
 }
 
 function Board({ capture }: Props) {
-  const { result, reload } = useLoad(pilot.reviewTopics)
+  const { value, pending, reload } = useKept(pilot.reviewTopics)
   const [choice, choose] = useState('')
   const [example, showExample] = useState(false)
   const action = useAction()
-  if (result.state !== 'ready') return <Pending result={result} reload={reload} />
-  const { topics, shared, choices, demo } = result.value
+  if (!value) return pending
+  const { topics, shared, choices, demo } = value
   return <div className="review-topic-board">
+    {pending}
     {topics.length ? <>
       <p>Recent topics from your program</p>
       <TopicDraw topics={topics} capture={capture} />

@@ -109,7 +109,7 @@ def local_servers(root: Path, *, synthetic: bool = False):
         settings = Settings(
             host=LOCAL, port=port, web_port=web_port, data_dir=root, tenancy="multi",
             model_provider="host", pilot_enabled=True, literature_enabled=False,
-            cases_enabled=False, sources_folder_enabled=False, parent_pid=None,
+            cases_enabled=False, sources_folder_enabled=False, parent_pid=None, review_topics_enabled=synthetic,
         )
         gateway = McpSettings(
             host=LOCAL, port=port, data_dir=root, tenancy="multi", pilot_enabled=True,

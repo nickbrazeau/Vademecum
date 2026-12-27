@@ -18,6 +18,8 @@ from tests.test_mcp_tenancy import Assistant, _payload, sign_up as register_assi
 from vademecum import pilot
 from vademecum.app import create_app
 from vademecum.config import Settings
+from vademecum.db import connect
+from vademecum.storage import curriculum
 from vademecum.storage.common import wire
 from vademecum.tenancy import SharedStoreResolver
 from vademecum_mcp.api_client import TOKEN_HEADER, ApiClient
@@ -141,6 +143,40 @@ async def test_verified_invites_site_pause_graduation_and_login_change(hosted):
         assert pilot.run(["--site", "east", "member-status", "--handle", "reader", "graduated"]) == 0
         assert (await reader.get("/api/pilot/access")).status_code == 401
         assert (await director.get("/api/director/sources")).status_code == 200
+
+
+async def test_a_graduate_signs_in_again_to_take_their_records_and_delete_them_and_nothing_else(hosted):
+    web, store, internal, _ = hosted
+    token = (await register_assistant(web, store, "reader", PASSPHRASE))["access_token"]
+    login = await web.post("/login", data={"handle": "reader", "passphrase": PASSPHRASE}, headers=ORIGIN)
+    assert login.status_code == 303
+    early = await web.get("/api/pilot/access")
+    assert early.status_code == 403 and early.json()["error"]["code"] == "not_enrolled" and "x-vademecum-view" not in early.headers
+    enroll("reader")
+    await open_view(web)
+    assert (await web.post("/api/flags", headers=ORIGIN, json={"text": "prediction"})).status_code == 201
+    assert pilot.run(["--site", "east", "member-status", "--handle", "reader", "graduated"]) == 0
+    assert (await web.get("/api/pilot/access")).status_code == 401
+    assert (await internal.get("/api/flags", headers={TOKEN_HEADER: token})).status_code == 401
+    assert (await web.post("/login", data={"handle": "reader", "passphrase": PASSPHRASE}, headers=ORIGIN)).status_code == 303
+    await open_view(web)
+    assert (await web.get("/api/pilot/access")).json()["ended"] is True
+    refused = await web.get("/api/flags")
+    assert refused.status_code == 403 and refused.json()["error"]["code"] == "access_ended"
+    records = await web.get("/api/workspace/export")
+    assert [flag["text"] for flag in records.json()["tables"]["knowledge_gap_flags"]] == ["prediction"]
+    view = web.headers.pop("x-vademecum-view")
+    assert (await web.get("/api/workspace/export")).status_code == 401
+    # An assistant that is let in again after the end gets nothing.
+    actor = store.load_token(web.cookies[COOKIE], "access").learner_id
+    token = store.issue_tokens(client_id="assistant", scopes=["vademecum"], resource=MCP_ORIGIN + "/mcp",
+                               access_ttl=60, refresh_ttl=60, learner_id=actor).access_token
+    choice = {"confirm": "delete everything"}
+    for method, path in (("GET", "/api/pilot/access"), ("GET", "/api/workspace/export"), ("DELETE", "/api/workspace")):
+        reply = await internal.request(method, path, headers={TOKEN_HEADER: token}, json=choice)
+        assert reply.status_code == 403 and reply.json()["error"]["code"] == "access_ended"
+    deleted = await web.request("DELETE", "/api/workspace", headers=ORIGIN | {"X-Vademecum-View": view}, json=choice)
+    assert deleted.json()["deleted"] and (await web.get("/api/pilot/access")).status_code == 401
 
 
 async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_passage(hosted):
@@ -272,6 +308,11 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     await assistant.call_expecting_error("review_source_proposals")
     faculty = Assistant(web, token_for_director)
     await faculty.connect()
+    # Opened in a chat, the desk tells a director where to manage the program.
+    refused = await faculty.call("app_request", {"method": "GET", "path": "/api/pilot/access"})
+    assert refused == {"ok": False, "status": 403, "error": {
+        "code": "browser_only", "message": "Open the browser desk to manage your program."}}
+    assert (await faculty.call("open_vademecum"))["in_browser"] == MCP_ORIGIN
     batch = (await faculty.call("review_source_proposals"))["data"]
     # Both notes about the source are there, and nothing the assistant taught of its own.
     assert {(p["kind"], p["text"]) for p in batch["proposals"]} == {
@@ -357,6 +398,43 @@ async def test_no_result_is_longer_than_what_an_assistant_sees(hosted):
     while (batch := (await sent(faculty, "review_source_proposals"))["data"])["status"] != "empty":
         await sent(faculty, "submit_source_proposal_review", turn=batch["turn"], verdicts=[
             {"handle": proposal["handle"], "verdict": "accept"} for proposal in batch["proposals"]])
+
+
+async def test_the_plan_an_assistant_reads_fits_one_result_and_the_desk_gets_all_of_it(hosted):
+    web, store, _, app = hosted
+    assistant = Assistant(web, (await register_assistant(web, store, "resident", PASSPHRASE))["access_token"])
+    enroll("resident")
+    await assistant.connect()
+    with closing(connect(app.state.common_database_path)) as db:
+        for number in range(300):
+            curriculum.add_objective(db, "east", title=f"Objective {number:03}", terms="masking")
+
+    async def shown(name="get_learning_plan", **arguments):
+        sent = _payload(await assistant.rpc("tools/call", {"name": name, "arguments": arguments}))["result"]
+        assert len(sent["content"]) == 1 and "structuredContent" not in sent
+        text = sent["content"][0]["text"]
+        assert len(text.encode()) < 40_000
+        return json.loads(text)
+
+    refused = await assistant.call_expecting_error("add_learning_plan_item", {"title": "Read", "due_on": "after Easter"})
+    assert "Use the goal date in YYYY-MM-DD format." in refused and "Easter" not in refused
+    done = await assistant.call("add_learning_plan_item", {"title": "Finished", "due_on": "2027-03-03"})
+    done = await shown("update_learning_plan_item", item_id=done["id"], status="completed", due_on="")
+    assert (done["status"], done["due_on"]) == ("completed", None)
+    await assistant.call("add_learning_plan_item", {"title": "Open goal"})
+    plan = await shown()
+    assert [item["title"] for item in plan["items"]] == ["Open goal", "Finished", *(f"Objective {n:03}" for n in range(40))]
+    assert (plan["own_goals_total"], plan["program_objectives_total"]) == (2, 300)
+    assert await shown("update_learning_plan_item", item_id=done["id"]) == plan
+    # Many long goals leave no room for the rest, and the totals say that there is more.
+    for _ in range(20):
+        await assistant.call("add_learning_plan_item", {"title": "Long goal", "description": "é" * 2000})
+    plan = await shown()
+    titles = [item["title"] for item in plan["items"]]
+    assert titles[0] == "Open goal" and len(titles) > 5 and set(titles[1:]) == {"Long goal"}
+    assert (plan["own_goals_total"], plan["program_objectives_total"]) == (22, 300)
+    whole = await assistant.call("app_request", {"method": "GET", "path": "/api/learning-plan"})
+    assert len(whole["body"]["items"]) == 322
 
 
 async def test_a_failure_inside_a_tool_is_not_blamed_on_the_caller():

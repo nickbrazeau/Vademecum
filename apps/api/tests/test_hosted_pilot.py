@@ -1,5 +1,6 @@
 """Real isolated databases, no model, external calls, or live identities."""
 
+import re
 import sqlite3
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
@@ -122,6 +123,95 @@ def test_warm_sessions_lose_access_on_graduation_suspension_and_expiration(pilot
             assert pilot.get("/api/board-scores", headers=h).status_code == 403
         with pytest.raises(ValueError):
             membership.enroll(db, account="private_learner", site_id="south_internal", role="director", through=None)
+
+
+def stand(pilot, actor, *, site="active", **change):
+    """Give an enrollment or the whole site another state than the operator did."""
+    with closing(connect(pilot.app.state.common_database_path)) as db:
+        db.execute("UPDATE sites SET status = ? WHERE id = 'north_internal'", (site,))
+        for column, value in change.items():
+            db.execute(f"UPDATE site_residents SET {column} = ? WHERE resident_id = ?", (value, f"private_{actor}"))
+
+
+def refusal(reply):
+    return reply.json()["error"]["code"] if reply.status_code == 403 else reply.status_code
+
+
+NOT_YET = "You are signed in, but your program has not let you in yet. Tell them the handle you chose. This page opens by itself."
+PAUSED = "Your access is paused. Your records are kept. Ask your program about it."
+ENDED = "Your access has ended. You can still download or delete your records."
+
+
+@pytest.mark.parametrize(("actor", "change", "code", "sentence"), [
+    ("unassigned", {}, "not_enrolled", NOT_YET),
+    ("learner", {"status": "suspended"}, "access_paused", PAUSED),
+    ("learner", {"site": "suspended"}, "access_paused", PAUSED),
+    ("faculty", {"site": "suspended"}, "access_paused", PAUSED),
+    # A pause counts before an end, and nobody can say whether a missing or unreadable last day has passed.
+    ("learner", {"site": "suspended", "status": "graduated"}, "access_paused", PAUSED),
+    ("learner", {"status": "suspended", "access_ends_at": "2000-01-01"}, "access_paused", PAUSED),
+    ("learner", {"access_ends_at": "invalid"}, "access_paused", PAUSED),
+    ("learner", {"access_ends_at": None}, "access_paused", PAUSED),
+    ("learner", {"status": "graduated"}, "access_ended", ENDED),
+    ("learner", {"access_ends_at": "2000-01-01"}, "access_ended", ENDED),
+    ("faculty", {"status": "graduated"}, "access_ended", "Your access has ended."),
+    ("faculty", {"access_ends_at": "2000-01-01"}, "access_ended", "Your access has ended."),
+])
+def test_a_refusal_says_whether_access_has_not_begun_is_paused_or_has_ended(pilot, monkeypatch, actor, change, code, sentence):
+    stand(pilot, actor, **change)
+    refused = pilot.get("/api/flags", headers=auth(actor))
+    assert (refused.status_code, refused.json()["error"]["code"], refused.json()["error"]["message"]) == (403, code, sentence)
+    outlasts = [("GET", "/api/pilot/access"), ("GET", "/api/workspace/export"), ("DELETE", "/api/workspace")]
+    if sentence != ENDED:
+        assert {refusal(pilot.request(*request, headers=auth(actor))) for request in outlasts} == {code}
+    # An assistant is always refused, and not told about a page.
+    monkeypatch.setattr(pilot.app.state.token_resolver, "is_desk_token", lambda _: False)
+    assert {refusal(pilot.request(*request, headers=auth(actor))) for request in outlasts} == {code}
+    assert "page opens" not in pilot.get("/api/pilot/access", headers=auth(actor)).text
+
+
+def every_answer(pilot, actor):
+    """What each request there is gets: the code of its refusal, or its status."""
+    answers = {
+        f"{method.upper()} {path}": refusal(pilot.request(method, re.sub("{.*?}", "x", path), headers=auth(actor)))
+        for path, methods in pilot.app.openapi()["paths"].items() for method in methods
+    }
+    assert answers.pop("GET /api/health") == 200 and len(answers) > 60
+    return answers
+
+
+def test_only_three_requests_outlast_a_residents_access_and_none_of_an_assistant(pilot, monkeypatch):
+    assert set(every_answer(pilot, "unassigned").values()) == {"not_enrolled"}
+    stand(pilot, "learner", status="graduated")
+    answers = every_answer(pilot, "learner")
+    assert {request: answer for request, answer in answers.items() if answer != "access_ended"} == {
+        "GET /api/pilot/access": 200, "GET /api/workspace/export": 200, "DELETE /api/workspace": 422}
+    monkeypatch.setattr(pilot.app.state.token_resolver, "is_desk_token", lambda _: False)
+    assert set(every_answer(pilot, "learner").values()) == {"access_ended"}
+
+
+def test_a_resident_whose_access_has_ended_takes_their_records_and_deletes_them(pilot):
+    h, choice = auth("learner"), {"confirm": "delete everything"}
+    question = make_flag(pilot)
+    make_flag(pilot, "Someone else's question", actor="peer")
+    assert pilot.get("/api/pilot/access", headers=h).json()["ended"] is False
+    stand(pilot, "learner", status="graduated")
+    access = pilot.get("/api/pilot/access", headers=h).json()
+    assert access["ended"] is True and access["role"] == "resident" and access["program"] == "North"
+    kept = pilot.get("/api/workspace/export", headers=h).json()["tables"]["knowledge_gap_flags"]
+    assert [question.endswith(row["id"]) for row in kept] == [True]
+    assert pilot.patch(question, headers=h, json={"status": "addressed"}).status_code == 403
+    assert pilot.request("DELETE", "/api/workspace", headers=h, json=choice).json()["deleted"]
+    assert pilot.get("/api/workspace/export", headers=h).status_code == 401
+    assert [flag["text"] for flag in pilot.get("/api/flags", headers=auth("peer")).json()] == ["Someone else's question"]
+
+
+def test_a_directors_assistant_learns_where_the_desk_is_and_cannot_ask_its_way_in(pilot, monkeypatch):
+    monkeypatch.setattr(pilot.app.state.token_resolver, "is_desk_token", lambda _: False)
+    refused = pilot.get("/api/pilot/access?reviewing=true&leaving=true", headers=auth("faculty"))
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "browser_only"
+    assert refused.json()["error"]["message"] == "Open the browser desk to manage your program."
 
 
 def test_personal_service_refuses_requests_from_a_running_pilot_gateway(tmp_path):
@@ -281,6 +371,39 @@ def test_shared_objectives_are_read_only_without_copying_into_resident_records(p
     assert pilot.delete(f"{url}/{objective_id}", headers=auth("other")).status_code == 404
     assert pilot.delete(f"{url}/{objective_id}", headers=auth("faculty")).status_code == 204
     assert pilot.get("/api/learning-plan", headers=auth("learner")).json()["items"] == []
+
+
+def test_a_resident_removes_their_own_goal_and_score_in_the_browser_and_nobody_else_can(pilot, monkeypatch):
+    h, resolver = auth("learner"), pilot.app.state.token_resolver
+    objective = pilot.post("/api/director/objectives", headers=auth("faculty"), json={"title": "Trial design", "terms": "masking"}).json()
+    goal, required = (pilot.post("/api/learning-plan/items", headers=h, json={"title": title}).json()
+                      for title in ("Prepare a private seminar", "Present on rounds"))
+    own, = pilot.app.state.common_database_path.parent.glob("learners/*/vademecum.sqlite3")
+    with closing(connect(own)) as db:
+        db.execute("UPDATE resident_plan_items SET origin = 'program' WHERE id = ?", (required["id"],))
+    score = pilot.post("/api/board-scores", headers=h, json={"exam_name": "Private practice form", "score_value": 24}).json()
+    plan = pilot.get("/api/learning-plan", headers=h).json()["items"]
+    assert [item["id"] for item in plan] == [goal["id"], required["id"], objective["id"]]
+    urls = f"/api/learning-plan/items/{goal['id']}", f"/api/board-scores/{score['id']}"
+    for url in urls:
+        # Another resident has no such record, and a director has none at all.
+        for actor, code in (("peer", 404), ("guest", 404), ("faculty", 403), ("unassigned", 403)):
+            assert pilot.delete(url, headers=auth(actor)).status_code == code, (url, actor)
+        assert pilot.delete(url).status_code == 401
+        with monkeypatch.context() as assistant:
+            assistant.setattr(resolver, "is_desk_token", lambda _: False)
+            assert pilot.delete(url, headers=h).status_code == 403
+    refused = pilot.delete(f"/api/learning-plan/items/{objective['id']}", headers=h)
+    assert refused.status_code == 409 and refused.json()["error"]["message"] == "Only the program can remove a required objective."
+    assert pilot.delete(f"/api/learning-plan/items/{required['id']}", headers=h).status_code == 404
+    assert pilot.get("/api/learning-plan", headers=h).json()["items"] == plan
+    assert pilot.get("/api/board-scores", headers=h).json() == [score]
+    for url in urls:
+        assert pilot.delete(url, headers=h).status_code == 204
+        assert pilot.delete(url, headers=h).status_code == 404
+    assert pilot.get("/api/learning-plan", headers=h).json()["items"] == plan[1:]
+    assert pilot.get("/api/board-scores", headers=h).json() == []
+    assert "rivate" not in pilot.get("/api/workspace/export", headers=h).text
 
 
 def test_clearing_a_read_bundle_files_a_private_review_and_shares_nothing(pilot):
@@ -476,11 +599,33 @@ def test_no_personal_build_jobs_and_no_literature_after_access_ends(tmp_path):
             assert workspace.watcher._run_cycle("manual", None)["status"] == "off"
             assert provider.queries == ["study design"]
 
+def test_the_desk_learns_which_optional_parts_work_here(pilot, monkeypatch):
+    settings = pilot.app.state.settings
+    known = lambda: {name: pilot.get("/api/pilot/access", headers=auth("learner")).json()[name] for name in ("literature", "review_topics")}
+    assert known() == {"literature": False, "review_topics": False}
+    monkeypatch.setattr(settings, "literature_enabled", True)
+    assert known() == {"literature": True, "review_topics": False}
+    monkeypatch.setattr(settings, "review_topics_enabled", True)
+    assert known() == {"literature": True, "review_topics": True}
+
+
+def test_the_weekly_topics_are_off_until_a_program_turns_them_on(pilot):
+    url, choice = "/api/pilot/review-topics", {"topic": "Evidence appraisal"}
+    assert Settings.model_fields["review_topics_enabled"].default is False
+    for reply in (pilot.get(url, headers=auth("learner")), pilot.post(url, headers=auth("learner"), json=choice)):
+        assert reply.status_code == 404 and reply.json()["error"]["message"] == "Your program does not use the weekly topics."
+    # Nobody else learns more than before.
+    assert pilot.get(url).status_code == 401
+    assert pilot.get(url, headers=auth("faculty")).status_code == 403
+    assert pilot.get(url, headers=auth("unassigned")).status_code == 403
+
+
 def test_group_topics_require_a_real_review_explicit_choice_and_browser(pilot, monkeypatch):
     from datetime import datetime, time
 
     from vademecum import review_topics
 
+    monkeypatch.setattr(pilot.app.state.settings, "review_topics_enabled", True)
     url = "/api/pilot/review-topics"
     h = auth("learner")
     choice = {"topic": "Evidence appraisal"}

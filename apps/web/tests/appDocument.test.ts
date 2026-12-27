@@ -35,46 +35,75 @@ const ROUTES: Record<string, unknown> = {
   '/api/improvement-map': { topics: [], tiers: EMPTY_SHEET.tiers, unfiled_flag_count: 0 }
 }
 
+const FLAG = {
+  id: 'kgf_one', text: 'How is anaphylaxis treated first?', topic: 'Anaphylaxis', pile_id: null, status: 'open',
+  created_at: '2026-12-23T10:00:00.000Z', updated_at: '2026-12-23T10:00:00.000Z', addressed_at: null
+}
+
+/** The hosted server's answers to a resident. */
+const RESIDENT: Record<string, unknown> = {
+  '/api/health': { status: 'ok', pilot_enabled: true, tenancy: 'multi', model_mode: 'host' },
+  '/api/pilot/access': { role: 'resident', program: 'Training', access_ends_at: null },
+  '/api/pilot/gaps': { items: [{ flag: FLAG, bundle: 'none' }], more: false },
+  '/api/learning-plan': { title: 'My learning plan', items: [] },
+  '/api/flags': [FLAG],
+  '/api/improvement-map': { topics: [], report_areas: [] },
+  '/api/improvement-map/strengths': { topic_count: 0, specialties: [] },
+  '/api/learning-events': [],
+  '/api/board-scores': [],
+  '/api/arxive': { entries: [{ id: 'kgf_two', topic: 'Sepsis', title: 'Sepsis', specialty_id: null, reviewed_at: FLAG.created_at, review_count: 1 }] },
+  '/api/learner-profile': { preferences: 'Short sentences', podcast_minutes: 5 },
+  '/api/literature/updates': [],
+  '/api/literature/topics': []
+}
+
 afterEach(() => {
   vi.restoreAllMocks()
   document.body.innerHTML = ''
   document.head.innerHTML = ''
 })
 
-describe.skipIf(!existsSync(DOCUMENT))('the in-chat document', () => {
-  it('mounts in a frame and asks the host, not the network, for its data', async () => {
-    const html = readFileSync(DOCUMENT, 'utf8')
-    const script = /<script type="module">([\s\S]*?)<\/script>\s*<\/body>/.exec(html)?.[1]
-    const style = /<style>([\s\S]*?)<\/style>/.exec(html)?.[1]
-    expect(script).toBeTruthy()
-    expect(style).toContain(':root[data-theme="dark"]')
+/** Run the document in a frame. Its host answers from `routes` and keeps what was asked and through which tool. */
+function openDocument(routes: Record<string, unknown>) {
+  const html = readFileSync(DOCUMENT, 'utf8')
+  const script = /<script type="module">([\s\S]*?)<\/script>\s*<\/body>/.exec(html)?.[1]
+  const style = /<style>([\s\S]*?)<\/style>/.exec(html)?.[1]
+  expect(script).toBeTruthy()
+  expect(style).toContain(':root[data-theme="dark"]')
 
-    const requested: { method: string; path: string }[] = []
-    const parent = {
-      postMessage: (message: { id?: number; method: string; params?: { name?: string; arguments?: { method: string; path: string } } }) => {
-        const reply = (result: unknown) =>
-          window.dispatchEvent(
-            new MessageEvent('message', { data: { jsonrpc: '2.0', id: message.id, result }, source: window.parent })
-          )
-        if (message.method === 'ui/initialize') reply({ protocolVersion: '2025-11-21', hostContext: { theme: 'dark' } })
-        if (message.method === 'tools/call') {
-          const args = message.params?.arguments
-          if (args) requested.push({ method: args.method, path: args.path })
-          const path = args?.path.split('?')[0] ?? ''
-          reply({ structuredContent: { ok: true, status: 200, body: ROUTES[path] ?? {} } })
-        }
+  const requested: { method: string; path: string }[] = []
+  const tools: (string | undefined)[] = []
+  const parent = {
+    postMessage: (message: { id?: number; method: string; params?: { name?: string; arguments?: { method: string; path: string } } }) => {
+      const reply = (result: unknown) =>
+        window.dispatchEvent(
+          new MessageEvent('message', { data: { jsonrpc: '2.0', id: message.id, result }, source: window.parent })
+        )
+      if (message.method === 'ui/initialize') reply({ protocolVersion: '2025-11-21', hostContext: { theme: 'dark' } })
+      if (message.method === 'tools/call') {
+        tools.push(message.params?.name)
+        const args = message.params?.arguments
+        if (args) requested.push({ method: args.method, path: args.path })
+        const path = args?.path.split('?')[0] ?? ''
+        reply({ structuredContent: { ok: true, status: 200, body: routes[path] ?? {} } })
       }
     }
-    vi.spyOn(window, 'parent', 'get').mockReturnValue(parent as unknown as Window)
-    const fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
+  }
+  vi.spyOn(window, 'parent', 'get').mockReturnValue(parent as unknown as Window)
+  const fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
 
-    document.body.innerHTML = '<div id="root"></div>'
-    // The bundle is one self-contained module with no import or export left in
-    // it, so it runs as a plain script.
-    expect(script).not.toMatch(/^\s*(import|export)\s/m)
-    new Function(script as string)()
+  document.body.innerHTML = '<div id="root"></div>'
+  // The bundle is one self-contained module with no import or export left in
+  // it, so it runs as a plain script.
+  expect(script).not.toMatch(/^\s*(import|export)\s/m)
+  new Function(script as string)()
+  return { requested, tools, fetchMock }
+}
 
+describe.skipIf(!existsSync(DOCUMENT))('the in-chat document', () => {
+  it('mounts in a frame and asks the host, not the network, for its data', async () => {
+    const { requested, tools, fetchMock } = openDocument(ROUTES)
     await vi.waitFor(() => expect(document.querySelector('.app')).not.toBeNull())
     await vi.waitFor(() => expect(requested.some((r) => r.path === '/api/today')).toBe(true))
     expect(fetchMock).not.toHaveBeenCalled()
@@ -85,6 +114,7 @@ describe.skipIf(!existsSync(DOCUMENT))('the in-chat document', () => {
     const nav = [...document.querySelectorAll('nav a')].map((a) => a.textContent)
     expect(nav).toEqual(['Today', 'Tutor', 'Improvement Map', 'ArXive', 'Settings'])
     for (const call of requested) expect(call.path.startsWith('/api/')).toBe(true)
+    expect(new Set(tools)).toEqual(new Set(['app_request']))
 
     // The Tutor is an active resident view and becomes the current tab.
     window.dispatchEvent(
@@ -95,6 +125,28 @@ describe.skipIf(!existsSync(DOCUMENT))('the in-chat document', () => {
     )
     expect([...document.querySelectorAll('nav a')].map((a) => a.textContent)).toEqual(['Today', 'Tutor', 'Improvement Map', 'ArXive', 'Settings'])
     await vi.waitFor(() => expect(document.querySelector('nav a[aria-current="page"]')?.textContent).toBe('Tutor'))
+    vi.unstubAllGlobals()
+  })
+
+  it('shows a resident of a hosted program the five pages, through app_request alone', async () => {
+    const { requested, tools, fetchMock } = openDocument(RESIDENT)
+    await vi.waitFor(() => expect(document.querySelector('nav a')).not.toBeNull())
+    expect(document.querySelector('.app')!.textContent).toContain('Training · Resident')
+    const pages = { Today: 'My learning plan', Tutor: FLAG.text, 'Improvement Map': 'Everything you have flagged', ArXive: 'Sepsis', Settings: 'What helps you learn' }
+    expect([...document.querySelectorAll('nav a')].map((a) => a.textContent)).toEqual(Object.keys(pages))
+    for (const [page, words] of Object.entries(pages)) {
+      const link = [...document.querySelectorAll<HTMLAnchorElement>('nav a')].find((a) => a.textContent === page)!
+      link.click()
+      await vi.waitFor(() => expect(document.querySelector('main')!.textContent).toContain(words))
+      expect(link.getAttribute('aria-current')).toBe('page')
+      expect(document.querySelector('[role="alert"]')).toBeNull()
+    }
+    for (const path of Object.keys(RESIDENT).filter((path) => !path.startsWith('/api/literature'))) {
+      expect(requested.map((call) => call.path.split('?')[0])).toContain(path)
+    }
+    expect(requested.every((call) => call.method === 'GET')).toBe(true)
+    expect(new Set(tools)).toEqual(new Set(['app_request']))
+    expect(fetchMock).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })
 })

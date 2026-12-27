@@ -1,14 +1,41 @@
-import { useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Mark } from '../components/Mark'
-import { asApiError, type ApiError } from '../lib/api'
-import { inChat } from '../lib/host'
+import { LOGIN_PATH, asApiError, type ApiError } from '../lib/api'
+import { inChat, onToolResult } from '../lib/host'
 import { isLocal, type Access, type Coverage, type Match, type Passage, type Publication } from '../lib/pilot'
-import type { Loaded } from '../lib/useLoad'
+import { useLoad, type Loaded } from '../lib/useLoad'
 
+/** Who can see what a resident writes here. No page hides it from whoever runs the computer it is stored on. */
+export const OWN_RECORDS = 'Saved in your own records on your program’s server. No page shows them to your director, ' +
+  'but the person who runs the server could open them.'
+
+/** True while the sign-in has ended and the page stays open because something on it would be lost. */
+export const SignedOut = createContext(false)
+
+export function SignInAgain() {
+  return <>Your sign-in ended. What you typed is still here.{' '}
+    <a href={LOGIN_PATH} target="_blank" rel="noopener noreferrer">Sign in again</a></>
+}
+
+/** What to say about a failure: the server's own reason, or that it did not answer. Nobody here has a server to look after. */
 export function problem(error: ApiError) {
-  if (error.kind === 'unreachable') return 'Connection lost. Reconnect and check what was saved before trying again.'
-  if (error.status === 403) return 'Your program access is unavailable. Check your enrollment or sign in again.'
-  return error.message
+  if (error.status === 401) return 'Your sign-in ended.'
+  if (error.code && error.status >= 400 && error.status < 500) return error.message
+  return 'Vademecum is not answering right now. Check what was saved, then try again in a few minutes.'
+}
+
+/** True on the hosted desk. Pages it shares with the personal copy choose their words by it. */
+export const Hosted = createContext(false)
+
+export function useProblem() {
+  return useContext(Hosted) ? problem : (error: ApiError) => error.message
+}
+
+/** What went wrong with the last action. The line about an ended sign-in goes once there is a new one. */
+export function Failure({ error }: { error: ApiError }) {
+  const signedOut = useContext(SignedOut)
+  if (error.status === 401 && !signedOut) return null
+  return <p role="alert" className="failure">{error.status === 401 ? <SignInAgain /> : problem(error)}</p>
 }
 
 export function useAction() {
@@ -28,8 +55,28 @@ export function useAction() {
   }
   return {
     busy, run,
-    alert: error && <p role="alert" className="failure">{problem(error)}</p>
+    alert: error && <Failure error={error} />
   }
+}
+
+/** For what cannot be taken back: the second button does it. Not in a chat, where the server refuses it. */
+export function TwoSteps({ first, second, name, busy, run }: {
+  first: string; second: string; name: string; busy: boolean; run: () => void
+}) {
+  const [asked, setAsked] = useState(false)
+  if (inChat()) return null
+  const step = asked ? 'Cancel' : first
+  return <>
+    <button className="button ghost small" aria-label={`${step}: ${name}`} onClick={() => setAsked(!asked)}>{step}</button>
+    {asked && <button className="button small" aria-label={`${second}: ${name}`} disabled={busy} onClick={run}>{second}</button>}
+  </>
+}
+
+/** Where to go on after something opened or was saved. A keyboard or a screen reader starts again from here. */
+export function useFocus<T extends HTMLElement>() {
+  const place = useRef<T>(null)
+  useEffect(() => place.current?.focus(), [])
+  return place
 }
 
 export function Pending({ result, reload }: {
@@ -41,6 +88,51 @@ export function Pending({ result, reload }: {
     <p>{problem(result.error)}</p>
     <button className="button" onClick={reload}>Try again</button>
   </div>
+}
+
+const refused = (error: ApiError) => error.status >= 400 && error.status < 500 && error.status !== 401
+
+/**
+ * Load something and keep it on the page when a later look gets no answer. A refusal takes it away.
+ *
+ * `pending` stands in for a first answer that is missing. Later it only says that a look failed. The
+ * frame says it when the sign-in has ended.
+ */
+export function useKept<T>(load: () => Promise<T>, deps: unknown[] = [], closes = refused) {
+  const { result, reload } = useLoad(load, deps)
+  const last = useRef<T | undefined>(undefined)
+  if (result.state === 'ready') last.current = result.value
+  else if (result.state === 'loading' || closes(result.error)) last.current = undefined
+  const value = last.current
+  const pending = result.state === 'ready' ? null : value === undefined ? <Pending result={result} reload={reload} />
+    : result.state === 'failed' && result.error.status !== 401 && <p role="status" className="failure small">{problem(result.error)}</p>
+  return { value, result, pending, reload }
+}
+
+/** Look again on return and every `ms` while the page can be seen. Not in a chat, where each look is a tool call. */
+export function useLookAgain(look: () => void, ms: number | null) {
+  useEffect(() => {
+    if (ms === null || inChat()) return
+    const again = () => { if (document.visibilityState === 'visible') look() }
+    const timer = window.setInterval(again, ms)
+    window.addEventListener('focus', again)
+    document.addEventListener('visibilitychange', again)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', again)
+      document.removeEventListener('visibilitychange', again)
+    }
+  }, [look, ms])
+}
+
+/** Inside a chat, for what only works in the browser. The tool that opened this card gave the address. */
+export function InBrowser({ children }: { children: ReactNode }) {
+  const [address, setAddress] = useState('')
+  useEffect(() => onToolResult(result => {
+    const found = (result as { in_browser?: unknown } | null)?.in_browser
+    if (typeof found === 'string') setAddress(found)
+  }), [])
+  return <p>{children} {address && <a href={address} target="_blank" rel="noopener noreferrer">{address}</a>}</p>
 }
 
 export function SignOut() {

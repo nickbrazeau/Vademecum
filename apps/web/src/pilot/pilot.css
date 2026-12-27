@@ -19,9 +19,18 @@
     --muted: #acbac7;
   }
 }
+/* The first stop of the Tab key. It is out of sight until it has the focus. */
+.pilot .pilot-skip { position: absolute; top: .5rem; z-index: 2; }
+.pilot .pilot-skip:not(:focus) { transform: translateY(-5rem); }
+/* A lost connection or an ended sign-in has to be seen from the middle of a long page as well. */
+.pilot .pilot-line { position: sticky; top: max(.4rem, env(safe-area-inset-top)); z-index: 1; }
+.pilot .pilot-line .offline { box-shadow: 0 2px 8px #0003; }
+.pilot .update-banner .button { flex: none; }
 .pilot .header-row { flex-wrap: wrap; gap: .5rem 1rem; padding-top: .45rem; }
+.pilot .header-row:last-child { margin-bottom: 1rem; }
 .pilot .brand { letter-spacing: -.035em; font-size: 1.38rem; }
 .pilot .pilot-site { margin-right: auto; color: var(--muted); font: 500 .83rem var(--pilot-ui); }
+.pilot a:not([class]) { color: var(--accent); }
 .pilot .nav { margin: .8rem 0 1.65rem; }
 .pilot .nav :is(a, button) {
   font: 550 .94rem var(--pilot-ui);
@@ -72,7 +81,7 @@
 .pilot .pilot-today { grid-template-areas: 'questions plan' 'papers plan'; grid-template-rows: auto 1fr; }
 .pilot .pilot-today > :first-child { grid-area: questions; }
 .pilot .pilot-today > :nth-child(2) { grid-area: plan; }
-.pilot .pilot-today > :last-child { grid-area: papers; }
+.pilot .pilot-today > :nth-child(3) { grid-area: papers; }
 .pilot .review-topics {
   border: 1px solid var(--accent-line);
   border-radius: .8rem;
@@ -192,3 +201,9 @@
 .pilot .pilot-abbreviations > div { display: flex; gap: .55rem; }
 .pilot .pilot-abbreviations dt { font-weight: 650; min-width: 3.6rem; }
 .pilot .pilot-abbreviations dd { margin: 0; color: var(--muted); }
+
+/* Connecting an assistant. One tap selects the whole address. */
+.pilot .pilot-address { padding: .5rem .7rem; border: 1px solid var(--line); border-radius: .5rem; user-select: all; }
+.pilot .pilot-steps { padding-left: 1.4rem; }
+.pilot .pilot-steps li { margin: .5rem 0; }
+.pilot .pilot-steps ul { padding-left: 1rem; }

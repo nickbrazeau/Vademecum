@@ -7,6 +7,11 @@ export interface Access {
   role: 'resident' | 'director'
   program: string
   access_ends_at: string | null
+  /** A resident whose access has ended may still download and delete their records, and nothing else. */
+  ended: boolean
+  /** Whether this server looks for papers, and whether the program uses the weekly topics. */
+  literature: boolean
+  review_topics: boolean
 }
 
 // How the server marks a text on the way this program does something. The desk shows a tag instead.
@@ -92,7 +97,10 @@ export interface Goal {
   origin: 'program' | 'resident'
   status: 'active' | 'paused' | 'completed'
   description: string
+  due_on: string | null
 }
+/** Only what was changed is sent. An empty date takes the date away. */
+export type GoalChange = Partial<Pick<Goal, 'title' | 'status' | 'description' | 'due_on'>>
 export interface Score {
   id: string
   exam_name: string
@@ -121,6 +129,8 @@ export type Bundle = { status: 'none' | 'needs_check' | 'held' | 'outdated' } | 
   podcast: { minutes: number; script: { speaker: 'A' | 'B'; text: string; beyond?: true }[]; audio: Recording }
 }
 export interface LearnerProfile { preferences: string; podcast_minutes: number }
+/** Where an assistant connects, and the ones this person has let in. */
+export interface Assistants { address: string; items: { id: string; name: string; site: string; last_used: string }[] }
 export interface Proposal {
   id: string
   kind: 'addition' | 'correction'
@@ -188,21 +198,25 @@ export const pilot = {
     send<{ results: ReferenceResult[] }>('/director/reference-check', { examples }),
   plan: () => request<{ title: string; items: Goal[] }>('/learning-plan'),
   addGoal: (title: string) => send<Goal>('/learning-plan/items', { title }),
-  editGoal: (id: string, fields: Partial<Pick<Goal, 'status' | 'title'>>) =>
-    send<Goal>('/learning-plan/items/' + id, fields, 'PATCH'),
+  editGoal: (id: string, fields: GoalChange) => send<Goal>('/learning-plan/items/' + id, fields, 'PATCH'),
+  removeGoal: (id: string) => request<void>('/learning-plan/items/' + id, { method: 'DELETE' }),
   scores: () => request<Score[]>('/board-scores'),
   recordArea: (report: string, topic: string, standing: ReportArea['standing'], line: string) =>
     send('/pilot/report-areas', { report, topic, standing, line }),
   removeArea: (id: string) => request<void>('/pilot/report-areas/' + id, { method: 'DELETE' }),
   score: (data: Omit<Score, 'id'>) => send<Score>('/board-scores', data),
+  removeScore: (id: string) => request<void>('/board-scores/' + id, { method: 'DELETE' }),
   events: () => request<LearningEvent[]>('/learning-events'),
   bundle: (id: string) => request<Bundle>('/flags/' + id + '/bundle'),
   podcast: (id: string) =>
     request<Blob>('/flags/' + id + '/bundle/podcast', { headers: { Accept: 'audio/mpeg' } }, (response) => response.blob()),
-  clearGap: (id: string) => send<{ cleared: boolean }>('/flags/' + id + '/clear', {}),
+  /** The receipt. It has no date when there was no finished bundle to read. */
+  clearGap: (id: string) => send<{ reviewed_at: string | null }>('/flags/' + id + '/clear', {}),
   profile: () => request<LearnerProfile>('/learner-profile'),
   saveProfile: (preferences: string, podcast_minutes: number) =>
     send<LearnerProfile>('/learner-profile', { preferences, podcast_minutes }, 'PUT'),
+  assistants: () => request<Assistants>('/assistants'),
+  endAssistant: (id: string) => request<void>('/assistants/' + id, { method: 'DELETE' }),
   proposals: () => request<Proposals>('/director/proposals'),
   decideProposal: (id: string, action: 'stage' | 'dismiss') => send('/director/proposals/' + id, { action }),
   exportRecords: () => request<unknown>('/workspace/export'),

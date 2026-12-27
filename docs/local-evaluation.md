@@ -19,7 +19,7 @@ From the Vademecum checkout on `ParallelProcessV2`, run this in an interactive t
 - [ ] **01 · Both** — Open the printed URL in two separate browser profiles. Use the temporary passphrases for `resident` and `north-director`. Both show **North Teaching Program** with the correct role.
 - [ ] **02 · Resident** — The tabs are **Today**, **Tutor**, **Improvement Map**, **ArXive**, **Settings**, in that order. No source administration or personal encyclopedia appears.
 - [ ] **03 · Director** — Only **Sources**, **Curriculum coverage** and **New material** appear in the navigation. There is no resident plan, score history or **Flag a gap** control.
-- [ ] **04 · Resident** — On **Today**, confirm **Prepare for journal club**, three program objectives and the three open questions below. The practice session builds one sample bundle through the same requests an assistant makes. No assistant is connected, so the other two flags stay without one.
+- [ ] **04 · Resident** — On **Today**, confirm **Prepare for journal club**, three entries under **Program objectives** and the three open questions below. The practice session builds one sample bundle through the same requests an assistant makes. No assistant is connected, so the other two flags stay without one.
 
 | Open question | Expected at sign-in |
 | --- | --- |
@@ -55,20 +55,20 @@ pbcopy < docs/pilot-reference-questions.tsv
 
 ### Optional topic exercise in the disposable demo
 
-- [ ] **T1 · Resident** — On **Today**, open **See what other learners are reviewing**. No real topics should appear with one resident. Viewing shares nothing.
+- [ ] **T1 · Resident** — On **Today**, open **See what other learners are reviewing**. The demo turns this panel on. A real server leaves it off until the program has approved it. No real topics should appear with one resident. Viewing shares nothing.
 - [ ] **T2 · Resident** — Select **Try a fictional example → Surprise me → Draft my question**. The chosen topic starts an unsaved question. Press Escape. All three original flags remain unchanged.
 - [ ] **T3 · Resident** — Clearing the gap in step 10 enables an optional contribution. **Share my topic** stays disabled until you pick a broad topic. Select **Evidence appraisal** and share it. Reload and reopen the panel. No topic appears in the live results and there is no second contribution button.
 - [ ] **T4 · Both** — Check **How group privacy works**. The weekly topic list requires 12 distinct participants, five choosing the topic and five choosing something else. The previous week's results first appear on Tuesday in UTC. There are no rankings, counts by topic, names or individual questions. The director has no topic panel.
 
 ## 3. Check learner control and privacy
 
-- [ ] **12 · Resident** — On **Today**, add the personal goal `Outline a seminar`, edit it and mark it complete. Reload. It appears under **Completed goals**. Program objectives have no edit button and the open question count stays at three.
+- [ ] **12 · Resident** — On **Today**, add the personal goal `Outline a seminar`. Choose **Edit**, give it a note and a date and save. Both appear below the goal. Mark it complete and reload. It appears under **Completed goals**. Program objectives cannot be edited or removed and the open question count stays at three.
 - [ ] **13 · Resident** — Select **Flag a gap**, enter `Private test question`, leave **Topic** blank and save. In **Improvement Map**, **Everything you have flagged** comes first and lists all four flags after a reload.
 - [ ] **14 · Resident** — Under **Report areas → Add an area from a report**, enter `Mock exam`, `Methods below benchmark`, `Methods` and **Below the mark**. Choose **Add report area**. **Methods** appears in **Improvement Finder** without creating a fifth flag.
-- [ ] **15 · Resident** — Under **Board score history → Record an exam result**, save `Sample exam` with score `88`. History updates. Flag count and Finder standings stay the same. Board questions and flashcards serve only as reinforcement.
+- [ ] **15 · Resident** — Under **Board score history → Record an exam result**, save `Sample exam` with score `88`. History updates. **Remove** asks a second time, so choose **Cancel**. Flag count and Finder standings stay the same.
 - [ ] **16 · Director** — Reload both director tabs. Check that the private question, personal goal, report and score are absent. **Stop and log a blocker if any resident record appears.**
-- [ ] **17 · Resident** — In **Settings**, write a line under **How you learn**, set the podcast length to 8 and choose **Save preferences**. Then toggle **Practice guidelines first**, change a subspecialty and change a case series. Select **Save case preferences**. Reload and verify all choices persist. Live PubMed checks are disabled in the demo.
-- [ ] **18 · Resident** — Open **Tutor**. **Prediction journal** has no bundle and no search box. Open **Recall before feedback** and leave the bundle on screen.
+- [ ] **17 · Resident** — In **Settings**, write a line under **How you learn**, set the podcast length to 8 and choose **Save preferences**. Reload and verify that both persist. The demo looks for no papers, so **Settings** and **Today** show nothing about literature. A server that does look for papers shows it in both places. **Your assistant** shows how a resident connects one. The demo's address works only on this computer, so no assistant can be connected to it.
+- [ ] **18 · Resident** — Open **Tutor**. **Prediction journal** has no bundle and no search box. Choose **Clear this gap**. The **Improvement Map** opens and says that the gap had no study bundle. Choose **Reopen**. Then open **Recall before feedback** and leave the bundle on screen.
 - [ ] **19 · Both** — Choose **Sources → North teaching seminar → Put on hold** as director. In the resident window, choose **Check for a study bundle**. It must read **A source changed** and show no bundle text. **Today** tags the flag **Bundle needs rebuilding**.
 
 ## 4. Check usability and finish safely

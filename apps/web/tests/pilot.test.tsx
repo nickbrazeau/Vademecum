@@ -28,7 +28,9 @@ function hosted(role?: 'resident' | 'director', extra: Record<string, unknown> =
     if (!access && path !== '/api/health' && new Headers(init.headers).get('X-Vademecum-View') !== 'test-view') {
       return new Response('{}', { status: 403 })
     }
-    if (access && !role) return new Response('{}', { status: 403 })
+    if (access && !role) {
+      return new Response(JSON.stringify({ error: { code: 'not_enrolled', message: 'Your program has not let you in yet.' } }), { status: 403 })
+    }
     return new Response(JSON.stringify(data[path] ?? {}), {
       status: path in data ? 200 : 404,
       headers: access ? { 'X-Vademecum-View': 'test-view' } : {}
@@ -41,7 +43,7 @@ it('withholds the workspace until operator enrollment, even for bookmarked compa
   window.history.pushState({}, '', '/encyclopedia')
   const paths = hosted()
   render(<App />)
-  expect(await screen.findByRole('heading', { name: 'Program access required' })).toBeVisible()
+  expect(await screen.findByText('Your program has not let you in yet.')).toBeVisible()
   expect(paths).toEqual(['/api/health', '/api/pilot/access'])
   expect(screen.queryByRole('navigation')).toBeNull()
 })
@@ -101,6 +103,7 @@ it('accepts the rehearsal spreadsheet and requires an explicit no-match expectat
 it('only fetches the group list on request and draws an unsaved private question', async () => {
   window.history.pushState({}, '', '/')
   const paths = hosted('resident', {
+    '/api/pilot/access': { role: 'resident', program: 'Training', access_ends_at: null, review_topics: true },
     '/api/pilot/review-topics': { topics: ['Cardiology', 'Geriatrics'], choices: [], demo: false, shared: false }
   })
   const user = userEvent.setup()
@@ -199,7 +202,7 @@ it('shows a checked bundle with its label, its sources and what comes from the a
   const paths = hosted('resident', {
     '/api/pilot/gaps?page=0': { items: [{ flag: gap, available: false, bundle: 'ready' }], more: false },
     '/api/flags/kgf_one/bundle': ready,
-    '/api/flags/kgf_one/clear': { cleared: true }
+    '/api/flags/kgf_one/clear': { id: 'evt_one', reviewed_at: '2026-12-23T11:00:00.000Z', cleared: true }
   })
   const user = userEvent.setup()
   render(<App />)
@@ -221,8 +224,9 @@ it('shows a checked bundle with its label, its sources and what comes from the a
   expect(screen.getByText('intramuscular')).toBeVisible()
   expect(screen.queryByText(/verified|approved/i)).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Clear this gap' }))
-  expect(await screen.findByText(/Gap cleared/)).toBeVisible()
+  expect(await screen.findByText('Gap cleared. Topics appear here once all their flags are cleared.')).toBeVisible()
   expect(paths).toContain('/api/flags/kgf_one/clear')
+  expect(paths).toContain('/api/arxive')
   expect(paths.some(p => /\/study|\/reviews|director/.test(p))).toBe(false)
 })
 

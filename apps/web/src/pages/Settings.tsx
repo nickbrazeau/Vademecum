@@ -2,10 +2,10 @@
 
 import { LiteratureSettings } from '../components/LiteratureSettings'
 import { HubSettings } from './CaseSeries'
-export function Settings({ hosted = false }: { hosted?: boolean }) {
+export function Settings() {
   return (
     <div className="stack">
-      <LiteratureSettings onChecked={() => undefined} hosted={hosted} />
+      <LiteratureSettings onChecked={() => undefined} />
       <HubSettings onChanged={() => undefined} />
     </div>
   )

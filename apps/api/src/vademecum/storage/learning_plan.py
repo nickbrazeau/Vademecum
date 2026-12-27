@@ -136,6 +136,7 @@ def create_item(connection: sqlite3.Connection, *, plan_id: str, title: str, des
 
 
 def update_item(connection: sqlite3.Connection, item_id: str, *, title: str | None, description: str | None, status: str | None, due_on: str | None) -> PlanItem:
+    """Change what was given. None leaves a field as it is, and an empty date takes the date away."""
     current = connection.execute("SELECT * FROM resident_plan_items WHERE id = ?", (item_id,)).fetchone()
     if current is None:
         raise NotFoundError("learning plan item", item_id)
@@ -145,9 +146,17 @@ def update_item(connection: sqlite3.Connection, item_id: str, *, title: str | No
         tx.execute(
             "UPDATE resident_plan_items SET title = ?, description = ?, status = ?, due_on = ?, updated_at = ? WHERE id = ?",
             (current["title"] if title is None else title, current["description"] if description is None else description,
-             current["status"] if status is None else status, current["due_on"] if due_on is None else due_on, utc_now(), item_id),
+             current["status"] if status is None else status, current["due_on"] if due_on is None else due_on or None, utc_now(), item_id),
         )
     return _item(connection.execute("SELECT * FROM resident_plan_items WHERE id = ?", (item_id,)).fetchone())
+
+
+def delete_item(connection: sqlite3.Connection, item_id: str) -> None:
+    """Only a goal of the resident's own. What the program requires stays."""
+    with transaction(connection) as tx:
+        cursor = tx.execute("DELETE FROM resident_plan_items WHERE id = ? AND origin = 'resident'", (item_id,))
+    if cursor.rowcount == 0:
+        raise NotFoundError("learning plan item", item_id)
 
 
 def start_session(connection: sqlite3.Connection, *, flag_id: str, mode: str, ttl_minutes: int = 30) -> GapSession:
@@ -235,3 +244,10 @@ def add_board_score(connection: sqlite3.Connection, *, exam_name: str, score_val
 
 def list_board_scores(connection: sqlite3.Connection) -> list[BoardScore]:
     return [BoardScore(**dict(row)) for row in connection.execute("SELECT * FROM board_scores ORDER BY taken_on DESC, created_at DESC").fetchall()]
+
+
+def delete_board_score(connection: sqlite3.Connection, score_id: str) -> None:
+    with transaction(connection) as tx:
+        cursor = tx.execute("DELETE FROM board_scores WHERE id = ?", (score_id,))
+    if cursor.rowcount == 0:
+        raise NotFoundError("exam score", score_id)

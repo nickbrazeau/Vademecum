@@ -30,6 +30,11 @@ async def test_the_app_document_is_complete_as_served(mcp_client: Client) -> Non
             # Launching the Socratic tutor (ADR 0028): links the owner taps, carrying a fixed prompt.
             "https://chatgpt.com/?q=",
             "https://claude.ai/new?q=",
+            # How to connect an assistant: the makers' own pages, linked in the browser desk's settings.
+            "https://claude.ai/customize/connectors",
+            "https://support.claude.com/en/articles/11175166-",
+            "https://chatgpt.com/plugins",
+            "https://help.openai.com/en/articles/12584461-",
         )
     for address in set(re.findall(r"https?://[^\"'\s)<`]+", html)):
         assert address.startswith(harmless), address
@@ -117,3 +122,17 @@ def test_the_allowlist_has_no_removal_and_no_transmission_outside_the_named_rout
     assert not allowed("GET", "/api/flags/../workspace")
     assert not allowed("GET", "/api/piles/x/y/z")
     assert not allowed("DELETE", "/api/flags/x")
+
+
+def test_the_hosted_card_reaches_nothing_that_is_kept_for_the_browser() -> None:
+    assert allowed("GET", "/api/pilot/gaps?page=0", pilot=True)
+    for method, path in (
+        ("DELETE", "/api/flags/x"), ("DELETE", "/api/learning-plan/items/x"), ("DELETE", "/api/board-scores/x"),
+        ("POST", "/api/pilot/report-areas"), ("DELETE", "/api/pilot/report-areas/x"), ("DELETE", "/api/literature/topics/x"),
+        ("GET", "/api/flags/x/bundle/podcast"), ("GET", "/api/workspace/export"), ("DELETE", "/api/workspace"),
+        ("GET", "/api/assistants"), ("DELETE", "/api/assistants/x"), ("GET", "/api/director/sources"),
+        # The hosted desk shows neither the weekly topics in a chat nor the case series anywhere.
+        ("GET", "/api/pilot/review-topics"), ("GET", "/api/cases/settings"), ("PUT", "/api/cases/settings"),
+        ("GET", "/api/pilot/gaps?page=0&status=open"), ("GET", "/api/flags/../workspace"),
+    ):
+        assert not allowed(method, path, pilot=True), (method, path)

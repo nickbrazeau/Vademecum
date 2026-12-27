@@ -7,14 +7,14 @@ import sqlite3
 from collections.abc import AsyncIterator
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi import Query as Param
 from fastapi.responses import JSONResponse
 from pydantic import StrictBool, StringConstraints, field_validator
 
 from .. import review_topics
 from ..db import transaction
-from ..storage import flags, maintenance, reports, reviews
+from ..storage import flags, learning_plan, maintenance, reports, reviews
 from ..storage.membership import Membership
 from ..storage.sources import ConflictError
 from ..tenancy import Workspace as Folder
@@ -32,10 +32,11 @@ from . import (
 from .deps import (
     get_common_connection,
     get_connection,
-    get_membership,
+    get_own_access,
     get_site_id,
     get_workspace,
     require_desk,
+    require_own_records,
     require_resident,
 )
 from .schemas import Flag, Strict, Title
@@ -48,11 +49,17 @@ Site = Annotated[str, Depends(get_site_id)]
 
 
 @access.get("/pilot/access")
-def access_profile(member: Annotated[Membership, Depends(get_membership)]) -> dict:
-    return {"role": member.role, "program": member.site_name, "access_ends_at": member.access_ends_at}
+def access_profile(request: Request, member: Annotated[Membership, Depends(get_own_access)]) -> dict:
+    """Who this person is here, and which optional parts of the desk work on this server."""
+    settings = request.app.state.settings
+    return {
+        "role": member.role, "program": member.site_name, "access_ends_at": member.access_ends_at,
+        "ended": member.standing == "ended",
+        "literature": settings.literature_enabled, "review_topics": settings.review_topics_enabled,
+    }
 
 
-@resident.get("/workspace/export", dependencies=[Depends(require_desk)])
+@access.get("/workspace/export", dependencies=[Depends(require_own_records)])
 def export_workspace(connection: Workspace) -> JSONResponse:
     """A direct download for the resident. No export file is left on the server."""
     # A review and its flag must come from the same snapshot, even with another tab open.
@@ -85,6 +92,18 @@ def remove_area(report_id: str, connection: Workspace) -> None:
     reports.delete_report(connection, report_id)
 
 
+@resident.delete("/learning-plan/items/{item_id}", status_code=204, dependencies=[Depends(require_desk)])
+def remove_goal(item_id: str, connection: Workspace) -> None:
+    if item_id.startswith("obj_"):
+        raise ConflictError("program_item", "Only the program can remove a required objective.")
+    learning_plan.delete_item(connection, item_id)
+
+
+@resident.delete("/board-scores/{score_id}", status_code=204, dependencies=[Depends(require_desk)])
+def remove_score(score_id: str, connection: Workspace) -> None:
+    learning_plan.delete_board_score(connection, score_id)
+
+
 class GapAvailability(Strict):
     flag: Flag
     bundle: Literal["none", "needs_check", "held", "outdated", "ready"]
@@ -106,7 +125,12 @@ class TopicChoice(Strict):
         return value
 
 
-@resident.get("/pilot/review-topics", dependencies=[Depends(require_desk)])
+def require_review_topics(request: Request) -> None:
+    if not request.app.state.settings.review_topics_enabled:
+        raise HTTPException(404, "Your program does not use the weekly topics.")
+
+
+@resident.get("/pilot/review-topics", dependencies=[Depends(require_desk), Depends(require_review_topics)])
 def topic_board(
     request: Request, connection: Workspace, site: Site,
 ) -> dict:
@@ -120,7 +144,7 @@ def topic_board(
     }
 
 
-@resident.post("/pilot/review-topics", dependencies=[Depends(require_desk)], status_code=204)
+@resident.post("/pilot/review-topics", dependencies=[Depends(require_desk), Depends(require_review_topics)], status_code=204)
 def share_topic(
     payload: TopicChoice, request: Request, connection: Workspace,
     site: Site,
@@ -170,7 +194,11 @@ def install(app: FastAPI) -> None:
     app.include_router(routes_bundles.resident, prefix="/api", dependencies=[Depends(tidy_recordings)])
     app.include_router(routes_bundles.reviewer, prefix="/api")
     app.include_router(routes_bundles.director, prefix="/api")
-    app.include_router(routes_workspace.router, prefix="/api", dependencies=[Depends(require_resident), Depends(require_desk)])
+    # Residents can still delete their records after their access has ended.
+    for method, checks in (("GET", (require_resident, require_desk)), ("DELETE", (require_own_records,))):
+        part = APIRouter()
+        part.routes.extend(route for route in routes_workspace.router.routes if method in route.methods)
+        app.include_router(part, prefix="/api", dependencies=[Depends(check) for check in checks])
     # The compatibility search route must not exist in the hosted profile.
     learning = APIRouter()
     learning.routes.extend(r for r in routes_learning.router.routes if r.path != "/knowledge/search")

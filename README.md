@@ -48,10 +48,11 @@ the hosted director desk.
 
 **Resident desk** — Today, Tutor, Improvement Map, ArXive and Settings.
 Read the study bundle for a gap or keep the question open. Cleared
-topics appear in ArXive. Settings covers how you learn, podcast length, literature,
-subspecialties and case preferences. Personal exam scores and reading outcomes
-stay separate from the flags and report areas that guide the map.
-Today offers an optional weekly view of broad topics chosen by other residents.
+topics appear in ArXive. Settings covers connecting an assistant, how you learn and
+the podcast length, and literature topics where the server looks for papers.
+Personal exam scores and reading outcomes stay separate from the flags and report
+areas that guide the map. Once the program has approved it, Today offers an
+optional weekly view of broad topics chosen by other residents.
 The [group privacy rules](docs/adr/0043-director-library-and-review-topics.md)
 exclude private questions and individual activity. Participation is optional.
 

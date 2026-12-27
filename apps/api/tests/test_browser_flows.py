@@ -454,6 +454,8 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
     import json
 
     from scripts.pilot_demo import hosted, populate
+    from vademecum.db import COMMON_DATABASE_FILENAME, connect
+    from vademecum.storage import membership
 
     errors: list[str] = []
     blocked: list[str] = []
@@ -476,11 +478,17 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             tab.on("pageerror", lambda error: errors.append(str(error)))
             tab.on("console", lambda line: errors.append(line.text) if "Content Security Policy" in line.text else None)
             tab.goto(demo.url + "/login")
+            enter(tab, account)
+            return tab
+
+        def enter(tab, account):
             tab.get_by_label("Handle", exact=True).fill(account.handle)
             tab.get_by_label("Passphrase", exact=True).fill(account.passphrase)
             tab.get_by_role("button", name="Sign in", exact=True).click()
             expect(tab.get_by_role("navigation")).to_be_visible()
-            return tab
+
+        def look_again(tab):
+            tab.evaluate("() => window.dispatchEvent(new Event('focus'))")
 
         def button(tab, label):
             return tab.get_by_role("button", name=label, exact=True)
@@ -497,8 +505,77 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(resident.get_by_text("No study bundle yet", exact=True)).to_have_count(2)
             expect(resident.get_by_text("Study bundle ready", exact=True)).to_have_count(1)
             expect(resident.get_by_text("Study note available")).to_have_count(0)
+            # Nothing that this server does not do. A phone has no use for a hint about its keys.
+            expect(resident.get_by_role("heading", name="Literature")).to_have_count(0)
+            expect(resident.locator(".flag-button kbd")).to_be_visible(visible=width > 600)
             _no_overflow(resident)
             resident.screenshot(path=str(tmp_path / "pilot-today.png"), full_page=True)
+            resident.keyboard.press("Tab")
+            expect(resident.get_by_role("link", name="Skip to content")).to_be_focused()
+            resident.keyboard.press("Enter")
+            resident.keyboard.press("Tab")
+            assert resident.evaluate("() => document.querySelector('main').contains(document.activeElement)")
+            button(resident, "How to connect it").click()
+            expect(resident.get_by_text(demo.url + "/mcp", exact=True)).to_be_visible()
+            nav.get_by_text("Today").click()
+
+            # A goal with its note and date, the program's objectives folded below, and one goal removed in two steps.
+            button(resident, "Edit goal: Prepare for journal club").click()
+            resident.get_by_label("Note (optional)").fill("Read the methods first")
+            resident.get_by_label("Goal date (optional)").fill("2027-03-03")
+            button(resident, "Save goal").click()
+            expect(resident.get_by_text("Read the methods first", exact=True)).to_be_visible()
+            expect(resident.get_by_text("By 3 March 2027", exact=True)).to_be_visible()
+            expect(resident.get_by_text("Keep a prediction record")).not_to_be_visible()
+            resident.get_by_text("Program objectives", exact=True).click()
+            expect(resident.get_by_text("Keep a prediction record")).to_be_visible()
+            resident.get_by_label("Personal goal").fill("Outline a seminar")
+            button(resident, "Add goal").click()
+            button(resident, "Remove: Outline a seminar").click()
+            _no_overflow(resident)
+            button(resident, "Delete goal: Outline a seminar").click()
+            expect(resident.get_by_text("Outline a seminar", exact=True)).to_have_count(0)
+
+            # A dead spot in the building costs no words, and neither does a sign-in that ends.
+            button(resident, "Flag a gap").click()
+            box = resident.get_by_role("dialog")
+            box.get_by_label("What were you unsure about?").fill("Private test question")
+            assert resident.evaluate("() => Object.keys(localStorage)") == []
+            resident.context.set_offline(True)
+            button(box, "Save flag").click()
+            expect(box.get_by_role("alert")).to_have_text(
+                "Vademecum is not answering right now. Check what was saved, then try again in a few minutes.")
+            lost = resident.get_by_text("You’re offline. Everything on this page stays here. Reconnect to save your work.")
+            resident.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
+            expect(lost).to_be_in_viewport()
+            expect(box.get_by_label("What were you unsure about?")).to_have_value("Private test question")
+            resident.context.set_offline(False)
+            expect(lost).to_have_count(0)
+            resident.context.clear_cookies()
+            button(box, "Save flag").click()
+            expect(box.get_by_role("alert")).to_contain_text("Your sign-in ended. What you typed is still here.")
+            with resident.context.expect_page() as opened:
+                box.get_by_role("link", name="Sign in again").click()
+            enter(opened.value, student)
+            opened.value.close()
+            look_again(resident)
+            expect(box.get_by_role("alert")).to_have_count(0)
+            button(box, "Save flag").click()
+            expect(resident.get_by_role("heading", name="Your question")).to_be_focused()
+            expect(resident.get_by_text("Private test question", exact=True)).to_be_visible()
+            expect(director.get_by_text("Private test question", exact=True)).to_have_count(0)
+
+            # A gap without a bundle is cleared, too, and stays where it can be opened again.
+            nav.get_by_text("Today").click()
+            button(resident, "Prediction journal").click()
+            expect(resident.get_by_role("heading", name="No study bundle yet")).to_be_visible()
+            button(resident, "Clear this gap").click()
+            expect(resident.get_by_text("Gap cleared. It had no study bundle. You can reopen it here.", exact=True)).to_be_focused()
+            expect(resident.get_by_role("heading", name="Improvement Map")).to_be_visible()
+            _no_overflow(resident)
+            button(resident, "Reopen: Prediction journal").click()
+            expect(resident.get_by_role("heading", name="Study habits")).to_be_focused()
+            nav.get_by_text("Today").click()
             topics = "See what other learners are reviewing"
             expect(button(director, topics)).to_have_count(0)
             button(resident, topics).click()
@@ -508,9 +585,9 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             button(resident, "Surprise me").click()
             _no_overflow(resident)
             button(resident, "Draft my question").click()
-            expect(resident.get_by_label("What were you unsure about?")).not_to_have_value("")
+            expect(box.get_by_label("What were you unsure about?")).not_to_have_value("")
             resident.keyboard.press("Escape")
-            expect(resident.get_by_role("dialog")).not_to_be_visible()
+            expect(box).to_have_count(0)
             button(resident, topics).click()
             button(resident, "Comparison group").click()
             expect(resident.get_by_role("heading", name="No study bundle yet")).to_be_visible()
@@ -628,7 +705,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(resident.get_by_text("Gap cleared.", exact=False)).to_be_visible()
             expect(resident.get_by_text("Trial design", exact=True)).to_be_visible()
             expect(resident.locator(".arxive-list")).to_contain_text("1 review")
-            button(resident, "Reopen question").click()
+            button(resident, "Reopen question: Trial design").click()
             expect(resident.get_by_text(study, exact=True)).to_be_visible()
 
             # A director's hold reaches a bundle the resident has already been shown.
@@ -664,16 +741,10 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(resident.get_by_text("Sample exam", exact=True)).to_be_visible()
 
             nav.get_by_text("Settings").click()
-            for label in ("Literature settings", "Case series", "Subspecialties to watch"):
-                expect(resident.get_by_text(label, exact=True)).to_be_visible()
-            expect(resident.get_by_text("Add a source")).to_have_count(0)
+            expect(resident.get_by_role("heading", name="How you learn")).to_be_visible()
+            for label in ("Literature settings", "Case series", "Subspecialties to watch", "Add a source"):
+                expect(resident.get_by_text(label, exact=True)).to_have_count(0)
             _no_overflow(resident)
-            button(resident, "Flag a gap").click()
-            resident.get_by_label("What were you unsure about?").fill("Private test question")
-            assert resident.evaluate("() => Object.keys(localStorage)") == []
-            button(resident, "Save flag").click()
-            expect(resident.get_by_text("Private test question", exact=True)).to_be_visible()
-            expect(director.get_by_text("Private test question", exact=True)).to_have_count(0)
             resident.get_by_text("Export or delete my records").click()
             with resident.expect_download() as downloaded:
                 resident.get_by_text("Download JSON").click()
@@ -690,10 +761,35 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(resident.get_by_role("heading", name="Sign in to Vademecum")).to_be_visible()
             button(director, "Sources").click()
             expect(button(director, "Methods handout")).to_be_visible()
+
+            # The page of someone whose access has ended offers their records and nothing else.
+            leaver = sign_in(demo.enroll("north", "leaver"))
+            button(leaver, "Write a question").click()
+            leaver.get_by_role("dialog").get_by_label("What were you unsure about?").fill("Last question")
+            button(leaver, "Save flag").click()
+            expect(leaver.get_by_role("heading", name="Your question")).to_be_focused()
+            account = next(person.id for person in demo.store.list_learners() if person.handle == "leaver")
+            with closing(connect(demo.root / COMMON_DATABASE_FILENAME)) as db:
+                membership.set_status(db, site_id="north", account=account, status="graduated")
+            look_again(leaver)
+            expect(leaver.get_by_text("Your access has ended. You can still download or delete your records.", exact=True)).to_be_visible()
+            for gone in (leaver.get_by_role("navigation"), leaver.get_by_text("Last question"), button(leaver, "Flag a gap")):
+                expect(gone).to_have_count(0)
+            _no_overflow(leaver)
+            leaver.screenshot(path=str(tmp_path / "pilot-ended.png"), full_page=True)
+            leaver.reload()
+            with leaver.expect_download() as downloaded:
+                leaver.get_by_text("Download JSON").click()
+            flags = json.loads(downloaded.value.path().read_text())["tables"]["knowledge_gap_flags"]
+            assert [flag["text"] for flag in flags] == ["Last question"]
+            leaver.get_by_text("Delete my workspace", exact=True).click()
+            leaver.get_by_label("Type “delete everything” to confirm").fill("delete everything")
+            button(leaver, "Permanently delete my records").click()
+            expect(leaver.get_by_role("heading", name="Sign in to Vademecum")).to_be_visible()
             assert blocked == [] and errors == []
         finally:
-            resident.context.close()
-            director.context.close()
+            for context in browser.contexts:
+                context.close()
     assert not demo.root.exists()
 
 

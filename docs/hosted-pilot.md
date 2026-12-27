@@ -33,9 +33,9 @@ The launcher checks the local Python environment, builds the desk and starts the
 
 No assistant is connected to the practice session, so only the sample flag has a bundle. Building one for another flag, and the second assistant's review of new material, need an assistant signed in to a staging instance.
 
-The demo has no live PubMed access. It uses the real invitation store, two application servers, the real database migrations and the same browser assets as the hosted desk. It never uses your configured records directory. The original `./scripts/dev.sh` still runs the compatibility workspace.
+The demo has no live PubMed access, so the resident's desk shows nothing about literature. It uses the real invitation store, two application servers, the real database migrations and the same browser assets as the hosted desk. It never uses your configured records directory. The original `./scripts/dev.sh` still runs the compatibility workspace.
 
-The **See what other learners are reviewing** panel is optional. Try its labelled fictional example in the demo. A resident can choose one broad topic after recording a review. The [weekly release policy](adr/0043-director-library-and-review-topics.md) keeps participation in one process, discards it on restart and withholds small groups. Assess disclosure risk and obtain program approval before using the panel with real residents.
+The **See what other learners are reviewing** panel is optional. The demo turns it on. A hosted server leaves it off until `VADEMECUM_REVIEW_TOPICS_ENABLED=true` is set. Try its labelled fictional example in the demo. A resident can choose one broad topic after recording a review. The [weekly release policy](adr/0043-director-library-and-review-topics.md) keeps participation in one process, discards it on restart and withholds small groups. Assess disclosure risk and obtain program approval before using the panel with real residents.
 
 ## Delivery plan and current scope
 
@@ -118,7 +118,7 @@ Generate one short-lived invitation per person. Deliver codes through an approve
 "$python_bin" -m vademecum.pilot --site north remove --handle resident-demo
 ```
 
-Suspension and graduation deny subsequent record access and revoke that member's existing tokens. Date expiry is checked on each request. Offer a personal export before ending access. Expiry does not delete records. Establish retention, deletion of backup copies, recovery and post-graduation export procedures before onboarding. A role or site transfer requires a separate reviewed procedure.
+Suspension and graduation deny subsequent record access and revoke that member's existing tokens. Date expiry is checked on each request. A resident who has graduated or whose last day has passed can still sign in to the browser desk to download or delete their records, and nothing else. A suspended account and every account of a suspended site are refused everywhere. Expiry does not delete records. Establish retention, deletion of backup copies, recovery and post-graduation export procedures before onboarding. A role or site transfer requires a separate reviewed procedure.
 
 `remove` deletes everything of one person for good. Stop the API, the gateway and any backup first. It ends the enrollment and keeps it as a graduated one, removes the workspace without opening it, and deletes the sign-in with its passkeys, codes and sessions. An interrupted removal is completed by running it again. A removal, and a deletion by the resident, leave a mark in the directory's `deleted` folder with the account identifier and the time. Never clear that folder, because a restore needs the marks.
 

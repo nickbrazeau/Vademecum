@@ -12,6 +12,7 @@ import { momentLabel } from '../lib/format'
 import { inChat } from '../lib/host'
 import type { CheckReport, LiteratureSettings as Settings, Topic } from '../lib/types'
 import { useLoad } from '../lib/useLoad'
+import { useProblem } from '../pilot/shared'
 import { LITERATURE_DISCLOSURE, TransmissionDisclosure } from './TransmissionDisclosure'
 import { Unavailable } from './Unavailable'
 import { PhiWarning } from './PhiWarning'
@@ -20,6 +21,7 @@ import { Switch } from './Switch'
 function TopicRow({ topic, onChanged }: { topic: Topic; onChanged: () => void }) {
   const [failure, setFailure] = useState<ApiError | null>(null)
   const [busy, setBusy] = useState(false)
+  const problem = useProblem()
 
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true)
@@ -55,6 +57,7 @@ function TopicRow({ topic, onChanged }: { topic: Topic; onChanged: () => void })
           type="button"
           className="button ghost small"
           disabled={busy}
+          aria-label={`${topic.enabled ? 'Stop watching' : 'Watch again'}: ${topic.label}`}
           onClick={() =>
             void act(() => api.updateLiteratureTopic(topic.id, { enabled: !topic.enabled }))
           }
@@ -65,6 +68,7 @@ function TopicRow({ topic, onChanged }: { topic: Topic; onChanged: () => void })
           type="button"
           className="button ghost small"
           disabled={busy}
+          aria-label={`Delete: ${topic.label}`}
           onClick={() => void act(() => api.deleteLiteratureTopic(topic.id))}
         >
           Delete
@@ -72,7 +76,7 @@ function TopicRow({ topic, onChanged }: { topic: Topic; onChanged: () => void })
       </div>
       {failure ? (
         <p className="failure" role="alert">
-          {failure.message} Refresh to confirm this topic’s state before retrying.
+          {problem(failure)} Refresh to confirm this topic’s state before retrying.
         </p>
       ) : null}
     </li>
@@ -145,6 +149,7 @@ export function LiteratureSettings({ onChecked, hosted = false }: { onChecked: (
   const [failure, setFailure] = useState<ApiError | null>(null)
   const [report, setReport] = useState<CheckReport | null>(null)
   const [action, setAction] = useState('')
+  const problem = useProblem()
 
   const refresh = () => setToken((value) => value + 1)
 
@@ -370,7 +375,7 @@ export function LiteratureSettings({ onChecked, hosted = false }: { onChecked: (
 
       {failure ? (
         <p className="failure" role="alert">
-          {failure.message}
+          {problem(failure)}
         </p>
       ) : null}
 

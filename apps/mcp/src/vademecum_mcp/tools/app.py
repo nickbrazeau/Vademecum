@@ -136,6 +136,7 @@ _COMPILED = [(method, re.compile(pattern + r"\Z")) for method, pattern in ALLOWE
 
 # The hosted app has its own positive list. No legacy page, source management,
 # export, deletion, enrollment, sync or upload operation can cross this boundary.
+# hostedDesk.test.tsx reads it and fails if the desk in a chat asks for more, or for less.
 PILOT_ALLOWED = (
     ("GET", r"/api/(?:health|pilot/access|learning-plan|flags|arxive|learning-events|board-scores)"),
     ("GET", r"/api/pilot/gaps\?page=[0-9]{1,6}"),
@@ -150,8 +151,6 @@ PILOT_ALLOWED = (
     ("POST", r"/api/literature/(?:topics|check)"),
     ("PATCH", rf"/api/literature/(?:topics|updates)/{ID}"),
     ("PUT", r"/api/literature/settings"),
-    ("GET", r"/api/cases/settings"),
-    ("PUT", r"/api/cases/settings"),
 )
 
 NOT_ALLOWED = (

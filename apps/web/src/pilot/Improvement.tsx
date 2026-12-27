@@ -7,13 +7,15 @@ import { momentLabel } from '../lib/format'
 import { inChat } from '../lib/host'
 import { pilot, type LearningEvent } from '../lib/pilot'
 import type { Flag } from '../lib/types'
-import { useLoad } from '../lib/useLoad'
 import { ReportAreas, Scores } from './Records'
 import type { FlagActions } from './Today'
-import { Pending, useAction } from './shared'
+import type { PastGap } from './Tutor'
+import { useAction, useKept } from './shared'
 
-function FlagRow({ flag, events, refresh, review }: {
-  flag: Flag; events: LearningEvent[]; refresh: () => void; review: FlagActions['review']
+type MapActions = FlagActions & { readAgain: (gap: PastGap) => void }
+
+function FlagRow({ flag, events, refresh, review, readAgain }: Pick<MapActions, 'review' | 'readAgain'> & {
+  flag: Flag; events: LearningEvent[]; refresh: () => void
 }) {
   const [edit, setEdit] = useState(false)
   const [text, setText] = useState(flag.text)
@@ -26,18 +28,21 @@ function FlagRow({ flag, events, refresh, review }: {
       : <p>{flag.text}</p>}
     <div className="pilot-row">
       <span className="muted small">{flag.status === 'open' ? 'Open' : 'Cleared'} · {momentLabel(flag.updated_at)}</span>
-      {flag.status === 'open' ? <button className="button ghost small" onClick={() => {
+      {flag.status === 'open' ? <button className="button ghost small" aria-label={`${edit ? 'Cancel' : 'Edit flag'}: ${flag.text}`} onClick={() => {
         setEdit(!edit); setText(flag.text); setTopic(flag.topic || ''); setDeleting(false)
-      }}>{edit ? 'Cancel' : 'Edit flag'}</button> :
-        <button className="button small" disabled={action.busy} onClick={() => void action.run(async () => {
+      }}>{edit ? 'Cancel' : 'Edit flag'}</button> : <>
+        <button className="button ghost small" disabled={action.busy} aria-label={`Read again: ${flag.text}`}
+          onClick={() => readAgain(flag)}>Read again</button>
+        <button className="button small" disabled={action.busy} aria-label={`Reopen: ${flag.text}`} onClick={() => void action.run(async () => {
           const reopened = await api.updateFlag(flag.id, { status: 'open' })
           review(reopened)
-        })}>Reopen</button>}
+        })}>Reopen</button>
+      </>}
     </div>
     {events.length > 0 && <details className="pilot-details">
       <summary>Learning history</summary>
       <ul className="list small">{events.map(e => <li key={e.id}>
-        {e.event_type === 'review' ? 'Passage reviewed' : e.event_type + ' · ' + e.outcome.replaceAll('_', ' ')} · {momentLabel(e.created_at)}
+        {e.event_type === 'review' ? 'Study bundle read and gap cleared' : e.event_type + ' · ' + e.outcome.replaceAll('_', ' ')} · {momentLabel(e.created_at)}
       </li>)}</ul>
     </details>}
     {edit && <form autoComplete="off" onSubmit={e => {
@@ -55,6 +60,7 @@ function FlagRow({ flag, events, refresh, review }: {
       <label className="field"><span>Topic</span>
         <input maxLength={120} required={!!flag.topic} value={topic} onChange={e => setTopic(e.target.value)} />
       </label>
+      <p className="muted small">Changing the question or an existing topic puts its study bundle away. Ask your assistant to build a new one.</p>
       <div className="actions">
         <button className="button small" disabled={action.busy || !text.trim() || (!!flag.topic && !topic.trim())}>Save changes</button>
         {!inChat() && <button type="button" className="button small ghost" onClick={() => setDeleting(!deleting)}>
@@ -69,16 +75,17 @@ function FlagRow({ flag, events, refresh, review }: {
   </li>
 }
 
-export function Improvement({ capture, review }: FlagActions) {
-  const { result, reload } = useLoad(() => Promise.all([api.listFlags(), api.improvementMap(), api.strengths(), pilot.events()]))
+export function Improvement({ capture, review, readAgain }: MapActions) {
+  const { value, pending, reload } = useKept(() => Promise.all([api.listFlags(), api.improvementMap(), api.strengths(), pilot.events()]))
   const [selected, setSelected] = useState<string | null>(null)
   const [view, setView] = useState('all')
-  if (result.state !== 'ready') return <Pending result={result} reload={reload} />
-  const [flags, map, strengths, events] = result.value
+  if (!value) return pending
+  const [flags, map, strengths, events] = value
   const visible = flags.filter(f => (view === 'all' || f.status === view) && (!selected || f.topic === selected))
   const hasTopics = map.topics.some(g => g.topic) || map.report_areas.length > 0
   return <div className="stack">
     <div className="pilot-heading"><h2>Improvement Map</h2></div>
+    {pending}
     <div className="pilot-columns">
       <section className="card">
         <div className="pilot-heading"><h3>Everything you have flagged</h3>
@@ -89,12 +96,12 @@ export function Improvement({ capture, review }: FlagActions) {
         {selected && <button className="button small" onClick={() => setSelected(null)}>Show all topics · {selected} ×</button>}
         {!visible.length && <p className="muted">{flags.length ? 'No flags match this view.' : 'Your questions will appear here.'}</p>}
         <ul className="list">{visible.map(f => <FlagRow key={f.id} flag={f}
-          events={events.filter(e => e.flag_id === f.id)} refresh={reload} review={review} />)}</ul>
+          events={events.filter(e => e.flag_id === f.id)} refresh={reload} review={review} readAgain={readAgain} />)}</ul>
       </section>
       <div className="stack">
         <section className="card">
           <h3>Improvement Finder</h3>
-          <p className="muted small">Only your flags and report areas identify gaps. Board questions and flashcards reinforce them. Exam scores stay in your history.</p>
+          <p className="muted small">Only your flags and report areas identify gaps. Reading a study bundle does not change them. Exam scores stay in your history.</p>
           {strengths.topic_count > 0 ? <StrengthsView strengths={strengths} compact /> :
             <p className="muted">Add a topic to a flag or enter a report area to see it here.</p>}
         </section>

@@ -8,6 +8,13 @@ export function dateLabel(value: string | null): string {
   return when.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
+/** A day stored as YYYY-MM-DD, in words: "3 March 2027". */
+export function dayLabel(value: string): string {
+  const when = new Date(value + 'T00:00')  // Without a time it would be read as UTC, which is the day before in America.
+  if (Number.isNaN(when.getTime())) return value
+  return when.toLocaleDateString('en-GB', { year: 'numeric', month: 'long', day: 'numeric' })
+}
+
 /** A date and time, for things that happen more than once a day. */
 export function momentLabel(value: string | null): string {
   if (!value) return 'not yet'
@@ -25,5 +32,10 @@ export function byteLabel(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** A shortcut in the words of this computer's keyboard. */
+export function keys(letter: string): string {
+  return (/^(Mac|iP)/.test(navigator.platform) ? '⌘' : 'Ctrl ') + letter
 }
 

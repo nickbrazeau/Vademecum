@@ -1,31 +1,54 @@
 import { useCallback, useEffect, useState } from 'react'
+import { LiteratureSettings } from '../components/LiteratureSettings'
 import { Nav } from '../components/Nav'
 import { QuickFlagDialog } from '../components/QuickFlagDialog'
+import { keys } from '../lib/format'
 import { inChat, onToolResult } from '../lib/host'
 import type { Access } from '../lib/pilot'
 import { ROUTES, useRoute, type RouteName } from '../lib/router'
 import type { Flag } from '../lib/types'
 import { ArXive } from '../pages/ArXive'
-import { Settings } from '../pages/Settings'
+import { ConnectAssistant } from './ConnectAssistant'
 import { Improvement } from './Improvement'
 import { LearningProfile } from './LearningProfile'
 import { Today } from './Today'
-import { Tutor } from './Tutor'
-import { Masthead } from './shared'
+import { Tutor, type PastGap } from './Tutor'
+import { Masthead, useFocus } from './shared'
+
+/** What to say after a gap was cleared, on the page that lists it from now on. */
+const CLEARED = {
+  arxive: 'Gap cleared. Topics appear here once all their flags are cleared.',
+  map: 'Gap cleared. It had no study bundle. You can reopen it here.'
+}
+
+/** The button that cleared the gap is gone, so the message takes the focus. */
+function Cleared({ children }: { children: string }) {
+  return <p ref={useFocus<HTMLParagraphElement>()} tabIndex={-1} className="pilot-callout">{children}</p>
+}
 
 export function ResidentDesk({ access, quickFlagShortcut }: {
   access: Access; quickFlagShortcut: (event: KeyboardEvent) => boolean
 }) {
   const [current, navigate] = useRoute()
-  const route = ROUTES.find(item => item.name === current)?.name ?? 'today'
-  const [draft, setDraft] = useState<string | null>(null)
+  const { name: route, label } = ROUTES.find(item => item.name === current) ?? ROUTES[0]!
+  // One box for each starting text. A closed box stays on the page, so its words wait there until they are saved.
+  const [boxes, setBoxes] = useState<string[]>([])
+  const [writing, setWriting] = useState<string | null>(null)
   const [selected, setSelected] = useState<Flag | null>(null)
-  const [cleared, setCleared] = useState(false)
+  // A cleared gap whose bundle is read again, and the page to go back to.
+  const [past, setPast] = useState<{ gap: PastGap; from: RouteName } | null>(null)
+  const [cleared, setCleared] = useState<keyof typeof CLEARED | null>(null)
   const go = useCallback((view: RouteName) => {
     setSelected(null)
-    setCleared(false)
+    setPast(null)
+    setCleared(null)
     navigate(view)
   }, [navigate])
+
+  useEffect(() => {
+    document.title = `${label} · Vademecum`
+    return () => { document.title = 'Vademecum' }
+  }, [label])
 
   useEffect(() => {
     if (!inChat()) return
@@ -36,43 +59,62 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
     })
   }, [go])
 
+  const capture = useCallback((text = '') => {
+    setBoxes(all => all.includes(text) ? all : [...all, text])
+    setWriting(text)
+  }, [])
+
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
       if (quickFlagShortcut(event)) {
         event.preventDefault()
-        setDraft(value => value ?? '')
+        if (writing === null) capture()
       }
     }
     window.addEventListener('keydown', listener)
     return () => window.removeEventListener('keydown', listener)
-  }, [quickFlagShortcut])
+  }, [quickFlagShortcut, writing, capture])
 
   function review(flag: Flag) {
-    setCleared(false)
+    setPast(null)
+    setCleared(null)
     setSelected(flag)
     if (route !== 'tutor') navigate('tutor')
   }
-  const actions = { capture: (text = '') => setDraft(text), review }
+  function readAgain(gap: PastGap) {
+    go('tutor')
+    setPast({ gap, from: route })
+  }
+  function leave(view: keyof typeof CLEARED) {
+    go(view)
+    setCleared(view)
+  }
+  const actions = { capture, review }
+  const settings = () => go('settings')
   return <>
     <header className="header">
       <Masthead access={access}>
-        <button className="button primary flag-button" onClick={() => actions.capture()}>
-          Flag a gap <kbd aria-hidden="true">⌘K</kbd>
+        <button className="button primary flag-button" onClick={() => capture()}>
+          Flag a gap <kbd aria-hidden="true">{keys('K')}</kbd>
         </button>
       </Masthead>
       <Nav route={route} onNavigate={go} />
     </header>
     <main id="main">
-      {route === 'today' && <Today {...actions} settings={() => go('settings')} />}
-      {route === 'tutor' && <Tutor {...actions} selected={selected} back={() => setSelected(null)}
-        cleared={() => { go('arxive'); setCleared(true) }} />}
-      {route === 'map' && <Improvement {...actions} />}
-      {route === 'arxive' && <>
-        {cleared && <p className="pilot-callout" role="status">Gap cleared. Topics appear here once all their flags are cleared.</p>}
-        <ArXive reopen={review} />
-      </>}
-      {route === 'settings' && <div className="stack"><LearningProfile /><Settings hosted /></div>}
+      {cleared && cleared === route && <Cleared>{CLEARED[cleared]}</Cleared>}
+      {route === 'today' && <Today {...actions} access={access} settings={settings} />}
+      {route === 'tutor' && <Tutor {...actions} settings={settings} selected={selected} past={past && past.gap}
+        back={() => past ? go(past.from) : setSelected(null)} cleared={read => leave(read ? 'arxive' : 'map')} />}
+      {route === 'map' && <Improvement {...actions} readAgain={readAgain} />}
+      {route === 'arxive' && <ArXive reopen={review} readAgain={readAgain} />}
+      {route === 'settings' && <div className="stack">
+        <div className="pilot-heading"><h2>Settings</h2></div>
+        {!inChat() && <ConnectAssistant />}
+        <LearningProfile />
+        {access.literature && <LiteratureSettings onChecked={() => undefined} hosted />}
+      </div>}
     </main>
-    {draft !== null && <QuickFlagDialog open hosted initialText={draft} onClose={() => setDraft(null)} onSaved={review} />}
+    {boxes.map(start => <QuickFlagDialog key={start} open={writing === start} hosted initialText={start} onClose={() => setWriting(null)}
+      onSaved={flag => { setBoxes(all => all.filter(text => text !== start)); review(flag) }} />)}
   </>
 }

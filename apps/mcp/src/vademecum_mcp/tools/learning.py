@@ -7,15 +7,28 @@ from typing import Annotated, Any, Literal
 from mcp.server import MCPServer
 from pydantic import Field
 
+from vademecum.storage.common import RESULT_BYTES, fitting, wire
+
 from ..api_client import ApiClient
-from ._shared import READ, WRITE, call, listing, newest
+from ._shared import READ, WRITE, call, listing, newest, once
+
+OBJECTIVES = 40  # A program may have hundreds.
+
+
+async def _plan(api: ApiClient) -> str:
+    """The resident's own goals first, completed ones last among them, then objectives of the program while there is room."""
+    plan = await call(api.get("/api/learning-plan"))
+    own = sorted((item for item in plan["items"] if item["origin"] == "resident"), key=lambda item: item["status"] == "completed")
+    program = [item for item in plan["items"] if item["origin"] == "program"]
+    shown = {**plan, "own_goals_total": len(own), "program_objectives_total": len(program), "items": []}
+    return once({**shown, "items": fitting(own + program[:OBJECTIVES], RESULT_BYTES - wire(shown))})
 
 
 def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
-    @mcp.tool(title="See my learning plan", annotations=READ)
-    async def get_learning_plan() -> dict[str, Any]:
+    @mcp.tool(title="See my learning plan", annotations=READ, structured_output=False)
+    async def get_learning_plan() -> str:
         """Read the resident's own learning plan, including program-required items."""
-        return await call(api.get("/api/learning-plan"))
+        return await _plan(api)
 
     @mcp.tool(title="Add a goal to my plan", annotations=WRITE)
     async def add_learning_plan_item(
@@ -29,14 +42,14 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
             {"title": title, "description": description, "due_on": due_on},
         ))
 
-    @mcp.tool(title="Change a goal in my plan", annotations=WRITE)
+    @mcp.tool(title="Change a goal in my plan", annotations=WRITE, structured_output=False)
     async def update_learning_plan_item(
         item_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")],
         title: Annotated[str | None, Field(min_length=1, max_length=300)] = None,
         description: Annotated[str | None, Field(max_length=2000)] = None,
         status: Annotated[Literal["active", "completed", "paused"] | None, Field()] = None,
         due_on: Annotated[str | None, Field(max_length=40)] = None,
-    ) -> dict[str, Any]:
+    ) -> str:
         """Update a resident-owned objective. Program-required items are read-only here."""
         payload = {
             key: value for key, value in {
@@ -44,8 +57,8 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
             }.items() if value is not None
         }
         if not payload:
-            return await call(api.get("/api/learning-plan"))
-        return await call(api.patch(f"/api/learning-plan/items/{item_id}", payload))
+            return await _plan(api)
+        return once(await call(api.patch(f"/api/learning-plan/items/{item_id}", payload)))
 
     _history(mcp, api)
     if pilot:

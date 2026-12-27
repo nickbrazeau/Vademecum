@@ -9,14 +9,15 @@ import { AddSourceDialog } from './components/AddSourceDialog'
 import { ArXive } from './pages/ArXive'
 import { Mark } from './components/Mark'
 import { Nav } from './components/Nav'
+import { NewerBuild } from './components/NewerBuild'
 import { QuickFlagDialog } from './components/QuickFlagDialog'
 import { api } from './lib/api'
 import type { Health } from './lib/types'
 import { useLoad } from './lib/useLoad'
-import { Unavailable } from './components/Unavailable'
 import { PilotDesk } from './pilot/PilotDesk'
+import { Pending } from './pilot/shared'
 import { inChat, onToolResult } from './lib/host'
-import { freshAddress, newerBuild as servedNewerBuild, reloadTarget, typedSomething } from './lib/updateCheck'
+import { typedSomething } from './lib/updateCheck'
 import { ROUTES, isRouteName, useRoute } from './lib/router'
 import { Foundation } from './pages/Foundation'
 import { Notes } from './pages/Notes'
@@ -55,7 +56,8 @@ export function App() {
   // Resolve the deployment before mounting a page or reading a personal draft.
   const { result, reload } = useLoad(api.health)
   if (result.state === 'loading') return <main className="app" role="status">Opening Vademecum…</main>
-  if (result.state === 'failed') return <main className="app"><Unavailable error={result.error} onRetry={reload} /></main>
+  // Which copy this is, is not known yet. The words have to fit every one of them.
+  if (result.state === 'failed') return <main className="app"><h1>Vademecum</h1><Pending result={result} reload={reload} /></main>
   if (result.value.pilot_enabled) return <PilotDesk quickFlagShortcut={isQuickFlagShortcut} />
   return <CompatibilityApp health={result.value} />
 }
@@ -64,40 +66,6 @@ function CompatibilityApp({ health }: { health: Health }) {
   const [route, navigate] = useRoute()
   const [flagOpen, setFlagOpen] = useState(false)
   const [sourceOpen, setSourceOpen] = useState(false)
-  // A tab left open across an update keeps the old app while its data comes from the new
-  // server (feedback of 6 October): look for a newer build on return and every ten minutes.
-  const [newerBuild, setNewerBuild] = useState(false)
-  useEffect(() => {
-    if (inChat()) return undefined
-    // Coming back to the app with a newer build served, it reloads itself at once, unless
-    // something typed would be lost; then it offers the reload (feedback of 8 October).
-    // At most one look a minute: focus comes and goes (a microphone prompt, a dialog), and
-    // each look is a request to the server.
-    let lastLook = 0
-    const look = (returning: boolean) => {
-      if (Date.now() - lastLook < 60_000) return
-      lastLook = Date.now()
-      void servedNewerBuild().then((served) => {
-        if (served === null) return
-        const target = returning && !typedSomething() ? reloadTarget(served) : null
-        if (target !== null) window.location.replace(target)
-        else setNewerBuild(true)
-      })
-    }
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') look(true)
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('focus', onVisible)
-    const first = window.setTimeout(() => look(true), 3000)
-    const timer = window.setInterval(() => look(document.visibilityState !== 'visible'), 10 * 60 * 1000)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisible)
-      window.removeEventListener('focus', onVisible)
-      window.clearTimeout(first)
-      window.clearInterval(timer)
-    }
-  }, [])
   const [reloadToken, setReloadToken] = useState(0)
   const [online, setOnline] = useState(() => navigator.onLine)
   const behindGateway = health.tenancy === 'multi' || health.behind_gateway === true
@@ -143,14 +111,7 @@ function CompatibilityApp({ health }: { health: Health }) {
 
   return (
     <div className="app">
-      {newerBuild ? (
-        <div className="update-banner" role="status">
-          <span>A newer Vademecum is ready.</span>
-          <button type="button" className="button small primary" onClick={() => window.location.replace(freshAddress())}>
-            Reload
-          </button>
-        </div>
-      ) : null}
+      <NewerBuild busy={typedSomething} />
       <header className="header">
         <div className="header-row">
           <h1 className="brand">

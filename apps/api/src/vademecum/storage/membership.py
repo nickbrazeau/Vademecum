@@ -16,21 +16,34 @@ class Membership:
     site_name: str
     role: str
     access_ends_at: str | None
+    standing: str  # active, paused or ended
+
+
+def find(connection: sqlite3.Connection, account: str) -> Membership | None:
+    """The account's enrollment, or None before there is one. A pause of the person or the site counts first."""
+    row = connection.execute(
+        "SELECT m.site_id, s.name, m.role, m.access_ends_at, m.status, s.status AS site_status,"
+        " julianday(m.access_ends_at) > julianday('now') AS lasts"
+        " FROM site_residents m JOIN sites s ON m.site_id = s.id"
+        " WHERE m.resident_id = ? AND m.role IN ('resident', 'director')",
+        (account,),
+    ).fetchone()
+    if row is None:
+        return None
+    standing = "active"
+    if "suspended" in (row["status"], row["site_status"]):
+        standing = "paused"
+    elif row["status"] == "graduated" or row["lasts"] == 0:
+        standing = "ended"
+    elif row["lasts"] is None and (row["role"] == "resident" or row["access_ends_at"] is not None):
+        standing = "paused"  # Without a readable last day nobody can say whether access still lasts.
+    return Membership(row["site_id"], row["name"], row["role"], row["access_ends_at"], standing)
 
 
 def active(connection: sqlite3.Connection, account: str) -> Membership | None:
     """Resolve on every request, including when a workspace is already warm."""
-    row = connection.execute(
-        "SELECT m.site_id, s.name, m.role, m.access_ends_at FROM site_residents m"
-        " JOIN sites s ON m.site_id = s.id"
-        " WHERE m.resident_id = ? AND s.status = 'active' AND m.status = 'active'"
-        " AND m.role IN ('resident', 'director')"
-        " AND (m.access_ends_at IS NULL OR julianday(m.access_ends_at) > julianday('now'))",
-        (account,),
-    ).fetchone()
-    if row is None or (row["role"] == "resident" and not row["access_ends_at"]):
-        return None
-    return Membership(row["site_id"], row["name"], row["role"], row["access_ends_at"])
+    member = find(connection, account)
+    return member if member is not None and member.standing == "active" else None
 
 
 def create_site(connection: sqlite3.Connection, site_id: str, name: str) -> None:

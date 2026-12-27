@@ -46,6 +46,7 @@ import type {
 } from './types'
 import * as normalize from './normalize'
 import { callTool, inChat } from './host'
+import { unsaved } from './unsaved'
 
 export const API_ROOT = '/api'
 
@@ -107,6 +108,9 @@ interface ErrorBody {
 
 /** Where the gateway's sign-in lives. Only ever reached behind the gateway. */
 export const LOGIN_PATH = '/login'
+
+/** Tells the hosted frame that the sign-in has ended while something on the page would be lost. */
+export const SIGNED_OUT = 'vademecum:signed-out'
 
 function kindFor(status: number): FailureKind {
   if (status === 401) return 'unauthenticated'
@@ -212,7 +216,9 @@ export async function request<T>(
     if (response.status === 401 && window.location.pathname !== LOGIN_PATH) {
       // Behind the gateway a 401 means the app session ended. The sign-in
       // page is a server-rendered page, so this is a navigation, not a route.
-      window.location.assign(LOGIN_PATH)
+      // A hosted page with something unsaved stays, and its frame says why.
+      if (deskView === null || !unsaved()) window.location.assign(LOGIN_PATH)
+      else if (path !== '/pilot/access') window.dispatchEvent(new Event(SIGNED_OUT))
     }
     throw new ApiError(
       kindFor(response.status),

@@ -204,6 +204,8 @@ class Settings(BaseSettings):
     tenancy: Literal["single", "multi"] = "single"
     # ADR 0042. Only explicitly enrolled accounts have access in this profile.
     pilot_enabled: bool = False
+    # ADR 0043. The weekly topics need the program's approval before real residents see them.
+    review_topics_enabled: bool = False
     # Site partition for the shared knowledge repository. Resident-owned
     # plans, flags and outcomes remain in each resident workspace.
     site_id: str = Field(

@@ -5,13 +5,16 @@ import { Unavailable } from '../components/Unavailable'
 import { api, asApiError } from '../lib/api'
 import { momentLabel } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
-import type { Flag } from '../lib/types'
-import { useState } from 'react'
+import type { ArXiveEntry, Flag } from '../lib/types'
+import { Hosted, useProblem } from '../pilot/shared'
+import { useContext, useState } from 'react'
 
-export function ArXive({ reopen }: { reopen?: (flag: Flag) => void }) {
+export function ArXive({ reopen, readAgain }: { reopen?: (flag: Flag) => void; readAgain?: (entry: ArXiveEntry) => void }) {
   const { result, reload } = useLoad(() => api.arxive(), [])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const problem = useProblem()
+  const hosted = useContext(Hosted)
 
   if (result.state === 'loading') return <Loading />
   if (result.state === 'failed') return <Unavailable error={result.error} onRetry={reload} />
@@ -25,7 +28,7 @@ export function ArXive({ reopen }: { reopen?: (flag: Flag) => void }) {
         </p>
         {error && <p role="alert" className="failure">{error}</p>}
         {result.value.entries.length === 0 ? (
-          <p className="muted">Nothing has been cleared yet.</p>
+          <p className="muted">Topics appear here once you have read their {hosted ? 'study bundle' : 'page'} and cleared them.</p>
         ) : (
           <ul className="list arxive-list">
             {result.value.entries.map((entry) => (
@@ -35,11 +38,13 @@ export function ArXive({ reopen }: { reopen?: (flag: Flag) => void }) {
                 <p className="muted small">
                   Reviewed {momentLabel(entry.reviewed_at)} · {entry.review_count} review{entry.review_count === 1 ? '' : 's'}
                 </p>
-                {reopen && <button className="button small" disabled={busy} onClick={() => {
+                {readAgain && <button className="button small ghost" disabled={busy} aria-label={`Read again: ${entry.title}`}
+                  onClick={() => readAgain(entry)}>Read again</button>}
+                {reopen && <button className="button small" disabled={busy} aria-label={`Reopen question: ${entry.title}`} onClick={() => {
                   setBusy(true)
                   setError('')
                   void api.updateFlag(entry.id, { status: 'open' }).then(reopen)
-                    .catch(cause => setError(asApiError(cause).message)).finally(() => setBusy(false))
+                    .catch(cause => setError(problem(asApiError(cause)))).finally(() => setBusy(false))
                 }}>Reopen question</button>}
               </li>
             ))}

@@ -125,8 +125,8 @@ describe('unavailable states', () => {
     )
     render(<App />)
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(/not answering on source/i)
-    expect(alert).toHaveTextContent(/outcome could not be confirmed/i)
+    // Before the first answer nobody knows which copy this is, so the words fit the hosted one, too.
+    expect(alert).toHaveTextContent('Vademecum is not answering right now. Check what was saved, then try again in a few minutes.')
   })
 
   it('offers to try again rather than reloading the page', async () => {

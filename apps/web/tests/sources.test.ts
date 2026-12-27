@@ -50,6 +50,15 @@ describe('the vocabulary this product refuses to use', () => {
 })
 
 describe('no network destination other than the local API', () => {
+  // The makers' own pages on how to connect an assistant: links a resident taps, opened in a new tab.
+  const CONNECT = 'pilot/ConnectAssistant.tsx'
+  const MAKERS = [
+    'https://claude.ai/customize/connectors',
+    'https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp',
+    'https://chatgpt.com/plugins',
+    'https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt'
+  ]
+
   it('allows only explicit PubMed citation navigation, not external API origins', () => {
     const offenders: string[] = []
     for (const { path, text } of sources) {
@@ -64,6 +73,7 @@ describe('no network destination other than the local API', () => {
           (url.startsWith('https://chatgpt.com/?q=') || url.startsWith('https://claude.ai/new?q='))
         )
           continue
+        if (label(path) === CONNECT && MAKERS.includes(url)) continue
         offenders.push(`${label(path)}: ${url}`)
       }
     }
@@ -82,7 +92,8 @@ describe('no network destination other than the local API', () => {
     ]
     const offenders: string[] = []
     for (const { path, text } of sources) {
-      const lowered = text.toLowerCase()
+      const own = label(path) === CONNECT ? MAKERS.reduce((rest, page) => rest.replace(page, ''), text) : text
+      const lowered = own.toLowerCase()
       for (const word of forbidden) {
         if (lowered.includes(word)) offenders.push(`${label(path)}: ${word}`)
       }
@@ -103,7 +114,8 @@ describe('no network destination other than the local API', () => {
       'pages/Model.tsx',
       'components/PrivacyNote.tsx',
       'components/TransmissionDisclosure.tsx',
-      'lib/host.ts'
+      'lib/host.ts',
+      CONNECT
     ]
     const offenders = sources
       .filter(({ path, text }) => /openai/i.test(text) && !ALLOWED.includes(label(path)))

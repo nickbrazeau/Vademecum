@@ -70,7 +70,8 @@ Keep inputs, private reports and recovery copies outside the checkout.
 With `VADEMECUM_PILOT_ENABLED=true`, require multi tenancy, host mode and a
 dedicated data directory. Never reuse a personal data directory or remove the pilot marker.
 The operator verifies an invitation account before enrollment. Check role, site,
-status and end date on each request. Director tools stay in the browser and
+status and end date on each request. A resident whose access has ended can only export or
+delete their records, and only in the browser. Director tools stay in the browser and
 read only the common site store. The two proposal-review tools are the only director
 tools an assistant may use. Faculty coverage checks use program objectives
 and faculty-provided reference examples. Never store the test questions or

@@ -54,6 +54,32 @@ def test_resident_owns_plan_and_program_items_are_not_editable(client: TestClien
     assert refused.json()["error"]["code"] == "program_item"
 
 
+UNREAL = ("sometime after Easter", "2027-02-30", "2027-3-3", "20270303", "2027-W10-3", "03/03/2027")
+
+
+def test_a_goal_has_a_real_date_or_none(client: TestClient) -> None:
+    items = "/api/learning-plan/items"
+    for value in UNREAL:
+        refused = client.post(items, json={"title": "Review acid-base disorders", "due_on": value})
+        assert refused.status_code == 409 and refused.json()["error"]["code"] == "invalid_date"
+        assert refused.json()["error"]["message"] == "Use the goal date in YYYY-MM-DD format."
+    assert client.get("/api/learning-plan").json()["items"] == []
+    assert client.post(items, json={"title": "No date yet", "due_on": ""}).json()["due_on"] is None
+    goal = client.post(items, json={"title": "Review acid-base disorders", "description": "Read two reviews", "due_on": "2027-03-03"}).json()
+    assert goal["due_on"] == "2027-03-03"
+    change = lambda **fields: client.patch(f"{items}/{goal['id']}", json=fields)
+    for value in UNREAL:
+        assert change(due_on=value, title="Changed").status_code == 409
+    # A change of something else leaves the date and the note alone.
+    paused = change(status="paused", due_on=None).json()
+    assert (paused["title"], paused["description"], paused["due_on"], paused["status"]) == (
+        "Review acid-base disorders", "Read two reviews", "2027-03-03", "paused")
+    assert change(due_on="2028-02-29").json()["due_on"] == "2028-02-29"
+    emptied = change(due_on="", description="").json()
+    assert (emptied["due_on"], emptied["description"], emptied["status"]) == (None, "", "paused")
+    assert client.get("/api/learning-plan").json()["items"][1] == emptied
+
+
 def test_practice_requires_an_explicit_open_flag_and_stores_only_outcome(client: TestClient) -> None:
     flag = client.post("/api/flags", json={"text": "Unsure how to interpret an anion gap"}).json()
     database = client.app.state.database_path
@@ -108,6 +134,14 @@ def test_outcomes_and_board_scores_are_durable(client: TestClient) -> None:
     listed = client.get("/api/board-scores")
     assert listed.status_code == 200
     assert listed.json()[0]["exam_name"] == "ABIM Practice Form"
+
+    for value in UNREAL:
+        refused = client.post("/api/board-scores", json={"exam_name": "ITE", "score_value": 72, "taken_on": value})
+        assert refused.status_code == 409 and refused.json()["error"]["code"] == "invalid_date"
+        assert refused.json()["error"]["message"] == "Use the exam date in YYYY-MM-DD format."
+    assert client.get("/api/board-scores").json() == listed.json()
+    undated = client.post("/api/board-scores", json={"exam_name": "ITE", "score_value": 72, "taken_on": ""})
+    assert undated.status_code == 201 and undated.json()["taken_on"] is None
 
 
 def test_common_knowledge_is_indexed_once_and_searchable(client: TestClient) -> None:

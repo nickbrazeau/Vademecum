@@ -35,6 +35,14 @@ BRIDGE_STATUS: dict[str, int] = {
 }
 
 
+class Refused(HTTPException):
+    """A 403 with a code of its own, so that the desk can tell the reasons apart."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(status.HTTP_403_FORBIDDEN, message)
+        self.code = code
+
+
 def _correlation_id(request: Request) -> str | None:
     return getattr(request.state, "correlation_id", None)
 
@@ -149,7 +157,7 @@ def install(app: FastAPI) -> None:
     async def _http(request: Request, exc: HTTPException) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
-            content=_body("error", str(exc.detail), request),
+            content=_body(getattr(exc, "code", "error"), str(exc.detail), request),
             headers=getattr(exc, "headers", None),
         )
 

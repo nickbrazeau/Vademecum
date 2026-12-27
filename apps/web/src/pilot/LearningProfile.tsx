@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { PhiWarning } from '../components/PhiWarning'
 import { pilot } from '../lib/pilot'
 import { useLoad } from '../lib/useLoad'
-import { Pending, useAction } from './shared'
+import { OWN_RECORDS, Pending, useAction } from './shared'
 
 /** The resident's own notes on how they learn. Sent to their assistant with each build. */
 export function LearningProfile() {
@@ -19,8 +19,8 @@ export function LearningProfile() {
   if (result.state !== 'ready') return <Pending result={result} reload={reload} />
   return <section className="card">
     <h3>How you learn</h3>
-    <p className="small muted">Your assistant uses these notes, and the topics of your other flags, each time it
-      builds a study bundle. Your program director cannot see them.</p>
+    <p className="small muted">{OWN_RECORDS} Your assistant uses these notes, and the topics of your other flags,
+      each time it builds a study bundle.</p>
     <form autoComplete="off" onSubmit={e => {
       e.preventDefault()
       setSaved(false)
