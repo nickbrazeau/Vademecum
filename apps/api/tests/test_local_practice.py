@@ -15,6 +15,7 @@ from vademecum.storage import (
     readings,
 )
 from vademecum.storage.common import wire
+from vademecum.storage.flags import Flag
 from vademecum.storage.sources import ConflictError
 
 SITE = "north_internal"
@@ -66,6 +67,41 @@ def sent(db, *topics, places=20, room=ROOM):
     """What a build would receive, in order: each title with the number of its section."""
     return [re.sub(r" [0-9a-f]{6} (?:Correction|Addition)$", "", f"{row['title']} {row['locator']}".replace(" Section", ""))
             for row in gap_material._chosen(db, SITE, [*topics], places, room)]
+
+
+def test_repeated_hits_check_each_document_once_and_every_new_request_checks_it_again(library):
+    document = add(library, "Workshop", "Record a prediction before feedback.", "Compare the prediction after feedback.")
+    flag = Flag("example", "How do I use feedback?", None, None, "open", "", "", None)
+    words = ["prediction", "feedback", "prediction before feedback", "record", "compare"]
+    reads = 0
+
+    def count(query):
+        nonlocal reads
+        if "SELECT locator,body FROM knowledge_chunks" in query:
+            reads += 1
+
+    library.set_trace_callback(count)
+    try:
+        sources = gap_material.sources_for_words(library, SITE, flag, words, ROOM)
+        assert len(sources) == 2 and reads == 1
+        assert gap_material.sources_for_words(library, SITE, flag, words, ROOM) == sources and reads == 2
+        assert gap_material.sources_by_reference(library, SITE, sources) == sources and reads == 3
+    finally:
+        library.set_trace_callback(None)
+    curriculum.change_status(library, SITE, document, status="held", revision=2)
+    assert gap_material.sources_by_reference(library, SITE, sources) is None
+    assert gap_material.sources_for_words(library, SITE, flag, words, ROOM) == []
+
+
+def test_a_change_to_an_unselected_section_invalidates_the_entire_document(library):
+    document = add(library, "Seminar", "Write a prediction.", "Compare two observations.")
+    flag = Flag("example", "What comes before a prediction?", None, None, "open", "", "", None)
+    sources = gap_material.sources_for_words(library, SITE, flag, ["prediction"], ROOM)
+    assert len(sources) == 1
+    library.execute("UPDATE knowledge_chunks SET body = 'Changed.' WHERE document_id = ? AND body = 'Compare two observations.'",
+                    (document,))
+    assert gap_material.sources_by_reference(library, SITE, sources) is None
+    assert gap_material.sources_for_words(library, SITE, flag, ["prediction"], ROOM) == []
 
 
 def mixed(db):

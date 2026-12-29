@@ -13,6 +13,7 @@ import re
 import sqlite3
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
+from functools import lru_cache
 
 from ..db import transaction
 from ..ingest.collection import text_only
@@ -28,6 +29,7 @@ SECTIONS = 20   # sections for all of an assistant's words together
 WIDER = 2
 RARE = 40
 Allowed = Callable[[str], bool]  # which documents a search may use
+Anchor = Callable[[str, int], dict | None]
 
 _ANCHOR = """
     SELECT c.id, c.chunk_index, c.locator, c.body, c.content_hash AS passage_hash,
@@ -38,23 +40,33 @@ _ANCHOR = """
 """
 
 
-def _anchor(db: sqlite3.Connection, site: str, document_id: str, index: int) -> dict | None:
-    """One section, only if it is active, licensed, plain text and exactly what was imported."""
-    row = db.execute(_ANCHOR, (site, document_id, index)).fetchone()
-    if row is None or row["passage_hash"] != content_hash(row["locator"], row["body"]):
-        return None
-    parts = db.execute(
-        "SELECT locator,body FROM knowledge_chunks WHERE document_id=? ORDER BY chunk_index", (document_id,)
-    )
-    digest = content_hash(row["title"], row["source_kind"], row["license"], row["attribution"],
-                          *(part for pair in parts for part in pair))
-    if row["source_hash"] != digest or not text_only(row["locator"], row["body"]):
-        return None
-    if len(row["body"]) > EXCERPT_CHARACTERS and any(
-        len(word) > EXCERPT_CHARACTERS for word in re.split("[ \n]", row["body"])
-    ):
-        return None
-    return dict(row)
+def _anchors(db: sqlite3.Connection, site: str) -> Anchor:
+    """Validate a document once per read transaction, even if many search terms hit several of its sections.
+
+    No result survives this lookup. A later request, including a retry, reads and checks the sources anew.
+    """
+    digests: dict[str, str] = {}
+
+    @lru_cache(maxsize=2 * SECTIONS)
+    def anchor(document_id: str, index: int) -> dict | None:
+        row = db.execute(_ANCHOR, (site, document_id, index)).fetchone()
+        if row is None or row["passage_hash"] != content_hash(row["locator"], row["body"]):
+            return None
+        if document_id not in digests:
+            parts = db.execute(
+                "SELECT locator,body FROM knowledge_chunks WHERE document_id=? ORDER BY chunk_index", (document_id,)
+            )
+            digests[document_id] = content_hash(row["title"], row["source_kind"], row["license"], row["attribution"],
+                                               *(part for pair in parts for part in pair))
+        if row["source_hash"] != digests[document_id] or not text_only(row["locator"], row["body"]):
+            return None
+        if len(row["body"]) > EXCERPT_CHARACTERS and any(
+            len(word) > EXCERPT_CHARACTERS for word in re.split("[ \n]", row["body"])
+        ):
+            return None
+        return dict(row)
+
+    return anchor
 
 
 def _hits(db: sqlite3.Connection, site: str, question: Question, allowed: Allowed, **how) -> list[coverage.Hit]:
@@ -84,7 +96,9 @@ def _articles(
     return coverage.best(coverage.meant(hits), places * 2, by="asked") if hits else []
 
 
-def _search(db: sqlite3.Connection, site: str, words: str, allowed: Allowed, places: int, *, local: bool = False) -> list[dict]:
+def _search(
+    db: sqlite3.Connection, site: str, words: str, allowed: Allowed, places: int, *, anchor: Anchor, local: bool = False,
+) -> list[dict]:
     """Eligible sections for one topic, best first.
 
     A section must carry every part of a short topic, or most of a longer one.
@@ -108,7 +122,7 @@ def _search(db: sqlite3.Connection, site: str, words: str, allowed: Allowed, pla
     def take(*turns: list[coverage.Hit]) -> None:
         for hit in _in_turn(turns):
             if hit.row["id"] not in found and len(found) < places:
-                row = _anchor(db, site, hit.row["document_id"], hit.row["chunk_index"])
+                row = anchor(hit.row["document_id"], hit.row["chunk_index"])
                 if row and row["id"] == hit.row["id"]:
                     found[row["id"]] = row
 
@@ -168,6 +182,9 @@ def _added(db: sqlite3.Connection, site: str, opened: str | None = None) -> tupl
         return [part["body"] for part in db.execute("SELECT body FROM knowledge_chunks WHERE document_id = ?", (document,))]
 
     corrections = [row for row in rows if row["kind"] == "correction" and row["beside"] != row["id"]]
+    kinds = {row["id"]: row["kind"] for row in rows}
+    if not corrections:
+        return kinds, lambda _document, _body: []
     said = {row["id"]: words(row["id"]) for row in corrections}
     by_machine = {row["id"] for row in corrections if row["status"] == "accepted"}
     titled: dict[str, list[str]] = defaultdict(list)
@@ -186,7 +203,7 @@ def _added(db: sqlite3.Connection, site: str, opened: str | None = None) -> tupl
             last for one, guarded in found if one not in before and not (guarded and one in by_machine)
             for last in [*(x for text in said[one] for x in against(one, text, (*before, one), settled, guarded))] or [one])]
 
-    return {row["id"]: row["kind"] for row in rows}, against
+    return kinds, against
 
 
 def _chosen(db: sqlite3.Connection, site: str, topics: list[str], places: int, room: int) -> list[dict]:
@@ -202,6 +219,7 @@ def _chosen(db: sqlite3.Connection, site: str, topics: list[str], places: int, r
     them together may take in the assistant's result.
     """
     statements, against = _added(db, site)
+    anchor = _anchors(db, site)
     chosen: dict[str, list[dict]] = {}
     beside: dict[str, list[dict]] = defaultdict(list)
     bodies: set[str] = set()
@@ -214,7 +232,8 @@ def _chosen(db: sqlite3.Connection, site: str, topics: list[str], places: int, r
         """Up to `most` sections in `space` bytes. A search will find `again` more that were taken before."""
         nonlocal places, room
         for section in _in_turn(
-            [row | {"topic": topic} for row in _search(db, site, topic, allowed, most + again, local=local)] for topic in topics
+            [row | {"topic": topic} for row in _search(db, site, topic, allowed, most + again, anchor=anchor, local=local)]
+            for topic in topics
         ):
             if not most:
                 return
@@ -222,7 +241,7 @@ def _chosen(db: sqlite3.Connection, site: str, topics: list[str], places: int, r
                 continue
             document = section["doc"]
             listed = {row["doc"] for row in beside[document]}
-            more = [row for one in against(document, section["body"]) if one not in listed and (row := _anchor(db, site, one, 0))]
+            more = [row for one in against(document, section["body"]) if one not in listed and (row := anchor(one, 0))]
             needs = size(section, *more)
             if needs <= space:
                 chosen.setdefault(document, []).append(section)
@@ -263,8 +282,9 @@ def corrections(db: sqlite3.Connection, site: str, source: dict) -> dict:
         return {"instead": False, "items": [], "sent_with": []}
     with transaction(db):
         statements, against = _added(db, site, source["id"])
+        anchor = _anchors(db, site)
         found = dict.fromkeys(one for part in source["chunks"] for one in against(source["id"], part["body"]) if one != source["id"])
-        rows = [row for one in found if (row := _anchor(db, site, one, 0))]
+        rows = [row for one in found if (row := anchor(one, 0))]
         instead = statements.get(source["id"]) == "correction"
         others: dict[str, set[str]] = defaultdict(set)
         if rows or instead:
@@ -348,8 +368,9 @@ def sources_by_reference(
 
     out, rows = [], []
     with transaction(db):
+        anchor = _anchors(db, site)
         for ref in references:
-            row = _anchor(db, site, ref["document_id"], ref["chunk_index"])
+            row = anchor(ref["document_id"], ref["chunk_index"])
             if row is None or row["revision"] != ref["revision"]:
                 return None
             source = next((part for part in _excerpts(row) if part["passage_hash"] == ref["passage_hash"]), None)
@@ -365,7 +386,7 @@ def sources_by_reference(
             for one in against(row["doc"], row["body"]):
                 disputed[one].add(row["doc"])
         for one, documents in disputed.items():
-            new = None if one in sent else _anchor(db, site, one, 0)
+            new = None if one in sent else anchor(one, 0)
             if new and not any((document, even(new["body"])) in told for document in documents):
                 return None
     return out
