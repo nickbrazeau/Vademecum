@@ -254,6 +254,72 @@ def test_status_asks_for_the_second_disk_after_a_month(vm, disk, capsys):
 # --- proof ------------------------------------------------------------------------------------
 
 
+def test_proof_checks_the_readable_second_copy_and_reports_a_disconnected_one(vm, disk, tmp_path, capsys):
+    assert host.main(["backup", "--also", str(disk)]) == 0
+    capsys.readouterr()
+    assert host.main(["backup", "--test"]) == 0
+    assert "second folder on the same volume as this Mac opened with its key. All 4 databases" in capsys.readouterr().out
+    disk.rename(tmp_path / "unplugged")
+    assert host.main(["backup", "--test"]) == 1
+    assert "second folder is not connected" in capsys.readouterr().out
+    assert host.main(["status"]) == 0
+    assert "second folder offline" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("change", ["missing", "replaced", "cut", "same size", "symlink"])
+def test_a_reused_mount_point_or_bad_previous_copy_blocks_automatic_delivery(vm, disk, tmp_path, capsys, change):
+    assert host.main(["backup", "--also", str(disk)]) == 0
+    copy, = sealed(disk)
+    if change == "replaced":
+        disk.rename(tmp_path / "unplugged")
+        disk.mkdir()
+    elif change == "missing":
+        copy.unlink()
+    elif change == "symlink":
+        copy.unlink()
+        copy.symlink_to(sealed(host.BACKUPS)[0])
+    else:
+        whole = copy.read_bytes()
+        copy.write_bytes(whole[:-1] if change == "cut" else whole[:-1] + bytes([whole[-1] ^ 1]))
+    if change != "same size":
+        assert host.main(["status"]) == 1
+    capsys.readouterr()
+    assert host.main(["backup", "--test"]) == 1
+    assert "second copy could not be checked" in capsys.readouterr().out
+    next_day(vm)
+    assert host.main(["backup"]) == 1 and len(sealed(host.BACKUPS)) == 2
+    assert not (disk / sealed(host.BACKUPS)[-1].name).exists()
+    assert host.main(["backup", "--also", str(disk)]) == 0
+    assert host.main(["backup", "--test"]) == 0
+
+
+def test_a_second_disk_that_now_points_to_the_mac_receives_nothing(vm, disk, monkeypatch):
+    monkeypatch.setattr(host, "on_mac", lambda _: False)
+    assert host.main(["backup", "--also", str(disk)]) == 0
+    monkeypatch.setattr(host, "on_mac", lambda _: True)
+    next_day(vm)
+    assert host.main(["backup"]) == 1
+    assert len(sealed(disk)) == 1 and host.main(["backup", "--test"]) == 1
+
+
+def test_an_unreadable_destination_note_does_not_spoil_the_local_copy_or_choose_a_different_folder(vm, disk):
+    assert host.main(["backup", "--also", str(disk)]) == 0
+    (host.BACKUPS / host.ALSO).write_text("{")
+    next_day(vm)
+    assert host.main(["backup"]) == 1 and len(sealed(host.BACKUPS)) == 2
+    assert host.main(["status"]) == 1 and len(sealed(disk)) == 1
+    assert host.main(["backup", "--also", str(disk)]) == 0
+    assert host.main(["backup", "--test"]) == 0
+
+
+def test_an_old_location_note_is_checked_and_upgraded_on_delivery(vm, disk):
+    assert host.main(["backup", "--also", str(disk)]) == 0
+    host.remember(host.ALSO, {"folder": str(disk), "newest": sealed(disk)[0].name})
+    next_day(vm)
+    assert host.main(["backup"]) == 0 and "digest" in host.second()
+    assert host.main(["backup", "--test"]) == 0
+
+
 def test_the_newest_copy_here_is_opened_and_compared_in_memory_only(vm, tmp_path, monkeypatch, capsys):
     assert host.main(["backup", "--test"]) == 1 and "no copy on this Mac yet" in capsys.readouterr().out
     assert host.main(["backup"]) == 0

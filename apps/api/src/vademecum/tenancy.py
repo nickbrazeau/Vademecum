@@ -47,6 +47,7 @@ logger = logging.getLogger("vademecum.tenancy")
 OWNER_ID = "owner"
 TOKEN_HEADER = "X-Vademecum-Token"
 LEARNERS_DIRNAME = "learners"
+ESTABLISHED = "established"  # Empty files outside the workspaces. An absent folder must not look like a first visit.
 
 # A learner id reaches the filesystem as a directory name, so it is a closed
 # character set and a bounded length, checked before any path is built.
@@ -273,9 +274,13 @@ def stop_change_log(connection: sqlite3.Connection) -> None:
         connection.execute("DELETE FROM sync_log")
 
 
-def prepare_workspace_database(database_path: Path, settings: Settings) -> None:
+class WorkspaceUnavailable(sqlite3.DatabaseError):
+    """A hosted workspace that should be here cannot be opened. Never include its name or path."""
+
+
+def prepare_workspace_database(database_path: Path, settings: Settings, *, existing: bool = False) -> None:
     """Bring one workspace's schema up to date and close out interrupted work."""
-    connection = connect(database_path)
+    connection = connect(database_path, existing=existing)
     try:
         applied = apply_migrations(connection)
         if settings.pilot_enabled:
@@ -316,10 +321,25 @@ class Workspaces:
         if settings.tenancy == "multi" and not (self._root / DELETED_DIRNAME / SINCE).exists():
             _mark(self._root, SINCE, "begun")
         self._clear_remains()
+        if settings.pilot_enabled:
+            self._established = self._root / ESTABLISHED
+            self._established.mkdir(mode=0o700, exist_ok=True)
+            # Upgrade and restore. Look only at file presence, never open another resident's database.
+            for path in (self._root / LEARNERS_DIRNAME).glob(f"*/{DATABASE_FILENAME}"):
+                if LEARNER_ID.fullmatch(path.parent.name):
+                    self._remember(path.parent.name)
+
+    def _remember(self, learner_id: str) -> None:
+        mark = self._established / learner_id
+        if not mark.exists():
+            mark.touch(mode=0o600)
 
     def _clear_remains(self) -> None:
         """Finish the deletions that a stop cut off. They left ``learners/`` in one step and cannot come back."""
         for remains in (self._root / DELETED_DIRNAME).glob("*.remains"):
+            account = remains.name.removesuffix(".remains")
+            if self._settings.pilot_enabled and LEARNER_ID.fullmatch(account) and not self.layout(account).exists():
+                (self._root / ESTABLISHED / account).unlink(missing_ok=True)
             shutil.rmtree(remains, ignore_errors=True)
 
     @property
@@ -337,15 +357,24 @@ class Workspaces:
     def known(self) -> list[str]:
         return sorted(self._open)
 
+    def _available(self, workspace: Workspace) -> Workspace:
+        if self._settings.pilot_enabled:
+            try:
+                if workspace.database_path.stat().st_size < 100:  # A complete SQLite header alone is 100 bytes.
+                    raise WorkspaceUnavailable()
+            except OSError:
+                raise WorkspaceUnavailable() from None
+        return workspace
+
     async def get(self, learner_id: str, still_signed_in: Callable[[], Any] | None = None) -> Workspace:
         """Opens it, or makes it when there is none. ``still_signed_in`` raises for a request that a deletion overtook."""
         existing = self._open.get(learner_id)
         if existing is not None and not existing.closed:
-            return existing
+            return self._available(existing)
         async with self._lock:
             existing = self._open.get(learner_id)
             if existing is not None and not existing.closed:
-                return existing
+                return self._available(existing)
             if still_signed_in is not None:
                 still_signed_in()  # A deletion ends every session before it takes this lock.
             workspace = await self._create(learner_id)
@@ -354,14 +383,23 @@ class Workspaces:
 
     async def _create(self, learner_id: str) -> Workspace:
         data_dir = self.layout(learner_id)
-        data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        existing = self._settings.pilot_enabled and (self._established / learner_id).exists()
+        if not existing:
+            data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         if not self._settings.pilot_enabled:
             for name in DATA_SUBDIRECTORIES:
                 (data_dir / name).mkdir(parents=True, exist_ok=True, mode=0o700)
         database_path = data_dir / DATABASE_FILENAME
         # First access applies every migration. Keep the event loop available
         # for other residents and the site library while it runs.
-        await asyncio.to_thread(prepare_workspace_database, database_path, self._settings)
+        try:
+            await asyncio.to_thread(prepare_workspace_database, database_path, self._settings, existing=existing)
+            if self._settings.pilot_enabled:
+                self._remember(learner_id)
+        except (OSError, sqlite3.Error):
+            if self._settings.pilot_enabled:
+                raise WorkspaceUnavailable() from None
+            raise
         workspace = Workspace(
             learner_id=learner_id,
             data_dir=data_dir,
@@ -398,6 +436,9 @@ class Workspaces:
             mark_deleted(self._root, learner_id, person=person)
             if directory.exists():
                 os.rename(directory, remains)
+            if self._settings.pilot_enabled:
+                (self._established / learner_id).unlink(missing_ok=True)
+            if remains.exists():
                 shutil.rmtree(remains)
         logger.info("workspace_deleted files=%d", count)
         return count

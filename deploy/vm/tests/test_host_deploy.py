@@ -195,6 +195,16 @@ def test_each_fact_about_this_mac_has_other_words_when_it_is_not_so(vm, monkeypa
     assert "\nbrew install python@3.13 node lima\n" in (host.ROOT / "docs/hosting.md").read_text()
 
 
+@pytest.mark.parametrize("state", ["Running", "Stopped"])
+def test_the_check_still_requires_room_to_host_an_existing_machine(vm, monkeypatch, state):
+    vm.state = state
+    vm.says |= dict.fromkeys(("fdesetup", "socketfilterfw", "pmset", "limactl --version"), "")
+    for free, ok in ((host.LOW - 1, False), (host.LOW, True)):
+        monkeypatch.setattr(host.shutil, "disk_usage", lambda _, available=free: SimpleNamespace(free=available))
+        fine, description = host.facts()[1]
+        assert fine is ok and f"Keep at least {host.LOW // 1024**3} GB free" in description
+
+
 def test_the_check_and_the_guide_name_the_free_disk_that_making_the_machine_takes(vm, monkeypatch):
     vm.says |= dict.fromkeys(("fdesetup", "socketfilterfw", "pmset", "limactl --version"), "")
     monkeypatch.setattr(host, "state", lambda: "")

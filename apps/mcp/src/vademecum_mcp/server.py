@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import urlsplit
 
-from anyio import fail_after
+from anyio import Lock, fail_after
 from mcp.server import MCPServer
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
@@ -219,6 +219,15 @@ def without_stream(answer: ASGIApp) -> ASGIApp:
     return app
 
 
+def _hosted_profile(profile: Any) -> bool:
+    """A listener on the right port is useful only if it is still the hosted records service."""
+    return (
+        isinstance(profile, dict) and profile.get("status") == "ok"
+        and profile.get("pilot_enabled") is True
+        and profile.get("tenancy") == "multi" and profile.get("model_mode") == "host"
+    )
+
+
 def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) -> Starlette:
     """The ASGI application for HTTP mode: OAuth endpoints, consent, /mcp."""
     public_url = settings.resolve_public_url()
@@ -248,7 +257,8 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
     consent.register(mcp, store, tenancy=settings.tenancy, public_url=public_url, pilot=settings.pilot_enabled, about=about,
                      practice=settings.questions_enabled)
 
-    asked, answered = 0.0, True
+    asked, answered = float("-inf"), not settings.pilot_enabled
+    checking = Lock()
 
     @mcp.custom_route("/health", methods=["GET"], include_in_schema=False)
     async def health(request: Request) -> Response:
@@ -257,13 +267,15 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
         # often a stranger asks here, that service is asked once in ten seconds.
         nonlocal asked, answered
         if settings.pilot_enabled and time.monotonic() - asked > HEALTH_SECONDS:
-            asked = time.monotonic()
-            try:
-                with fail_after(HEALTH_PATIENCE):
-                    await api.get("/api/health")
-                answered = True
-            except (ApiError, TimeoutError):
-                answered = False
+            # Concurrent probes must share this answer, even when the previous answer was good.
+            async with checking:
+                if time.monotonic() - asked > HEALTH_SECONDS:
+                    try:
+                        with fail_after(HEALTH_PATIENCE):
+                            answered = _hosted_profile(await api.get("/api/health"))
+                    except (ApiError, TimeoutError):
+                        answered = False
+                    asked = time.monotonic()
         status, code = ("ok", 200) if answered else ("unavailable", 503)
         return JSONResponse({"status": status}, status_code=code, headers={"Cache-Control": "no-store"})
 
@@ -311,14 +323,11 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
                 # A compatibility API can run on the same default port. Never
                 # present its personal workspace to an invited pilot account.
                 try:
-                    profile = await api.get("/api/health")
-                except ApiError:
+                    with fail_after(HEALTH_PATIENCE):
+                        profile = await api.get("/api/health")
+                except (ApiError, TimeoutError):
                     raise RuntimeError("Start the hosted pilot API before the gateway.") from None
-                if not (
-                    isinstance(profile, dict) and profile.get("status") == "ok"
-                    and profile.get("pilot_enabled") is True
-                    and profile.get("tenancy") == "multi" and profile.get("model_mode") == "host"
-                ):
+                if not _hosted_profile(profile):
                     raise RuntimeError("The gateway requires the hosted pilot API on its configured port.")
                 api.require_pilot()
             async with mcp.session_manager.run():

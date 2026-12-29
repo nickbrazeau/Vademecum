@@ -83,6 +83,9 @@ director copy before the first enrollment. Ended enrollments still count. The tw
 do not sync. Apply holds to the serving library. Never make the address public, enroll or remove a
 person, turn on the watch or restore a copy without the director's explicit request. Never clear the
 marks in the machine's folder `deleted`. A restore repeats the deletions they stand for.
+The hosted API keeps empty presence marks under `established` outside resident folders.
+Never initialize an absent marked workspace. Only deliberate deletion or its replay retires
+a mark. Missing records must keep the last usable backup and leave other residents working.
 Use `./scripts/dev.sh --library --audit` for the local aggregate inventory.
 Keep inputs, private reports and recovery copies outside the checkout.
 With `VADEMECUM_PILOT_ENABLED=true`, require multi tenancy, host mode and a

@@ -21,7 +21,7 @@ from .config import get_settings
 from .db import COMMON_DATABASE_FILENAME, connect, prepare_common_database, transaction
 from .storage import removal
 from .storage.common import utc_now
-from .tenancy import LEARNERS_DIRNAME, SharedStoreResolver, deleted_since, deletions_known
+from .tenancy import ESTABLISHED, LEARNERS_DIRNAME, SharedStoreResolver, deleted_since, deletions_known
 
 STRICTER = ("active", "suspended", "graduated")
 SIGN_INS = Path("mcp/access.sqlite3")
@@ -51,6 +51,7 @@ def repeat_deletions(copy: Path, records: Path, made: str) -> int:
     gone = deleted_since(records, made)
     for account, person in gone.items():
         shutil.rmtree(copy / LEARNERS_DIRNAME / account, ignore_errors=True)
+        (copy / ESTABLISHED / account).unlink(missing_ok=True)
         if person:
             with closing(connect(copy / COMMON_DATABASE_FILENAME)) as common:
                 common.execute("UPDATE site_residents SET status = 'graduated' WHERE resident_id = ?", (account,))

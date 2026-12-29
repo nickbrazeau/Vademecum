@@ -147,7 +147,7 @@ def app(module: str, *arguments: str, lock: str = "--shared") -> str:
 
 def copies(*arguments: str, fine: int = 0) -> str:
     step = ("/usr/bin/python3", "-I", "/opt/vademecum/bin/backup.py", *arguments)
-    if arguments[0] != "test":                    # What moves records waits for a nightly copy or an enrollment to end.
+    if arguments[0] not in ("test", "missing"):   # What moves records waits for a nightly copy or an enrollment to end.
         step = ("flock", "--exclusive", "--wait", "180", DATA, *step)
     return own(*step, fine=fine).rstrip()
 
@@ -164,10 +164,20 @@ def active(unit: str = "vademecum-gateway") -> bool:
     return told("systemctl", "is-active", unit, check=False) == "active"
 
 
-def answers() -> bool:
-    """Whether the desk answers inside the machine, given a minute to start."""
-    return inside("curl", "-fsS", "--retry", "60", "--retry-delay", "1", "--retry-connrefused", "-o", "/dev/null",
-                  f"{LOCAL}/health", quiet=True, check=False).returncode == 0
+def healthy(reply: subprocess.CompletedProcess) -> bool:
+    """Require the gateway's whole health answer. Redirects and unrelated web pages can also satisfy curl --fail."""
+    return reply.returncode == 0 and reply.stdout == b'{"status":"ok"}200'
+
+
+def answers(*, starting: bool = True) -> bool:
+    """Allow a minute for startup. A routine check needs one bounded request inside the machine."""
+    retries = ("--retry", "60", "--retry-max-time", "60", "--retry-delay", "1", "--retry-connrefused") if starting else ()
+    try:
+        return healthy(inside("curl", "-fsS", "--noproxy", "*", "--connect-timeout", "2", "--max-time", "7",
+                              "--max-filesize", "512", "--write-out", "%{http_code}", *retries, f"{LOCAL}/health",
+                              quiet=True, check=False, timeout=75 if starting else 12))
+    except subprocess.TimeoutExpired:
+        return False
 
 
 ASK = ("import json,sqlite3,sys; db=sqlite3.connect('file:/var/lib/vademecum/'+sys.argv[1]+'?mode=ro',uri=True); "
@@ -220,6 +230,9 @@ def facts() -> list[tuple[bool, str]]:
             return ""
 
     free = shutil.disk_usage(Path.home()).free
+    existing = bool(state())
+    space = (f"Keep at least {LOW // 1024**3} GB free while hosting." if existing
+             else f"Making the machine takes {NEEDED // 1024**3} GB, and it may grow to 20 GB.")
     vault = "FileVault is On" in output("fdesetup", "status")
     firewall = "enabled" in output("/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate")
     plugged = output("pmset", "-g", "custom").partition("AC Power:")[2]
@@ -230,8 +243,7 @@ def facts() -> list[tuple[bool, str]]:
     return [
         (apple, "This Mac has an Apple chip, which the machine needs." if apple
          else "This Mac has an Intel chip. The machine needs a Mac with an Apple chip."),
-        (free >= NEEDED or bool(state()), f"{free // 1024**3} GB of disk is free. Making the machine takes {NEEDED // 1024**3} GB, "
-                                          "and it may grow to 20 GB."),
+        (free >= (LOW if existing else NEEDED), f"{free // 1024**3} GB of disk is free. {space}"),
         (vault, "FileVault encrypts the disk, so a stolen Mac gives nothing away." if vault
          else "FileVault is off. Turn it on in System Settings > Privacy & Security before hosting anyone's records."),
         (firewall, "The Mac's own firewall is on." if firewall
@@ -843,9 +855,9 @@ def reachable(host: str) -> bool:
     """Through the public internet, like a resident. This Mac's own Tailscale would take a short cut."""
     looked_up = run("dig", "+short", "+time=3", "+tries=1", "@1.1.1.1", host, "A", quiet=True, check=False).stdout.decode()
     address = next((line for line in looked_up.split() if re.fullmatch(r"[\d.]+", line)), "")
-    return bool(address) and run(
-        "curl", "--silent", "--fail", "--noproxy", "*", "--max-time", "20", "--output", "/dev/null",
-        "--resolve", f"{host}:443:{address}", f"https://{host}/health", quiet=True, check=False).returncode == 0
+    return bool(address) and healthy(run(
+        "curl", "--silent", "--fail", "--noproxy", "*", "--max-time", "20", "--max-filesize", "512", "--write-out", "%{http_code}",
+        "--resolve", f"{host}:443:{address}", f"https://{host}/health", quiet=True, check=False))
 
 
 def offline() -> None:
@@ -878,11 +890,35 @@ def reached(host: str) -> bool:
 def age(name: str) -> float:
     """Days since the time in the name of a copy or a release. Without one it is too old for anything."""
     stamp = re.search(r"\d{8}T\d{6}Z", name)
-    return (datetime.now(UTC) - datetime.strptime(stamp.group(), "%Y%m%dT%H%M%S%z")) / timedelta(days=1) if stamp else math.inf
+    try:
+        return (datetime.now(UTC) - datetime.strptime(stamp.group(), "%Y%m%dT%H%M%S%z")) / timedelta(days=1) if stamp else math.inf
+    except ValueError:
+        return math.inf
 
 
 def row(name: str, text: str) -> None:
     say(f"{name:<20} {text}")
+
+
+def safeguards(row: Callable[[str, str], None], look: dict[str, str], *, incomplete: bool) -> None:
+    """The last good copy can be recent even after the timer stops or the next run fails."""
+    states = told("systemctl", "show", "--property=Id,ActiveState,UnitFileState,Result", "vademecum-backup.timer",
+                  "vademecum-backup.service", "nftables.service", check=False)
+    units = {}
+    for group in states.split("\n\n"):
+        fields = dict(line.split("=", 1) for line in group.splitlines() if "=" in line)
+        units[fields.get("Id")] = fields
+    for unit, label in (("vademecum-backup.timer", "Nightly timer"), ("nftables.service", "VM firewall")):
+        details = units.get(unit, {})
+        ready = details.get("ActiveState") == "active" and details.get("UnitFileState") == "enabled"
+        row(label, "active and enabled" if ready else "inactive, disabled or unknown")
+        if not ready:
+            look[unit] = (f"{label} could not be confirmed active and enabled. Check it with "
+                          f"limactl shell vademecum sudo systemctl status {unit}. Run ./scripts/host.sh deploy to install it again.")
+    result = units.get("vademecum-backup.service", {}).get("Result")
+    if result != "success" and not (result == "exit-code" and incomplete):
+        look["last backup"] = ("The last backup job failed or its result is unknown. Check disk space and run "
+                               "./scripts/host.sh backup before relying on the next nightly copy.")
 
 
 def survey(row: Callable[[str, str], None]) -> dict[str, str]:
@@ -913,6 +949,13 @@ def survey(row: Callable[[str, str], None]) -> dict[str, str]:
             look[unit] = f"{name}: not running. Run ./scripts/host.sh start"
     if unfinished():
         look["restore"] = "A restore is not finished, and the desk stays off until it is. Run ./scripts/host.sh start"
+    if not changes and not look.keys() & {"vademecum-api", "vademecum-gateway", "restore"}:
+        if answers(starting=False):
+            row("Private health", "desk and records answer")
+        else:
+            row("Private health", "FAILED")
+            look["health"] = ("The services are running but the private desk failed its health check. "
+                              "Run ./scripts/host.sh status again and check both services before inviting anyone.")
     if changes:
         row("Library", "change in progress. Let it finish before another operation.")
     elif inside("test", "-e", str(transfer.BEFORE), quiet=True, check=False).returncode == 0:
@@ -925,8 +968,9 @@ def survey(row: Callable[[str, str], None]) -> dict[str, str]:
             if waiting := asked(transfer.LIBRARY.name, WAITING)[0][0]:
                 row("New material", f"{waiting} note{'' if waiting == 1 else 's'} on library texts wait{'s' if waiting == 1 else ''} "
                                     "for you or your assistant")
-        except Stop:
+        except (Stop, ValueError, IndexError):
             row("Library", "counts unavailable. Check the release and services.")
+            look["counts"] = "The library counts could not be read. Check the installed version with ./scripts/host.sh status"
     address = public_address()
     if address == LOCAL:
         row("Public address", "none. Only this Mac can reach it")
@@ -937,7 +981,7 @@ def survey(row: Callable[[str, str], None]) -> dict[str, str]:
             look["address"] = "The public address does not answer. If this Mac is online, run ./scripts/host.sh tunnel"
     here, there = shutil.disk_usage(Path.home()).free, re.search(r"\d+", told("df", "-B1", "--output=avail", "/", check=False))
     inner = f"{int(there.group()) / 1024**3:.1f}G" if there else "unknown"
-    row("Free disk", f"{inner} in the machine, {here / 1024**3:.0f}G on this Mac")
+    row("Free disk", f"{inner} in the machine, {here // 1024**3}G on this Mac")
     if here < LOW:
         look["mac disk"] = "This Mac's disk is nearly full. The machine fails when it is. Make room."
     if there and int(there.group()) < 2 * 1024**3:
@@ -950,14 +994,36 @@ def survey(row: Callable[[str, str], None]) -> dict[str, str]:
     if short := copier.without(nightly):          # Under the number, so that the watch also tells when it grows.
         look[f"damaged {short}"] = (f"The newest copy is not complete.{copier.lacking(short)} "
                                     f"Run ./scripts/host.sh backup to see whether that is still so. {DAMAGED}")
+    safeguards(row, look, incomplete=bool(short))
+    if not changes and not look.keys() & {"version", "restore"}:
+        try:
+            missing = int(copies("missing"))
+        except (ValueError, Stop):
+            look["inventory"] = "The machine could not check for missing workspace files. Run ./scripts/host.sh status again."
+        else:
+            if missing and not short:
+                look[f"missing {missing}"] = (f"Missing or empty workspace files found ({missing}). "
+                                              f"Run ./scripts/host.sh backup to protect the last usable copy. {DAMAGED}")
     sealed = newest_sealed()
     row("", f"on this Mac    {sealed.name if sealed else 'none'}")
     if sealed is None or age(sealed.name) > 8:
         look["sealed"] = "This Mac has no copy from the last eight days. Run ./scripts/host.sh backup"
-    if also := second():
-        row("", f"in {also['folder']}  {also['newest']}")
-        if age(also["newest"]) > 30:
-            look["second"] = f"The copies in {also['folder']} are more than 30 days old. Plug in that disk and run ./scripts/host.sh backup"
+    try:
+        if also := second():
+            disk = Path(also["folder"])
+            if age(also["newest"]) > 30:
+                look["second"] = f"The copies in {disk} are more than 30 days old. Plug in that disk and run ./scripts/host.sh backup"
+            if disk.is_dir():
+                secondary_file(also)
+                place = "same volume as this Mac" if on_mac(disk) else "another volume"
+                row("", f"in {disk}  {also['newest']} ({place})")
+            else:
+                row("", f"second folder offline. Last sent {also['newest']}")
+        else:
+            row("Second copy", "no destination configured")
+    except (OSError, Stop):
+        look.setdefault("second", "The second backup location or its last file is missing or changed. "
+                                  "Check the disk and run ./scripts/host.sh backup --test")
     if told("bash", "-c", "test -e /run/reboot-required && echo yes || true"):
         row("Updates", "a restart is due and happens at 04:30")
     tried = told("bash", "-c", "journalctl -k --since -7days -g 'vademecum blocked going out' --no-pager -q | wc -l")
@@ -1344,9 +1410,35 @@ ALSO = "also.json"  # Beside the copies: the folder for a second one, and the la
 
 def second() -> dict | None:
     try:
-        return json.loads((BACKUPS / ALSO).read_text())
+        note = json.loads((BACKUPS / ALSO).read_text())
+        second_folder(note["folder"])
+        if not re.fullmatch(r"vademecum-\d{8}T\d{6}Z(?:-without-\d+)?\.tar\.gz\.sealed", note["newest"]):
+            raise ValueError
+        return note
     except FileNotFoundError:
         return None
+    except (OSError, ValueError, TypeError, KeyError, argparse.ArgumentTypeError):
+        raise Stop("The second backup location cannot be read. Check the disk, then choose it again with "
+                   "./scripts/host.sh backup --also FOLDER") from None
+
+
+def on_mac(folder: Path) -> bool:
+    return folder.stat().st_dev == BACKUPS.stat().st_dev
+
+
+def secondary_file(note: dict, *, verify: bool = False) -> Path:
+    """Before another write, require the last delivered file. A mount point can lead to a different disk today."""
+    folder = Path(note["folder"])
+    file = folder / note["newest"]
+    if not folder.is_dir():
+        raise Stop("The second folder is not connected. Is the disk plugged in?")
+    if note.get("separate") and on_mac(folder):
+        raise Stop("The second folder is now on this Mac. Check that the right disk is mounted.")
+    if file.is_symlink() or not file.is_file() or ("size" in note and file.stat().st_size != note["size"]):
+        raise Stop("The last second copy is missing or changed. Check the disk before choosing the folder again.")
+    if verify and "digest" in note and copier.digest(file) != note["digest"]:
+        raise Stop("The last second copy has changed. Check the disk before choosing the folder again.")
+    return file
 
 
 def backup(also: Path | None = None, only_here: bool = False, fresh: bool = True) -> int:
@@ -1361,22 +1453,29 @@ def backup(also: Path | None = None, only_here: bool = False, fresh: bool = True
     except OSError as fault:
         raise Stop(f"The copy could not be written to this Mac: {fault.strerror or fault}. The one in the machine is there.") from None
     say(f"An encrypted copy is in {BACKUPS / name}.sealed ({len(sealed) / 1e6:.1f} MB). Its key is in this Mac's Keychain.")
-    fault, before = 0 if complete(name) else 1, second()
+    fault = 0 if complete(name) else 1
+    try:
+        before = second()
+    except Stop as reason:
+        if not (also or only_here):
+            row("LOOK", str(reason))
+            return 1
+        before = None
     if only_here:
         (BACKUPS / ALSO).unlink(missing_ok=True)
         kept = f" The copies in {before['folder']} stay there until you delete them." if before else ""
         say(f"From now on that is the only place.{kept}")
     elif also or before:
-        return put_second(also or Path(before["folder"]), name, sealed, key) or fault
+        return put_second(also or Path(before["folder"]), name, sealed, key, previous=None if also else before) or fault
     return fault
 
 
 def put(folder: Path, name: str, sealed: bytes, key: bytes, keep: int = KEEP_AT_LEAST) -> None:
     """One copy in a folder. It counts once it was read back and opened. Old ones go after that."""
-    part = folder / "arriving.part"               # Always the same, so the next one replaces what a power cut left.
+    part = folder / ".vademecum-arriving.part"
+    part.unlink(missing_ok=True)
     try:
-        part.touch(mode=0o600)
-        with part.open("wb") as file:
+        with os.fdopen(os.open(part, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as file:
             file.write(sealed)
             file.flush()
             os.fsync(file.fileno())
@@ -1387,19 +1486,24 @@ def put(folder: Path, name: str, sealed: bytes, key: bytes, keep: int = KEEP_AT_
     prune(folder, key, keep)
 
 
-def put_second(folder: Path, name: str, sealed: bytes, key: bytes) -> int:
+def put_second(folder: Path, name: str, sealed: bytes, key: bytes, *, previous: dict | None = None) -> int:
     """On a disk that can be kept elsewhere. The first copy is already safe, so a fault here is only told."""
     try:
         if not folder.is_dir():
             raise Stop("There is no such folder. Is the disk plugged in?")
         if folder.samefile(BACKUPS):              # macOS takes other capitals for the same folder.
             raise Stop("The first one is in that folder.")
+        if previous:
+            prior = secondary_file(previous, verify=True)
+            if "digest" not in previous:          # Upgrade from an older location note.
+                unseal(key, prior.name.removesuffix(".sealed"), prior.read_bytes())
+        own = on_mac(folder)
         put(folder, name, sealed, key, keep=1)    # It is seldom there, and a deleted record must not stay for months.
-        own = folder.stat().st_dev == BACKUPS.stat().st_dev
+        remember(ALSO, {"folder": str(folder), "newest": f"{name}.sealed", "separate": not own,
+                        "size": len(sealed), "digest": hashlib.sha256(sealed).hexdigest()})
     except (OSError, Stop) as fault:
         row("LOOK", f"No second copy went to {folder}. {getattr(fault, 'strerror', None) or fault}")
         return 1
-    remember(ALSO, {"folder": str(folder), "newest": f"{name}.sealed"})
     say(f"The same copy is in {folder}. Every backup puts one there from now on. --only-here stops that.")
     if own:
         say("It is on this Mac's own disk and is lost with it, unless something takes it elsewhere, like iCloud Drive.")
@@ -1414,10 +1518,26 @@ def test_copies() -> int:
     if newest is None:
         say("There is no copy on this Mac yet. Run ./scripts/host.sh backup")
         return 1
-    count = compared(unseal(seal_key(make=False), newest.name.removesuffix(".sealed"), newest.read_bytes()))
+    key = seal_key(make=False)
+    count = compared(unseal(key, newest.name.removesuffix(".sealed"), newest.read_bytes()))
     say(f"{newest.name} on this Mac: opened with its key, and all {count} databases are as they were when it was made."
         f"{copier.lacking(copier.without(newest.name))}")
-    return 1 if copier.without(newest.name) or copier.without(newest_inside()) else 0
+    incomplete = copier.without(newest.name) or copier.without(newest_inside())
+    if also := second():
+        try:
+            other = secondary_file(also, verify=True)
+            count = compared(unseal(key, other.name.removesuffix(".sealed"), other.read_bytes()))
+        except (Stop, OSError) as reason:
+            row("LOOK", f"The second copy could not be checked. {getattr(reason, 'strerror', None) or reason}")
+            return 1
+        volume = "the same volume as this Mac" if on_mac(other.parent) else "another volume"
+        short = copier.without(other.name)
+        say(f"{other.name} in the second folder on {volume} opened with its key. All {count} databases match its list."
+            f"{copier.lacking(short)}")
+        incomplete = incomplete or short
+    else:
+        say("No second backup location is configured. This test covers the machine and this Mac only.")
+    return int(bool(incomplete))
 
 
 def compared(packed: bytes) -> int:
@@ -1427,10 +1547,10 @@ def compared(packed: bytes) -> int:
             files = {item.name.removeprefix("./"): pack.extractfile(item) for item in pack if item.isfile()}
             listed = json.load(files["manifest.json"])["files"]
             found = {name: hashlib.file_digest(file, "sha256").hexdigest() for name, file in files.items() if name.endswith(".sqlite3")}
-    except (KeyError, ValueError, OSError, EOFError, tarfile.TarError, zlib.error):
+    except (KeyError, TypeError, ValueError, OSError, EOFError, tarfile.TarError, zlib.error):
         listed, found = {}, None
-    if found != listed:
-        raise Stop("The newest copy on this Mac is incomplete. Run ./scripts/host.sh backup and test again.")
+    if found != listed or found is None:
+        raise Stop("The copy is incomplete. Run ./scripts/host.sh backup and test again.")
     return len(found)
 
 

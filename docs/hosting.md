@@ -150,8 +150,8 @@ Copies stay longer while [someone's records are damaged](#someones-records-are-d
 ## Keep it healthy
 
 - **The watch.** After `./scripts/host.sh watch --on` this Mac checks every 15 minutes what `status` checks, and makes an encrypted copy once a week. A notice appears when something new needs you and when it is over, not each time. It keeps away while another command is at work, so a window with an open question holds it off. After a day a notice and `status` say so. `--off` ends it. It works while you are signed in and the Mac is awake. If no notice appears when you turn it on, allow notifications for Script Editor in System Settings.
-- `./scripts/host.sh status` shows what is running, whether the address answers from outside, free disk, the newest copies and when the watch last ran. Each line that starts with **LOOK** needs you and names the command that helps.
-- **Now and then**, run `./scripts/host.sh backup --test`. It proves that the newest copy in the machine and the newest on this Mac are whole, and that every resident's records in the first one open.
+- `./scripts/host.sh status` asks the private gateway and its records service for a health response, even before a public address exists. It checks the VM firewall service, nightly timer, last backup result, missing workspace files, free disk and the watch. If a public address exists, the command also checks it from outside. Each **LOOK** line names an action.
+- Run `./scripts/host.sh backup --test` after a release and when changing backup disks. It opens the databases in a fresh VM copy beside the live service. It also opens the newest encrypted Mac copy and the last copy delivered to the configured second folder, comparing the databases with their saved digests in memory. Connect the disk first. A missing or incomplete copy makes the test fail.
 - **Notes on library texts** that wait for you or your assistant are counted by `status`, when there are any. They are under **New material** on the desk.
 - **Security updates** to the machine's own system install by themselves. The machine may restart at 04:30.
 - **After changing Vademecum**, run its tests, commit the change, for example with `git commit --all --message "Correct a spoken word"`, and run `./scripts/host.sh deploy`. It names the branch and commit it installs, and stops when the folder has changes that are in no commit. `--anyway` installs them and adds `-changed` to the release's name. Before the switch the new release opens every resident's records in a copy made at that moment. If it cannot open them all, or does not start, it is not put in use, the one before it goes on, and the message says how many did not open or what went wrong. Have the program repaired, then deploy again. With 150 residents this adds one or two minutes, and the desk stays on meanwhile. The installer tries the previous release if startup fails. A database migration can prevent the older release from opening it. Keep the backup from before deployment.
@@ -188,6 +188,8 @@ The encrypted copies are on this Mac, and so is the only key to them. If the Mac
 
 The copies on this Mac are in `~/Library/Application Support/Vademecum Director/Backups/Hosted`. Those older than two weeks go, but never the last three. On the second disk only the last one always stays. A disk that is seldom there would otherwise keep deleted records for months. The copies on a disk you no longer use stay until you delete them.
 
+Before repeating a delivery, Vademecum looks for the previous file and checks its digest. If a different disk appears at the same path, or the file has changed, the copy on this Mac still completes. Inspect the disk before choosing it again with `--also`. Two folders on this Mac offer no protection against loss of the Mac. Even separate volumes can share one physical device.
+
 The last copy with a sound version of someone's [damaged records](#someones-records-are-damaged) stays too, in both places and whatever its age.
 
 Vademecum never makes a second key while copies exist. If the key is gone from the Keychain, `./scripts/host.sh key` stores the one from your password manager again.
@@ -214,7 +216,7 @@ This is also the way back when this Mac is lost. You need a copy, the key and [t
 | Records were lost or damaged | `./scripts/host.sh restore FILE`, with a copy from [this Mac's folder](#keep-the-key-and-a-second-copy) or the second disk. It checks the copy first and asks before it replaces anything. What ended since then stays ended: who left or was shut out, deleted records, replaced passphrases, and sources put on hold or removed. Repeat what was added since: people let in or renewed, and sources added or activated. If this machine cannot know all that ended, as with a copy from another Mac, it says what to look at and leaves the desk off until you have done so. |
 | A restore was interrupted | `./scripts/host.sh start` completes it. |
 | `status` says that the newest copy is not complete | See [Someone's records are damaged](#someones-records-are-damaged). |
-| Someone finds an empty desk | Act within two weeks. The end of [Someone's records are damaged](#someones-records-are-damaged) says how. |
+| Someone cannot open their records | Run `./scripts/host.sh status` and see [Someone's records are damaged](#someones-records-are-damaged). |
 | The machine's disk has too little room | `./scripts/host.sh stop`, then `limactl edit --set '.disk="40GiB"' vademecum`, then `./scripts/host.sh start`. |
 | This Mac is lost | Remove the old machine in [Tailscale's admin page](https://login.tailscale.com/admin/machines) at once, also so that the new one gets its address. Then go on with step 3 of [Move to another Mac](#move-to-another-mac). |
 
@@ -230,7 +232,9 @@ Each resident has a database file of their own. If one is damaged or cannot be r
 
 Until then the last copy with a sound version of those records stays in the machine, on this Mac and on the second disk, whatever its age. If you restore a copy that is not complete, it says how many people's records it lacks, and what the machine has of them stays as it is.
 
-**If someone finds an empty desk**, their records are lost, and they came back before the next copy could notice. No message tells you, and the copies made since look complete. Within two weeks, restore the newest copy from before that day, or agree with them to go on with the empty desk. The copies with their records go after that.
+**Before the next copy**, the desk refuses to start over if an established workspace disappears. Its presence mark is an empty file outside the resident's folder, under `established`. The service builds marks for existing databases on upgrade and after a restore. Deleting all records deliberately retires the corresponding mark and leaves the deletion history intact. Never clear either directory by hand.
+
+If someone sees an unexpectedly empty desk, preserve earlier copies and investigate immediately. Loss before the first mark, simultaneous loss of both directories, or replacement with a different valid database may escape this check. Protect the last good copy before the usual two-week retention period ends.
 
 ## If you are away
 

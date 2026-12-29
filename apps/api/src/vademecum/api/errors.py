@@ -20,7 +20,7 @@ from ..model.host import SubmissionRefused
 from ..storage.common import NotFoundError
 from ..storage.schematics import InvalidSchematic
 from ..storage.sources import ConflictError
-from ..tenancy import Unauthenticated
+from ..tenancy import Unauthenticated, WorkspaceUnavailable
 
 # How a bridge failure category becomes an HTTP status. The distinction that
 # matters to a caller is "the connection is not there" (503) versus "it
@@ -60,6 +60,14 @@ def _body(code: str, message: str, request: Request, fields: list[dict[str, str]
 
 
 def install(app: FastAPI) -> None:
+    @app.exception_handler(WorkspaceUnavailable)
+    async def _workspace_unavailable(request: Request, exc: WorkspaceUnavailable) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=_body("workspace_unavailable", "Your records could not be opened. Please contact your program.", request),
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:
         fields = [

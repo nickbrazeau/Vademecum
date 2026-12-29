@@ -9,7 +9,7 @@ After=vademecum-api.service
 [Service]
 User=vademecum
 EnvironmentFile=/etc/vademecum/vademecum.env
-ExecStartPre=/usr/bin/curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8765/api/health
+ExecStartPre=/usr/bin/curl -fsS -o /dev/null --noproxy * --connect-timeout 2 --max-time 7 --retry 60 --retry-max-time 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8765/api/health
 ExecStart=/opt/vademecum/current/venv/bin/python -m vademecum_mcp serve --http
 Restart=always
 RestartSec=3

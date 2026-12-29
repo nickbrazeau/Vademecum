@@ -75,7 +75,7 @@ class Narrator:
 
     def tidy(self, workspace: Path) -> None:
         """Remove every recording that no longer belongs to a ready bundle of an open gap."""
-        with closing(connect_reader(workspace / DATABASE_FILENAME)) as db:
+        with closing(connect_reader(workspace / DATABASE_FILENAME, existing=True)) as db:
             keep = bundles.spoken(db)
         with self._changed:
             for bundle in [b for b, place in self._waiting.items() if place == workspace and b not in keep]:
@@ -126,7 +126,7 @@ class Narrator:
             logger.info("podcast_read outcome=%s", outcome)
 
     def _make(self, workspace: Path, bundle: str) -> str:
-        with closing(connect_reader(workspace / DATABASE_FILENAME)) as db:
+        with closing(connect_reader(workspace / DATABASE_FILENAME, existing=True)) as db:
             episode = bundles.episode(db, bundle)
         if episode is None:
             return "gone"

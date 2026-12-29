@@ -155,7 +155,10 @@ class Vm:
         self.says = {
             "limactl list": "", "current/RELEASE": f"{stamp(days=-1)}-abc1234", "list-units": "",
             "/run/reboot-required": "", "journalctl -k": "0", "df -B1": f"Avail\n{15 * 1024**3}", "tailscale funnel": "",
-            "dig ": "203.0.113.7", "curl --silent": "", "launchctl": "", "osascript": "", "tmutil": "", "autostart": "",
+            "dig ": "203.0.113.7", "curl --silent": '{"status":"ok"}200', "launchctl": "", "osascript": "", "tmutil": "", "autostart": "",
+            "show --property=Id": ("Id=vademecum-backup.timer\nActiveState=active\nUnitFileState=enabled\n\n"
+                                   "Id=vademecum-backup.service\nResult=success\n\n"
+                                   "Id=nftables.service\nActiveState=active\nUnitFileState=enabled"),
         }
         self.backup = backup_program()
         for name, value in (*values().items(), ("VADEMECUM_DATA_DIR", str(data))):
@@ -229,7 +232,7 @@ class Vm:
             case [_, "-m", "vademecum_mcp", "invite", *rest]:
                 return program(gateway.run, ["invite", *rest])
             case ["/usr/bin/python3", "-I", "/opt/vademecum/bin/backup.py", *rest]:
-                assert rest[0] == "test" or not self.active, "records are moved only while the desk is off"
+                assert rest[0] in ("test", "missing") or not self.active, "records are moved only while the desk is off"
                 return program(self.backup.main, rest)
             case ["/usr/bin/python3", "-I", "-c", code, *rest]:
                 with pytest.MonkeyPatch.context() as patch:
@@ -243,7 +246,7 @@ class Vm:
             case ["systemctl", action, *units]:
                 return self.systemctl(action, set(units))
             case ["curl", "-fsS", *_]:
-                return 0 if len(self.active) == 2 else 7, "", ""
+                return 0 if len(self.active) == 2 else 7, '{"status":"ok"}200', ""
             case ["sed", "-i", step, _]:
                 _, old, new, _ = step.split("|")
                 self.settings.write_text(re.sub(old, new, self.settings.read_text(), flags=re.MULTILINE))

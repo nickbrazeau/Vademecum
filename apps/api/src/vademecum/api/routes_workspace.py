@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Request
 from ..storage.sources import ConflictError
 from ..tenancy import Workspace
 from . import schemas
-from .deps import get_workspace
+from .deps import get_workspace, require_own_records
 
 router = APIRouter(prefix="/workspace", tags=["workspace"])
 
@@ -45,7 +45,6 @@ def describe(request: Request, workspace: Workspace = Depends(get_workspace)) ->
 async def delete_workspace(
     payload: WorkspaceDeletion,
     request: Request,
-    workspace: Workspace = Depends(get_workspace),
 ) -> dict:
     settings = request.app.state.settings
     if settings.tenancy != "multi":
@@ -53,13 +52,19 @@ async def delete_workspace(
             "not_in_this_mode",
             "This workspace is the data directory on Source; remove it there.",
         )
-    revoked = request.app.state.token_resolver.revoke_all_for(workspace.learner_id)
+    if settings.pilot_enabled:
+        # A resident can still delete an unreadable workspace. Never create one to delete it.
+        require_own_records(request)
+        account = request.state.account
+    else:
+        account = (await get_workspace(request)).learner_id
+    revoked = request.app.state.token_resolver.revoke_all_for(account)
     if settings.pilot_enabled and revoked == 0:
         raise ConflictError(
             "session_revocation_failed",
             "Could not confirm sign-out. Your records were kept. Sign in again and retry.",
         )
     if request.app.state.narrator is not None:
-        request.app.state.narrator.forget(workspace.data_dir)
-    removed = await request.app.state.workspaces.delete(workspace.learner_id)
+        request.app.state.narrator.forget(request.app.state.workspaces.layout(account))
+    removed = await request.app.state.workspaces.delete(account)
     return {"deleted": True, "files_removed": removed, "connections_revoked": revoked}

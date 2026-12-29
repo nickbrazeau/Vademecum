@@ -62,6 +62,9 @@ FAULTS = {
     "not installed": (lambda vm: vm.says.update({"current/RELEASE": ""}), "Vademecum is not installed", "create"),
     "no records": (lambda vm: vm.active.remove("vademecum-api"), "Records and library: not running", "start"),
     "no desk": (lambda vm: vm.active.remove("vademecum-gateway"), "Desk and assistant: not running", "start"),
+    "stalled desk": (lambda vm: vm.fails.add("curl -fsS"), "private desk failed", "status"),
+    "wrong answer": (lambda vm: vm.says.update({"curl -fsS": "<h1>wrong page</h1>200"}), "private desk failed", "status"),
+    "public redirect": (lambda vm: vm.says.update({"curl --silent": '{"status":"ok"}302'}), "The public address does not answer", "tunnel"),
     "no answer": (lambda vm: vm.fails.add("curl --silent"), "The public address does not answer", "tunnel"),
     "no nightly copy": (lambda vm: older(vm, vm.copies, "*.tar.gz", hours=-49), "no copy from the last two days", "backup"),
     "no copy in the machine": (lambda vm: [file.unlink() for file in vm.copies.iterdir()], "no copy from the last two days", "backup"),
@@ -116,6 +119,39 @@ def test_a_full_mac_is_a_fault_of_the_hosted_copy_too(healthy, capsys, monkeypat
     assert host.main(["status"]) == 1
     line, = look(capsys)
     assert "This Mac's disk is nearly full" in line
+
+
+@pytest.mark.parametrize(("before", "after", "problem"), [
+    ("Result=success", "Result=exit-code", "last backup job failed"),
+    ("ActiveState=active", "ActiveState=inactive", "Nightly timer"),
+    ("UnitFileState=enabled", "UnitFileState=disabled", "Nightly timer"),
+    ("Id=nftables.service", "Id=other.service", "VM firewall"),
+])
+def test_a_recent_copy_does_not_hide_a_new_failure(healthy, capsys, before, after, problem):
+    key = "show --property=Id"
+    healthy.says[key] = healthy.says[key].replace(before, after, 1)
+    assert host.main(["status"]) == 1
+    line, = look(capsys)
+    assert problem in line
+
+
+def test_a_private_copy_gets_a_bounded_probe_and_never_checks_the_public_internet(healthy, capsys, monkeypatch):
+    healthy.settings.write_text(healthy.settings.read_text().replace(PUBLIC, host.LOCAL))
+    healthy.says["curl -fsS"] = "unrelated private message"
+    assert host.main(["status"]) == 1
+    said = capsys.readouterr().out
+    assert "private desk failed" in said and "unrelated" not in said
+    call, = [step for step in healthy.ran if "curl " in step]
+    assert "--max-time 7" in call and "--retry" not in call and f"{host.LOCAL}/health" in call
+    monkeypatch.setattr(host, "inside", lambda *a, **kw: (_ for _ in ()).throw(subprocess.TimeoutExpired(a, kw["timeout"])))
+    assert not host.answers() and not host.answers(starting=False)
+
+
+def test_unavailable_library_counts_need_attention(healthy, capsys):
+    healthy.fails.add("SELECT")
+    assert host.main(["status"]) == 1
+    line, = look(capsys)
+    assert "library counts" in line
 
 
 def test_a_machine_that_does_not_say_how_much_disk_is_free_stops_nothing(healthy, capsys):

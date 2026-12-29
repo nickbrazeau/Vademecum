@@ -1,6 +1,7 @@
 """Copies of the hosted records (ADR 0047). Runs inside the virtual machine, as Vademecum's own account.
 
     backup.py make           copy every database while the desk stays open, check each copy, pack them
+    backup.py missing        count expected workspace files that are absent or empty, without opening any
     backup.py test [FILE]    unpack the newest copy somewhere else, check it, start the API and the gateway on it and
                              open every resident's database. FILE PYTHON does so with a release that is not in use yet
     backup.py restore FILE   put a copy in place of the records and end every session (services stopped)
@@ -32,11 +33,11 @@ import subprocess
 import sys
 import tarfile
 import time
-import urllib.request
 import zlib
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, suppress
 from datetime import UTC, datetime
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 from typing import IO
@@ -47,6 +48,7 @@ PYTHON = "/opt/vademecum/current/venv/bin/python"
 MARKER = ".hosted-pilot"
 SHARED = ("mcp/access.sqlite3", "vademecum-common.sqlite3")      # The sign-ins and the library. Nobody can use the rest without them.
 DELETED = "deleted"                              # A mark for every deletion. Never in a copy, carried over by a restore.
+ESTABLISHED = "established"                      # tenancy.py marks each workspace here. Rebuilt on a restored machine.
 RESTORING, RESTORED = ".restoring", ".restored"
 SWAP = ".swap"                                   # Beside the copies: the records on their way in, and out.
 KEEP_DAYS, KEEP_AT_LEAST = 14, 3
@@ -94,11 +96,35 @@ def now() -> str:
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
+def expected() -> Iterator[Path]:
+    """Markers survive a lost resident folder. They are absent for a first visit or after a deliberate deletion."""
+    folder = DATA / ESTABLISHED
+    if folder.is_dir():
+        for mark in folder.iterdir():
+            if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", mark.name):
+                yield DATA / "learners" / mark.name / "vademecum.sqlite3"
+
+
+def missing() -> int:
+    """A cheap warning between backups. The next backup checks integrity and keeps the last good copy."""
+    count = 0
+    for path in expected():
+        try:
+            if path.is_file() and path.stat().st_size >= 100:  # Even the SQLite header needs 100 bytes.
+                continue
+        except OSError:
+            pass
+        if (DATA / ESTABLISHED / path.parent.name).exists():
+            count += 1
+    return count
+
+
 def databases() -> list[Path]:
     """Every database among the records, also one that should be there and cannot be seen: one for each resident's folder,
     and the shared two. Those are missed once there is such a folder or a copy with them, and not at a first start."""
     everyone = DATA / "learners"
     own = [folder / "vademecum.sqlite3" for folder in (everyone.iterdir() if everyone.exists() else ()) if folder.is_dir()]
+    own.extend(expected())
     shared = [DATA / name for name in SHARED if own or held_before(name)]
     return sorted({*DATA.rglob("*.sqlite3"), *own, *shared})
 
@@ -134,9 +160,9 @@ def make() -> Path:
                 files[str(name)] = digest(one.rename(work / name))
             elif name.parts[0] != "learners":
                 raise SystemExit(f"{name.name} is gone, damaged or cannot be read. Nothing was copied.")
-            elif source.parent.exists():        # Otherwise a resident deleted their workspace a moment ago.
+            elif source.parent.exists() or (DATA / ESTABLISHED / source.parent.name).exists():
                 damaged.append(str(name))
-                if nothing_in(source) and held_before(str(name)):
+                if source.parent.exists() and nothing_in(source) and held_before(str(name)):
                     with suppress(OSError):     # They may be deleting it just now.
                         leave_note(source)
         (work / MARKER).touch()
@@ -304,18 +330,18 @@ def serves(place: Path, python: str) -> None:
     """Both services start on these records, on ports of their own. Without the gateway nobody gets in either. It asks the
     API itself whether that is the hosted one."""
     settings = {"VADEMECUM_DATA_DIR": str(place), "VADEMECUM_PORT": TEST_PORT, "VADEMECUM_MCP_PORT": TEST_GATE}
-    with (running("API", f"http://127.0.0.1:{TEST_PORT}/api/health", settings, python, "-m", "vademecum"),
-          running("gateway", f"http://127.0.0.1:{TEST_GATE}/health", settings, python, "-m", "vademecum_mcp", "serve", "--http")):
+    with (running("API", TEST_PORT, settings, python, "-m", "vademecum"),
+          running("gateway", TEST_GATE, settings, python, "-m", "vademecum_mcp", "serve", "--http")):
         pass
 
 
 @contextmanager
-def running(name: str, address: str, settings: dict[str, str], *command: str) -> Iterator[None]:
+def running(name: str, port: str, settings: dict[str, str], *command: str) -> Iterator[None]:
     """A service of Vademecum's for as long as it is needed. It has to answer first."""
     with TemporaryFile() as said:
         server = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=said, env={**os.environ, **settings})
         try:
-            if answers(address, server):
+            if answers(port, server):
                 yield
                 return
         finally:
@@ -326,16 +352,28 @@ def running(name: str, address: str, settings: dict[str, str], *command: str) ->
     raise SystemExit(f"The records unpacked, but the {name} did not start on them.")
 
 
-def answers(address: str, server: subprocess.Popen) -> bool:
+def answers(port: str, server: subprocess.Popen) -> bool:
+    """Only the expected service on loopback. No proxy, redirects or unbounded response bodies."""
+    deadline = time.monotonic() + 60
     for _ in range(120):                        # A minute. A release that is not in use yet starts for the first time here.
         time.sleep(0.5)
-        if server.poll() is not None:
+        if server.poll() is not None or time.monotonic() >= deadline:
             return False
         try:
-            with urllib.request.urlopen(address, timeout=5):  # noqa: S310 - this machine only
-                return True
-        except OSError:
+            with closing(HTTPConnection("127.0.0.1", int(port), timeout=7)) as connection:
+                connection.request("GET", "/api/health" if port == TEST_PORT else "/health")
+                with connection.getresponse() as reply:
+                    if reply.status != 200:
+                        return False
+                    body = json.loads(reply.read(4096))
+            if port == TEST_GATE:
+                return body == {"status": "ok"}
+            return (isinstance(body, dict) and body.get("status") == "ok" and body.get("pilot_enabled") is True
+                    and body.get("tenancy") == "multi" and body.get("model_mode") == "host")
+        except (OSError, HTTPException):
             continue
+        except ValueError:
+            return False
     return False
 
 
@@ -420,6 +458,8 @@ def finish() -> None:
 def main(arguments: list[str]) -> int:
     os.umask(0o077)
     match arguments:
+        case ["missing"]:
+            print(missing())
         case ["make"]:
             copy = make()
             print(copy)

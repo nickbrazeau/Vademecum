@@ -22,7 +22,10 @@ STAND_INS = {
     "seq": "echo 1 2",                            # Two tries are enough here.
     "journalctl": 'echo "The journal: $*"; cat "$M/journal"',
     # The desk answers unless the release that was put in place last is one that does not start.
-    "curl": 'case " $(cat "$M/broken") " in *" $(cat "$M/running") "*) exit 7 ;; esac',
+    "curl": """case " $* " in *" --max-time 7 "*" --write-out "%*) ;; *) exit 92 ;; esac
+case " $(cat "$M/broken") " in *" $(cat "$M/running") "*) exit 7 ;; esac
+if [ -e "$M/response-$(cat "$M/running")" ]; then cat "$M/response-$(cat "$M/running")"
+else printf '%s' '{"status":"ok"}200'; fi""",
     "systemctl": """
 echo "$*" >> "$M/asked"
 case "$*" in
@@ -84,6 +87,8 @@ import http.server, os
 class Health(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.end_headers()
+        self.wfile.write(b'{"status":"ok","pilot_enabled":true,"tenancy":"multi","model_mode":"host"}'
+                         if self.path == "/api/health" else b'{"status":"ok"}')
     def log_message(self, *_): pass
 http.server.HTTPServer(("127.0.0.1", int(os.environ["VADEMECUM_PORT"])), Health).serve_forever()
 """
@@ -200,6 +205,22 @@ def test_a_first_release_that_does_not_start_says_so(place):
     place.broken(FIRST)
     code, said = place.install(FIRST)
     assert code == 1 and "Running" not in said and "running again" not in said
+
+
+def test_reinstalling_the_live_release_does_not_erase_it(used):
+    live = used.root / "current" / "do-not-remove"
+    live.touch()
+    code, said = used.install(FIRST)
+    assert code == 1 and "already in use" in said and live.exists()
+    assert used.asked() == [] and used.current() == FIRST
+
+
+@pytest.mark.parametrize("answer", ['{"status":"ok"}302', "login page200", '{"status":"unavailable"}200'])
+def test_bad_health_answers_trigger_rollback_without_printing_the_reply(used, answer):
+    (used.folder / f"response-{SECOND}").write_text(answer)
+    code, said = used.install(SECOND)
+    assert code == 1 and answer not in said and "running again" in said
+    assert used.current() == used.running() == FIRST
 
 
 def emptied(place) -> None:

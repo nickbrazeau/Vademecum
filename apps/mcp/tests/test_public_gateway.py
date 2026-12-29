@@ -327,6 +327,12 @@ async def test_the_health_address_knows_when_the_records_cannot_be_reached(hoste
         asked.append(path)
         if down == "silent":
             await anyio.sleep_forever()
+        if down == "empty":
+            return None
+        if down == "other":
+            return {"status": "ok", "pilot_enabled": True, "tenancy": "single", "model_mode": "host"}
+        if down == "bad":
+            return {"status": "unavailable", "pilot_enabled": True, "tenancy": "multi", "model_mode": "host"}
         if down:
             raise ApiError("unreachable", "x", 503)
         return await get(self, path, **more)
@@ -336,7 +342,7 @@ async def test_the_health_address_knows_when_the_records_cannot_be_reached(hoste
         assert (await web.get("/health")).json() == {"status": "ok"}
     assert len(asked) <= 1                                       # However often a stranger asks.
     monkeypatch.setattr(server, "HEALTH_SECONDS", 0)
-    for down in (True, "silent"):
+    for down in (True, "silent", "empty", "other", "bad"):
         monkeypatch.setattr(server, "HEALTH_PATIENCE", 0.05)
         with anyio.fail_after(10):                               # A service that says nothing must not keep the caller waiting.
             reply = await web.get("/health")
@@ -345,3 +351,23 @@ async def test_the_health_address_knows_when_the_records_cannot_be_reached(hoste
         down = False
         monkeypatch.setattr(server, "HEALTH_PATIENCE", 10)       # A busy computer is no silent service.
         assert (await web.get("/health")).status_code == 200
+
+
+async def test_simultaneous_health_checks_wait_for_the_same_result(hosted, monkeypatch):
+    from vademecum_mcp.api_client import ApiClient
+
+    asked, replies = [], []
+
+    async def answer(self, path, **more):
+        asked.append(path)
+        await anyio.sleep(0.05)
+        return {}
+
+    async def check():
+        replies.append((await hosted[0].get("/health")).status_code)
+
+    monkeypatch.setattr(ApiClient, "get", answer)
+    async with anyio.create_task_group() as group:
+        for _ in range(4):
+            group.start_soon(check)
+    assert asked == ["/api/health"] and replies == [503] * 4

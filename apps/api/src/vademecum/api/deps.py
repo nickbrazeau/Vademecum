@@ -21,7 +21,7 @@ from ..config import Settings, web_address
 from ..db import connect, connect_reader
 from ..storage import membership
 from ..storage.sources import ConflictError
-from ..tenancy import OWNER_ID, TOKEN_HEADER, Unauthenticated, Workspace
+from ..tenancy import OWNER_ID, TOKEN_HEADER, Unauthenticated, Workspace, WorkspaceUnavailable
 from .errors import Refused
 
 
@@ -166,10 +166,17 @@ def _current(request: Request) -> Workspace:
 
 
 async def get_connection(
+    request: Request,
     workspace: Workspace = Depends(get_workspace),
 ) -> AsyncIterator[sqlite3.Connection]:
     """One connection per request, to this learner's database only."""
-    connection = connect(workspace.database_path)
+    if request.app.state.settings.pilot_enabled:
+        try:
+            connection = connect(workspace.database_path, existing=True)
+        except (OSError, sqlite3.Error):
+            raise WorkspaceUnavailable() from None
+    else:
+        connection = connect(workspace.database_path)
     try:
         yield connection
     finally:

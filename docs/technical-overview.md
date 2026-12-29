@@ -342,13 +342,19 @@ Every night at 03:30 the machine copies all databases, checks each copy and pack
 and are not encrypted. The operator's command `backup` makes a new one, encrypts it and keeps it on the Mac. With `--also`
 it puts the same file in a second place, such as a disk that is kept elsewhere. With `--test` it unpacks the newest copy in
 the machine, starts the API and the gateway on it and opens every resident's database, and it compares the newest copy on
-the Mac with the list inside it.
+the Mac with the list inside it. If a second destination is configured it opens that encrypted file as well.
+Before the next delivery it checks the previous file against its saved digest.
 
 A resident's database that is damaged or cannot be read is left out, so that everyone else's is still copied. The name of
 the copy and every message about it say how many are missing and not whose. The status command and the watch report it. If
 nothing is left of someone's records, the copy puts a note in their place. Their desk then does not open, so that they do
 not begin an empty one. If the shared database or the store of sign-ins is gone or damaged, no copy is made, and that is
 reported as well.
+
+The API keeps one empty file per established workspace outside the workspace, keyed by the same opaque folder name.
+At startup it records existing files by their presence alone. A missing or empty database then prevents only that
+workspace from opening, even before a backup runs. The backup counts a missing folder as damaged and keeps its last
+usable copy. A deliberate deletion removes the presence mark and preserves the separate record of deletion.
 
 The operator can also switch on a watch. It looks at the service every 15 minutes and makes a sealed copy once a week, as
 long as the Mac is awake and the operator is signed in to it. The [hosting guide](hosting.md#keep-it-healthy) has the
@@ -373,8 +379,8 @@ from their scripts, and no settings, which have to be set again. Moving to a dif
   can use the service. That can suit a few testers and not 150 residents. The operator learns of a stop only from a notice
   of the watch on the same Mac.
 - The operator's commands serve one site. A second site needs more work first.
-- Someone whose records are lost, and who comes back before the next copy, finds an empty desk. No message tells the
-  operator. The copies with those records go after two weeks.
+- The workspace checks cannot detect a loss before the first presence mark, a simultaneous loss of both directories
+  or every replacement with a different, valid database. Independent recovery copies remain important.
 - One person can open everything. No second person has to agree, and nobody else would notice.
 - No one from outside has reviewed the security. No institution has approved the service, and Duke's rules for networks,
   sign-in and records have not been applied to it.

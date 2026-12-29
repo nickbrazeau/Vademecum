@@ -18,26 +18,33 @@ from itertools import count
 from pathlib import Path
 
 
-def connect(path: str | Path) -> sqlite3.Connection:
+def connect(path: str | Path, *, existing: bool = False) -> sqlite3.Connection:
     """Open *path* with the pragmas every Vademecum connection needs."""
     connection = sqlite3.connect(
-        str(path),
+        f"{Path(path).absolute().as_uri()}?mode=rw" if existing else str(path),
+        uri=existing,
         # Manual transaction control; see transaction() below. This also keeps
         # executescript() predictable for the migration runner.
         isolation_level=None,
         check_same_thread=False,
     )
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys=ON")
-    connection.execute("PRAGMA journal_mode=WAL")
-    connection.execute("PRAGMA busy_timeout=5000")
-    connection.execute("PRAGMA synchronous=NORMAL")
-    # Deleted words are overwritten in the file. What SQLite does by itself differs between systems.
-    connection.execute("PRAGMA secure_delete=ON")
+    try:
+        connection.row_factory = sqlite3.Row
+        if existing and not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone():
+            raise sqlite3.DatabaseError("Expected an existing database.")
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA busy_timeout=5000")
+        connection.execute("PRAGMA synchronous=NORMAL")
+        # Deleted words are overwritten in the file. What SQLite does by itself differs between systems.
+        connection.execute("PRAGMA secure_delete=ON")
+    except sqlite3.Error:
+        connection.close()
+        raise
     return connection
 
 
-def connect_reader(path: str | Path) -> sqlite3.Connection:
+def connect_reader(path: str | Path, *, existing: bool = False) -> sqlite3.Connection:
     """A connection that only ever reads committed data.
 
     Two differences from :func:`connect` matter here. It sets no journal mode:
@@ -46,7 +53,11 @@ def connect_reader(path: str | Path) -> sqlite3.Connection:
     it is a *separate* connection, so reading through it sees the last
     committed state rather than a caller's open transaction.
     """
-    connection = sqlite3.connect(str(path), isolation_level=None)
+    # mode=rw refuses to create a missing file and lets SQLite finish its own WAL cleanup on close.
+    connection = sqlite3.connect(f"{Path(path).absolute().as_uri()}?mode=rw" if existing else str(path),
+                                 uri=existing, isolation_level=None)
+    if existing:
+        connection.execute("PRAGMA query_only=ON")
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA busy_timeout=5000")
     return connection

@@ -11,9 +11,14 @@ new="$root/releases/$(cat RELEASE)"
 before="$(readlink "$root/current" || true)"
 
 healthy() {
+  local reply until=$((SECONDS + 60))
   for _ in $(seq 60); do
+    [ "$SECONDS" -lt "$until" ] || break
     sleep 1
-    curl -fsS -o /dev/null http://127.0.0.1:8766/health 2>/dev/null && return 0
+    if reply="$(curl -fsS --noproxy '*' --connect-timeout 2 --max-time 7 --max-filesize 512 --write-out '%{http_code}' \
+      http://127.0.0.1:8766/health 2>/dev/null)" && [ "$reply" = '{"status":"ok"}200' ]; then
+      return 0
+    fi
   done
   return 1
 }
@@ -26,6 +31,7 @@ stay() {
   exit 1
 }
 
+[ "$new" != "$before" ] || stay "that release is already in use"
 bash provision.sh
 
 echo "Installing ${new##*/}…"

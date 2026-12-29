@@ -208,9 +208,8 @@ def kept(place) -> list[int]:
 def test_the_last_sound_version_of_a_damaged_file_stays_in_every_place(vm):
     disk = host.BACKUPS.parent / "disk"
     disk.mkdir(parents=True)
+    vm.backup.now = lambda: stamp(days=-65)
     host.main(["backup", "--also", str(disk)])
-    for place in (vm.copies, host.BACKUPS, disk):
-        next(place.glob("vademecum-*")).unlink()
     records = {handle: own(vm, handle).read_bytes() for handle in ("reader", "second")}
     for days in (60, 50):
         made(vm, days)
@@ -279,6 +278,39 @@ def test_whoever_is_only_beginning_is_not_kept_out(vm):
     vm.copy(hours=2)
     with pytest.raises(sqlite3.DatabaseError):
         visits(vm, "reader")
+
+
+def test_a_lost_folder_is_reported_before_tonight_and_keeps_the_last_good_copy(vm, capsys):
+    visits(vm, "reader")
+    made(vm, 20)
+    made(vm, 1)
+    shutil.rmtree(folder(vm, "reader"))
+    capsys.readouterr()
+    assert host.main(["status"]) == 1
+    said = capsys.readouterr().out
+    assert "Missing or empty workspace files found (1)" in said and nobody_named(vm, said)
+    assert not folder(vm, "reader").exists()
+    with pytest.raises(sqlite3.DatabaseError):
+        visits(vm, "reader")
+    assert not folder(vm, "reader").exists()
+    for hours in (17, 16, 15, 14):
+        vm.backup.now = lambda shift=hours: stamp(hours=-shift)
+        assert host.main(["backup"]) == 1
+    assert whose(vm, vm.copies / host.newest_inside()) == {"second"}
+    assert vm.backup.without(host.newest_inside()) == 1
+    assert any("without" not in path.name for path in vm.copies.glob("*.tar.gz"))
+    owner_deletes(vm, "reader")
+    assert vm.backup.missing() == 0 and not later_copy(vm)
+
+
+def test_a_whole_missing_tree_still_keeps_the_last_sound_copy_in_both_places(vm):
+    visits(vm, "reader")
+    made(vm, 30)
+    shutil.rmtree(vm.data / "learners")
+    for days in (26, 21, 15, 3, 2, 1):
+        made(vm, days)
+    assert vm.backup.without(host.newest_inside()) == 2
+    assert kept(vm.copies) == kept(host.BACKUPS) == [30, 3, 2, 1]
 
 
 def test_whoever_deletes_what_is_left_meanwhile_stops_no_copy(vm, monkeypatch):

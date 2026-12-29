@@ -70,6 +70,9 @@ removes its data. The [checklist](docs/local-evaluation.md) goes through both ro
 `./scripts/dev.sh --rehearse` sends 150 invented residents through the same service without a
 browser.
 
+An established workspace that disappears cannot silently reopen empty. The
+[recovery guide](docs/hosting.md#someones-records-are-damaged) explains how to protect earlier copies.
+
 ## Use it for a program
 
 | To | Start with | Guide |
