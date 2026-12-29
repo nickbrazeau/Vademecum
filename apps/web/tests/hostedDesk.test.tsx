@@ -1609,9 +1609,10 @@ describe('names, focus and announcements', () => {
       '/api/improvement-map': { topics: [], report_areas: full['/api/improvement-map'].report_areas.slice(1) } }
     server.answers[list] = left[list as keyof typeof left]
     await user.click(screen.getByRole('button', { name: last }))
-    await waitFor(() => expect(document.activeElement).toHaveTextContent(next))
-    expect(document.activeElement!.tagName).toBe('LI')
-    expect(within(screen.getByText('Removed.').closest('section')!).getByRole('status')).toHaveTextContent('Removed.')
+    const card = within((await screen.findByText('Removed.')).closest('section')!)
+    // The body also contains the next row's text while React moves focus after the refresh.
+    await waitFor(() => expect(card.getByText(next).closest('li')).toHaveFocus())
+    expect(card.getByRole('status')).toHaveTextContent('Removed.')
   })
 
   it('goes on in the card where something was changed, not in one that still says what was done there', async () => {
