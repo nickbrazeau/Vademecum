@@ -9,10 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from deploy.vm.tests.stand_in import founded, nothing_real, stamp, vm, write  # noqa: F401
+from deploy.vm.tests import stand_in
+from deploy.vm.tests.stand_in import stamp, write
 from deploy.vm.tests.test_host_leaving import new_mac
 from scripts import host
 
+founded, nothing_real, vm = stand_in.founded, stand_in.nothing_real, stand_in.vm
 ITEM = (host.KEY, host.MACHINE)
 
 

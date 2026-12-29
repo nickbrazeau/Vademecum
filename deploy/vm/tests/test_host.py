@@ -152,7 +152,9 @@ def test_the_check_on_linux_is_started_by_hand_and_names_what_exists():
     assert "\non:\n  workflow_dispatch:\n\npermissions:\n  contents: read\n" in text
     actions = set(re.findall(r"uses: (\S+)", text))
     assert actions and actions <= set(re.findall(r"uses: (\S+)", usual))
-    assert "pip install --require-hashes --only-binary :all: -r deploy/vm/requirements.txt" in text
+    assert 'pip install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/requirements.txt"' in text
+    assert "lock_text(requirements(Path.cwd(), platform.machine()))" in text
+    assert set(re.findall(r"^ +arch: (\w+)$", text, re.MULTILINE)) == {"x86_64", "aarch64"}
     named = re.findall(r"^ +((?:apps|deploy)/\S*tests\S*)$", text, re.MULTILINE)
     assert len(named) == 4
     subprocess.run(["bash", "-c", f"ls -d {' '.join(named)}"], cwd=host.ROOT, check=True, stdout=subprocess.DEVNULL)

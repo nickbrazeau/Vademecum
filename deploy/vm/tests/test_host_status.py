@@ -16,8 +16,11 @@ from vademecum.db import COMMON_DATABASE_FILENAME, connect
 from vademecum.storage import knowledge, proposals
 
 from deploy.vm import library as transfer
-from deploy.vm.tests.stand_in import founded, nothing_real, stamp, vm  # noqa: F401
+from deploy.vm.tests import stand_in
+from deploy.vm.tests.stand_in import stamp
 from scripts import host
+
+founded, nothing_real, vm = stand_in.founded, stand_in.nothing_real, stand_in.vm
 
 PUBLIC = "https://study.example.ts.net"
 

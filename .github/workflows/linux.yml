@@ -1,9 +1,5 @@
-# The hosted copy runs on Debian, in a virtual machine on the director's Mac (ADR 0047).
-# This check is started by hand under Actions. It takes Debian's own Python
-# and the machine's own package files, which are built for ARM, and runs what the machine runs.
-#
-# It has never run. It was written where neither GitHub nor Debian could be reached, so its first
-# failure may lie in this file and not in Vademecum.
+# Manual Debian checks for the two hosted processor targets (ADR 0054).
+# Run the actual system boot, isolation and offline package checks on a disposable VM too.
 name: Linux
 
 on:
@@ -14,7 +10,15 @@ permissions:
 
 jobs:
   hosted:
-    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+          - runner: ubuntu-24.04
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     container:
       image: debian:trixie
@@ -31,11 +35,18 @@ jobs:
           apt-get install --yes --no-install-recommends ca-certificates curl git nftables python3-venv systemd
           useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin vademecum
       - uses: actions/checkout@v5
-      # The same files with the same digests as in deploy/vm/release.sh. Only pytest comes on top.
+      # Use the installer lock for the actual CPU. Only pytest comes on top.
       - name: Install
         run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          python3 - <<'PY' > "$RUNNER_TEMP/requirements.txt"
+          import platform
+          from pathlib import Path
+          from scripts.managed import lock_text, requirements
+          print(lock_text(requirements(Path.cwd(), platform.machine())), end="")
+          PY
           python3 -m venv /opt/vademecum/current/venv
-          "$PYTHON" -m pip install --require-hashes --only-binary :all: -r deploy/vm/requirements.txt
+          "$PYTHON" -m pip install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/requirements.txt"
           "$PYTHON" -m pip install --no-deps -e apps/api -e apps/mcp
           "$PYTHON" -m pip install "pytest>=8.2"
       - name: Check the firewall
@@ -52,7 +63,7 @@ jobs:
       - name: Test
         run: >
           runuser -u vademecum -- "$PYTHON" -m pytest -p no:cacheprovider -o addopts="" -q
-          apps/api/tests/test_{config,deletion_leaves_nothing,director_desk,director_library,figures,gap_bundles,gap_centered_learning,gap_questions,hosted_pilot,hosted_routes}.py
+          apps/api/tests/test_{config,deletion_leaves_nothing,director_desk,director_library,figures,gap_bundles,gap_centered_learning,gap_questions,hosted_pilot,hosted_routes,hosted_workspace_loss}.py
           apps/api/tests/test_{local_practice,local_practice_rules,migrations,narrator,own_records,persistence,pilot_rehearsal,privacy,source_removal,spoken,tenancy,terminology}.py
           apps/mcp/tests/test_{assistant_sign_in,mcp_auth,mcp_tenancy,own_sign_in,passkeys,pilot_gateway,practice_questions,public_gateway,what_is_kept}.py
           deploy/vm/tests

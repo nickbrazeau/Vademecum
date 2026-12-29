@@ -12,7 +12,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tarfile
 from datetime import UTC, datetime
@@ -61,11 +60,16 @@ def requirements(root: Path, arch: str) -> dict[str, tuple[str, str]]:
     return base
 
 
+def lock_text(expected: dict[str, tuple[str, str]]) -> str:
+    """Identical input to pip in the offline handoff and the manual Debian checks."""
+    return "".join(f"{name}=={version} --hash=sha256:{sha}\n" for name, (version, sha) in sorted(expected.items()))
+
+
 def runtime(root: Path, dest: Path, arch: str, cache: Path | None) -> None:
     """Every file must match a pinned digest, even when taking wheels from a local build cache."""
     expected = requirements(root, arch)
     lock, target = dest / "requirements.txt", dest / "wheels"
-    lock.write_text("".join(f"{name}=={version} --hash=sha256:{sha}\n" for name, (version, sha) in sorted(expected.items())))
+    lock.write_text(lock_text(expected))
     target.mkdir()
     if cache is None:
         tags = [f"manylinux_2_{n}_{arch}" for n in range(41, 16, -1)] + [f"manylinux2014_{arch}"]

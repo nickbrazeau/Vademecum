@@ -19,11 +19,11 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
-from typing import Iterator
 
 SOURCE = Path(__file__).resolve().parent
 HOME = Path("/opt/vademecum")

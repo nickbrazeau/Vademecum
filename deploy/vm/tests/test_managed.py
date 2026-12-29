@@ -8,7 +8,6 @@ import shutil
 import subprocess
 import tarfile
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -25,6 +24,14 @@ def test_both_architectures_pin_exactly_the_versions_that_were_tested():
     assert arm != intel and len(arm) > 40
     assert arm["fastapi"] == intel["fastapi"]
     assert arm["onnxruntime"][1] != intel["onnxruntime"][1]
+
+
+@pytest.mark.parametrize("arch", managed.ARCHES)
+def test_the_manual_debian_check_and_offline_installer_share_one_lock(tmp_path, arch):
+    expected = managed.requirements(host.ROOT, arch)
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(managed.lock_text(expected))
+    assert managed.pins(lock) == expected
 
 
 def test_a_different_version_in_an_architecture_lock_stops_the_build(tmp_path):

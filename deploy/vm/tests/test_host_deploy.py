@@ -15,8 +15,11 @@ from types import SimpleNamespace
 import pytest
 from vademecum.db import COMMON_DATABASE_FILENAME
 
-from deploy.vm.tests.stand_in import KIT, founded, nothing_real, vm  # noqa: F401
+from deploy.vm.tests import stand_in
+from deploy.vm.tests.stand_in import KIT
 from scripts import host
+
+founded, nothing_real, vm = stand_in.founded, stand_in.nothing_real, stand_in.vm
 
 FILES = {"apps/api/src/one.py": "one", "apps/api/pyproject.toml": "", "apps/mcp/src/two.py": "two", "apps/mcp/pyproject.toml": "",
          host.BUILT: "built once", "scripts/voices.sh": "", ".gitignore": "apps/web/dist\n", "apps/web/dist/index.html": "the desk"}
