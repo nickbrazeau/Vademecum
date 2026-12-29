@@ -180,11 +180,20 @@ def make() -> Path:
         part = Path(temporary) / "packed"
         with tarfile.open(part, "w:gz", compresslevel=6) as pack:
             pack.add(work, arcname=".")
+        # A full disk can surface a delayed write error here. Keep every older
+        # copy until both the archive and its directory entry have been synced.
+        with part.open("rb") as completed:
+            os.fsync(completed.fileno())
         final = COPIES / f"vademecum-{stamp}{f'-without-{len(damaged)}' if damaged else ''}.tar.gz"
         try:
             os.link(part, final)  # Duplicate timestamps must never overwrite a previously retained copy.
         except FileExistsError:
             raise SystemExit("A backup already exists for this second. Retry after the clock advances.") from None
+        directory = os.open(COPIES, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     prune()
     return final
 

@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tarfile
@@ -545,6 +546,34 @@ def test_a_copy_opens_somewhere_else_and_replaces_nothing_it_does_not_keep(backu
     assert not (backup.DATA / own).exists() and not (backup.DATA / ".restored").exists()
     with closing(AccessStore(backup.DATA / "mcp" / "access.sqlite3")) as store:
         assert not store.list_learners()
+
+
+@pytest.mark.parametrize("error", ["archive", "directory", None])
+def test_backups_reach_storage_before_retention_runs(backup, monkeypatch, error):
+    previous = backup.COPIES / "vademecum-20250101T000000Z.tar.gz"
+    previous.write_bytes(b"earlier copy")
+    events = []
+    sync = os.fsync
+
+    def checked(fd):
+        item = "directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "archive"
+        events.append(item)
+        if item == error:
+            raise OSError("write failed")
+        sync(fd)
+
+    monkeypatch.setattr(backup.os, "fsync", checked)
+    monkeypatch.setattr(backup, "prune", lambda: events.append("retention"))
+    if error:
+        with pytest.raises(OSError, match="write failed"):
+            backup.make()
+        assert events == (["archive"] if error == "archive" else ["archive", "directory"])
+        if error == "archive":
+            assert backup.copies() == [previous]
+    else:
+        assert backup.make().is_file()
+        assert events == ["archive", "directory", "retention"]
+    assert previous.read_bytes() == b"earlier copy"
 
 
 def test_a_repeated_timestamp_preserves_the_first_backup(backup, monkeypatch):
