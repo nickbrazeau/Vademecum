@@ -63,6 +63,7 @@ from urllib.parse import urlsplit
 
 from deploy.vm import backup as copier
 from deploy.vm import library as transfer
+from scripts import backup_format
 
 ROOT = Path(__file__).resolve().parents[1]
 KIT = ROOT / "deploy/vm"
@@ -79,7 +80,6 @@ LOCAL = "http://127.0.0.1:8766"
 TAG = "tag:web"
 NAME = "study"  # Public. It appears in the address and in the public list of certificates.
 SITE, LABEL = "local-director", "Residency library"
-SEAL = b"VDMH1"
 NEEDED, LOW = 8 * 1024**3, 5 * 1024**3  # Free disk on this Mac: to make the machine, and to keep it safely.
 DATA = "/var/lib/vademecum"
 BUILT = "apps/mcp/src/vademecum_mcp/widgets/app.html"  # The build writes this file anew every time.
@@ -1358,23 +1358,14 @@ def key() -> None:
 
 
 def seal(key: bytes, name: str, data: bytes) -> bytes:
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-    nonce = secrets.token_bytes(12)
-    return SEAL + nonce + AESGCM(key).encrypt(nonce, data, name.encode())
+    return backup_format.seal(key, name, data)
 
 
 def unseal(key: bytes, name: str, sealed: bytes) -> bytes:
-    from cryptography.exceptions import InvalidTag
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-    start = len(SEAL)
     try:
-        if not sealed.startswith(SEAL):
-            raise InvalidTag
-        return AESGCM(key).decrypt(sealed[start:start + 12], sealed[start + 12:], name.encode())
-    except (InvalidTag, ValueError):              # The second when only a few bytes are left of it.
-        raise Stop("That copy was changed, renamed, or sealed with another key.") from None
+        return backup_format.unseal(key, name, sealed)
+    except ValueError as problem:
+        raise Stop(str(problem)) from None
 
 
 def newest_inside() -> str:

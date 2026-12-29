@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tarfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -60,7 +62,8 @@ def test_neither_site_files_nor_extra_voice_files_belong_in_an_archive(tmp_path)
 def bundle(tmp_path):
     content = tmp_path / "release"
     content.mkdir()
-    for name in ("manage.py", "probe.py", "requirements.txt", "desk/index.html", "vademecum.env",
+    for name in ("manage.py", "probe.py", "protected_copy.py", "scripts/backup_format.py", "OPERATIONS.md",
+                 "requirements.txt", "desk/index.html", "vademecum.env",
                  "deploy/vm/backup.py", "deploy/vm/library.py"):
         (content / name).parent.mkdir(parents=True, exist_ok=True)
         (content / name).write_text("test")
@@ -153,7 +156,7 @@ def test_check_and_rehearsal_have_no_route_to_live_records_or_any_network(monkey
         assert (str(manage.COPIES) in hidden) == (index == 0)
 
 
-@pytest.mark.parametrize("failure", ["snapshot", "test", "switch", "start", "none"])
+@pytest.mark.parametrize("failure", ["stop", "snapshot", "test", "switch", "start", "none"])
 def test_upgrades_check_a_quiescent_copy_and_roll_back_without_restoring(monkeypatch, tmp_path, failure):
     old, new = tmp_path / "old", tmp_path / "new"
     selected, calls = [old], []
@@ -206,6 +209,16 @@ def test_machine_readable_status_contains_no_process_output(monkeypatch, capsys)
     assert "private value" not in line and not json.loads(line)["ok"]
 
 
+def test_minimal_linux_without_a_working_service_bus_explains_the_prerequisite(monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise manage.Blocked("private diagnostic")
+
+    monkeypatch.setattr(manage, "private", unavailable)
+    with pytest.raises(manage.Blocked, match="D-Bus") as reason:
+        manage.check_sandbox()
+    assert "private diagnostic" not in str(reason.value)
+
+
 def test_timeout_never_echoes_a_service_message(monkeypatch):
     def timeout(*args, **kwargs):
         raise subprocess.TimeoutExpired("private command", 1, stderr="private output")
@@ -213,3 +226,85 @@ def test_timeout_never_echoes_a_service_message(monkeypatch):
     with pytest.raises(manage.Blocked) as reason:
         manage.run("systemctl", "status")
     assert "private" not in str(reason.value)
+
+
+@pytest.mark.parametrize("change", ["unit", "program", "permissions", "extra", "symlink", "missing"])
+def test_checked_release_must_still_match_at_activation(tmp_path, monkeypatch, change):
+    monkeypatch.setattr(manage, "owned", lambda item: not item.is_symlink() and not item.stat().st_mode & 0o022)
+    root = tmp_path / "candidate"
+    root.mkdir(mode=0o755)
+    for name in ("manifest.json", "units/example.service", "venv/program"):
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).write_text(name)
+    seal = root / ".staged"
+    seal.write_text(manage.file_digest(root / "manifest.json") + " " + manage.installed_digest(root))
+    manage.staged(root, source=root)
+    if change == "unit":
+        (root / "units/example.service").write_text("other")
+    elif change == "program":
+        (root / "venv/program").write_text("other")
+    elif change == "permissions":
+        (root / "venv").chmod(0o777)
+    elif change == "extra":
+        (root / "extra").touch()
+    elif change == "symlink":
+        (root / "link").symlink_to(root / "venv")
+    else:
+        (root / "units/example.service").unlink()
+    with pytest.raises(manage.Blocked):
+        manage.staged(root, source=root)
+
+
+def named_copy(folder, days=0, suffix=""):
+    made = datetime.now(UTC) + timedelta(days=days)
+    copy = folder / f"vademecum-{made:%Y%m%dT%H%M%SZ}{suffix}.tar.gz"
+    copy.write_bytes(b"synthetic")
+    return copy
+
+
+def test_status_does_not_mistake_a_retouched_empty_future_or_linked_file_for_a_fresh_copy(tmp_path):
+    assert manage.copy_age(None) is None
+    assert manage.copy_age(named_copy(tmp_path, -3)) >= 72 * 3600
+    assert manage.copy_age(named_copy(tmp_path, 1)) is None
+    copy = named_copy(tmp_path)
+    assert 0 <= manage.copy_age(copy) < 10
+    os.utime(copy, (0, 0))
+    assert manage.copy_age(copy) > 48 * 3600
+    copy.write_bytes(b"")
+    assert manage.copy_age(copy) is None
+    copy.unlink()
+    copy.symlink_to(named_copy(tmp_path, -1))
+    assert manage.copy_age(copy) is None
+
+
+@pytest.mark.parametrize("failure", ["boot", "timer", "disabled", "partial", "storage", "health", "none"])
+def test_status_requires_boot_and_schedule_even_after_a_manual_backup(monkeypatch, tmp_path, failure):
+    timer = "it-managed.timer"
+    monkeypatch.setattr(manage, "COPIES", tmp_path)
+    monkeypatch.setattr(manage, "active_release", lambda: tmp_path)
+    monkeypatch.setattr(manage, "paths", lambda: None)
+    monkeypatch.setattr(manage, "configuration", lambda *args: None)
+    monkeypatch.setattr(manage, "healthy", lambda: failure != "health")
+    monkeypatch.setattr(manage, "isolated", lambda: True)
+    monkeypatch.setattr(manage, "capacity", lambda path: 4 * manage.GIB)
+    named_copy(tmp_path, suffix="-without-1" if failure == "partial" else "")
+
+    def system(*args, **kwargs):
+        if args[0] == "systemd-run":
+            text = "1" if failure == "storage" else "0"
+        elif args[1] == "is-enabled":
+            bad = (args[2] == timer and failure == "disabled") or (args[2] == manage.API and failure == "boot")
+            text = "linked" if bad else "enabled"
+        elif args[1] == "is-active":
+            text = "inactive" if args[2] == timer and failure == "timer" else "active"
+        else:
+            text = "success"
+        return SimpleNamespace(returncode=0, stdout=text)
+
+    monkeypatch.setattr(manage, "run", system)
+    report = manage.readiness(timer)
+    assert report["ok"] is (failure == "none")
+    if failure in {"timer", "disabled"}:
+        assert report["checks"]["recent_complete_copy"] and not report["checks"]["backup_schedule"]
+    with pytest.raises(manage.Blocked):
+        manage.readiness("--anything.timer")

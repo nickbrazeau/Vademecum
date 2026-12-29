@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 from contextlib import closing, contextmanager
+from datetime import UTC, datetime
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from typing import Iterator
@@ -55,10 +56,12 @@ class Blocked(Exception):
     """A fixed operator message. Never include the output of a process handling records."""
 
 
-def run(*args: str | Path, timeout: float = 180, check: bool = True, show: bool = False) -> subprocess.CompletedProcess:
+def run(*args: str | Path, timeout: float = 180, check: bool = True, show: bool = False,
+        packed: bytes | None = None) -> subprocess.CompletedProcess:
     try:
-        result = subprocess.run(args, env=SAFE_ENV, stdin=subprocess.DEVNULL, stdout=None if show else subprocess.PIPE,
-                                stderr=subprocess.PIPE, timeout=timeout, text=True, check=False)
+        result = subprocess.run(args, env=SAFE_ENV, stdin=subprocess.DEVNULL if packed is None else None, input=packed,
+                                stdout=None if show else subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
+                                text=packed is None, check=False)
     except (OSError, subprocess.TimeoutExpired):
         raise Blocked(f"{Path(args[0]).name} could not run or exceeded its time limit.") from None
     if check and result.returncode:
@@ -75,6 +78,29 @@ def owned(path: Path) -> bool:
     return not path.is_symlink() and path.stat().st_uid == 0 and not path.stat().st_mode & 0o022
 
 
+def installed_digest(folder: Path) -> str:
+    """Check the actual runtime and generated units too, before any writer stops."""
+    links = {"venv/lib64": "lib", "venv/bin/python": "python3", "venv/bin/python3": PYTHON,
+             "venv/bin/python3.13": "python3"}
+    result = hashlib.sha256()
+    if not owned(folder):
+        raise Blocked("The staged directory must be controlled by root.")
+    for path in sorted(folder.rglob("*")):
+        name = path.relative_to(folder).as_posix()
+        if path.is_symlink():
+            if path.lstat().st_uid != 0 or os.readlink(path) != links.get(name):
+                raise Blocked("An unexpected link was found in the installed release.")
+            content = links[name]
+        elif not owned(path) or not (path.is_file() or path.is_dir()):
+            raise Blocked("Every installed file must be controlled by root.")
+        elif name == ".staged":
+            continue
+        else:
+            content = file_digest(path) if path.is_file() else "directory"
+        result.update(json.dumps([name, path.lstat().st_mode, content]).encode() + b"\n")
+    return result.hexdigest()
+
+
 def manifest(folder: Path) -> dict:
     """The outer archive hash must come through a trusted channel. This checks the unpacked tree for errors."""
     try:
@@ -89,7 +115,8 @@ def manifest(folder: Path) -> dict:
                 raise ValueError
             if path.is_file() and path != folder / "manifest.json":
                 files[str(path.relative_to(folder))] = file_digest(path)
-        if files != meta["files"] or not {"manage.py", "probe.py", "requirements.txt", "desk/index.html",
+        if files != meta["files"] or not {"manage.py", "probe.py", "protected_copy.py", "scripts/backup_format.py",
+                                         "OPERATIONS.md", "requirements.txt", "desk/index.html",
                                          "vademecum.env", "deploy/vm/backup.py", "deploy/vm/library.py"} <= files.keys():
             raise ValueError
     except (KeyError, ValueError, TypeError, OSError):
@@ -201,6 +228,7 @@ def preflight(meta: dict) -> None:
     run(PYTHON, "-I", "-c", "import ensurepip, sqlite3, venv; ensurepip.version()")
     account()
     paths()
+    check_sandbox()
     configuration(SOURCE / "vademecum.env", SETTINGS if SETTINGS.exists() else SOURCE / "vademecum.env")
     if min(capacity(path) for path in (HOME, DATA, COPIES)) < 2 * GIB:
         raise Blocked("Less than 2 GiB free on a release, records or backup filesystem.")
@@ -224,19 +252,30 @@ def exclusive() -> Iterator[None]:
         yield
 
 
-def private(*command: str | Path, rehearsal: bool = False, backup: bool = False) -> None:
+def private(*command: str | Path, rehearsal: bool = False, backup: bool = False, packed: bytes | None = None) -> None:
     """Temporary service in its own loopback namespace. No caller environment or live records."""
     hidden = f"-/run/dbus -/run/systemd/resolve -/run/nscd -{DATA}"
     props = ["PrivateNetwork=yes", "PrivateTmp=yes", "PrivateDevices=yes", "ProtectHome=yes", "ProtectSystem=strict",
              "NoNewPrivileges=yes", "UMask=0077", "CapabilityBoundingSet=", "IPAddressDeny=any", "IPAddressAllow=localhost",
              "RestrictNamespaces=yes", "ProtectProc=invisible", "PrivatePIDs=yes", "MemoryDenyWriteExecute=yes"]
     if backup:
-        props.extend((f"ReadWritePaths={COPIES}", f"EnvironmentFile={SETTINGS}"))
+        props.append(f"EnvironmentFile={SETTINGS}")
+    if backup and packed is None:
+        props.append(f"ReadOnlyPaths={COPIES}")
     else:
         hidden += f" -{COPIES}"
     props.extend((f"InaccessiblePaths={hidden}", "Environment=PYTHONDONTWRITEBYTECODE=1", "RuntimeMaxSec=1800s"))
     run("systemd-run", "--quiet", "--pipe", "--wait", "--collect", "--uid", OPERATOR,
-        *(arg for prop in props for arg in ("-p", prop)), *command, timeout=1830, show=rehearsal)
+        *(arg for prop in props for arg in ("-p", prop)), *command, timeout=1830, show=rehearsal, packed=packed)
+
+
+def check_sandbox() -> None:
+    """Minimal images can include systemd-run without a working system bus or namespace support."""
+    try:
+        private(PYTHON, "-I", "-c", "import os, sys; sys.exit(0 if os.getuid() != 0 and "
+                "[line.split(':')[0].strip() for line in open('/proc/net/dev') if ':' in line] == ['lo'] else 1)")
+    except Blocked:
+        raise Blocked("The private service check failed. Check the system D-Bus, account and namespace support.") from None
 
 
 def prepare_units(folder: Path) -> None:
@@ -269,9 +308,12 @@ def install_runtime(folder: Path) -> None:
     shutil.copytree(data, folder / "voices/espeak-ng-data")
 
 
-def staged(folder: Path) -> None:
-    if not (folder / ".staged").is_file() or (folder / ".staged").read_text() != file_digest(SOURCE / "manifest.json"):
+def staged(folder: Path, *, source: Path = SOURCE) -> None:
+    mark = folder / ".staged"
+    if not mark.is_file() or not owned(mark):
         raise Blocked("Stage this release and pass its isolated checks first.")
+    if mark.read_text() != file_digest(source / "manifest.json") + " " + installed_digest(folder):
+        raise Blocked("The staged release changed. Stage a fresh handoff before switching.")
 
 
 def stage(folder: Path) -> None:
@@ -287,12 +329,12 @@ def stage(folder: Path) -> None:
     try:
         for name in ("desk", "deploy", "scripts", "units", "voices"):
             shutil.copytree(SOURCE / name, folder / name)
-        for name in ("manage.py", "probe.py", "vademecum.env", "manifest.json"):
+        for name in ("manage.py", "probe.py", "protected_copy.py", "OPERATIONS.md", "vademecum.env", "manifest.json"):
             shutil.copyfile(SOURCE / name, folder / name)
         prepare_units(folder)
         install_runtime(folder)
         private(folder / "venv/bin/python", "-I", folder / "probe.py", rehearsal=True)
-        (folder / ".staged").write_text(file_digest(SOURCE / "manifest.json"))
+        (folder / ".staged").write_text(file_digest(SOURCE / "manifest.json") + " " + installed_digest(folder))
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
@@ -328,7 +370,8 @@ def snapshot() -> str:
 def test_copy(folder: Path, name: str) -> None:
     if not COPY.fullmatch(name) or "-without-" in name:
         raise Blocked("The release test needs a complete backup.")
-    private(PYTHON, "-I", folder / "deploy/vm/backup.py", "test", name, folder / "venv/bin/python", backup=True, rehearsal=True)
+    private(PYTHON, "-I", folder / "deploy/vm/backup.py", "test-isolated", name, folder / "venv/bin/python",
+            backup=True, rehearsal=True)
 
 
 def healthy() -> bool:
@@ -336,7 +379,13 @@ def healthy() -> bool:
         with closing(HTTPConnection("127.0.0.1", 8766, timeout=7)) as conn:
             conn.request("GET", "/health")
             with conn.getresponse() as response:
-                return response.status == 200 and response.read(512) == b'{"status":"ok"}'
+                if response.status != 200 or response.read(512) != b'{"status":"ok"}':
+                    return False
+        with closing(HTTPConnection("127.0.0.1", 8766, timeout=7)) as conn:
+            conn.request("GET", "/login")
+            with conn.getresponse() as response:
+                return (response.status == 200 and response.headers.get_content_type() == "text/html"
+                        and b"Vademecum" in response.read(8192))
     except (OSError, HTTPException):
         return False
 
@@ -405,11 +454,11 @@ def activate(folder: Path) -> None:
     if before:
         if not (healthy() and isolated()):
             raise Blocked("The previous release is not healthy. Investigate before a switch.")
-        stop()
     else:
         initialize()
     try:
         if before:
+            stop()
             test_copy(folder, snapshot())
         switch(folder)
         start()
@@ -429,26 +478,61 @@ def activate(folder: Path) -> None:
     print(f"Serving {folder.name} on the VM loopback interface only. IT controls boot, scheduled backups and ingress.")
 
 
-def readiness() -> dict:
+def copy_age(latest: Path | None) -> int | None:
+    """Do not let a touched file, a link or an invalid name disguise a missing backup."""
+    if not latest or latest.is_symlink() or not latest.is_file() or not latest.stat().st_size:
+        return None
+    try:
+        stamp = latest.name.removeprefix("vademecum-").split(".", 1)[0].split("-", 1)[0]
+        made = datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).timestamp()
+        now, modified = time.time(), latest.stat().st_mtime
+        if max(made, modified) > now:
+            return None
+        return int(now - min(made, modified))
+    except (OverflowError, ValueError):
+        return None
+
+
+def enabled(unit: str) -> bool:
+    state = run("systemctl", "is-enabled", unit, check=False, timeout=12)
+    return state.returncode == 0 and state.stdout.strip() == "enabled"
+
+
+def readiness(timer: str = TIMER, *, verify_files: bool = False) -> dict:
     """Only operational facts. No sign-in, records, site names, settings values or addresses."""
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,199}\.timer", timer):
+        raise Blocked("Specify a systemd backup timer name.")
     current = active_release()
+    # Socket activation can start the forwarder on the first local request after boot.
+    responding = bool(current and healthy())
     unit_states = {unit: run("systemctl", "is-active", unit, check=False, timeout=12).stdout.strip() == "active"
-                   for unit in (NETWORK, *SERVICES, TIMER)}
+                   for unit in (NETWORK, *SERVICES, timer)}
     result = run("systemctl", "show", "--property=Result", "--value", BACKUP, check=False, timeout=12)
     files = sorted(path for path in COPIES.glob("vademecum-*.tar.gz") if COPY.fullmatch(path.name))
     latest = files[-1] if files else None
-    last = time.time() - latest.stat().st_mtime if latest else None
+    last = copy_age(latest)
     serving = all(unit_states[unit] for unit in (NETWORK, *SERVICES))
     free = {name: capacity(path) // (1024**2) for name, path in (("releases", HOME), ("records", DATA), ("backups", COPIES))}
     checks = {
+        "installation": bool(current),
         "services": serving,
-        "private_health": serving and healthy(),
+        "private_health": serving and responding,
         "isolation": serving and isolated(),
+        "boot_enabled": all(enabled(unit) for unit in (API, GATEWAY, SOCKET)),
         "free_space": min(free.values()) >= 2048,
         "restore_settled": all(not (DATA / flag).exists() for flag in (".restoring", ".restored")),
         "backup_job": result.returncode == 0 and result.stdout.strip() == "success",
-        "recent_complete_copy": bool(latest and latest.stat().st_size and 0 <= last <= 48 * 3600 and "-without-" not in latest.name),
+        "backup_schedule": unit_states[timer] and enabled(timer),
+        "recent_complete_copy": bool(latest and last is not None and last <= 48 * 3600 and "-without-" not in latest.name),
     }
+    if verify_files:
+        checks["installed_files"] = False
+        if current:
+            try:
+                staged(current, source=current)
+                checks["installed_files"] = True
+            except (OSError, Blocked):
+                pass
     if current and serving:
         try:
             paths()
@@ -462,11 +546,11 @@ def readiness() -> dict:
         checks["workspace_files"] = missing.returncode == 0 and missing.stdout.strip() == "0"
     return {"release": current.name if current else None, "ok": all(checks.values()), "checks": checks,
             "free_mib": free, "backup_age_seconds": int(last) if last is not None else None,
-            "local_timer_active": unit_states[TIMER]}
+            "local_timer_active": unit_states[timer]}
 
 
-def status(as_json: bool) -> int:
-    report = readiness()
+def status(as_json: bool, timer: str = TIMER, *, verify_files: bool = False) -> int:
+    report = readiness(timer, verify_files=verify_files)
     if as_json:
         print(json.dumps(report, sort_keys=True))
     else:
@@ -484,7 +568,10 @@ def main() -> int:
     commands = parser.add_subparsers(dest="action", required=True)
     for name in ("check", "stage", "rehearse", "activate", "backup", "test-backup"):
         commands.add_parser(name)
-    commands.add_parser("status").add_argument("--json", action="store_true")
+    report = commands.add_parser("status")
+    report.add_argument("--json", action="store_true")
+    report.add_argument("--backup-timer", default=TIMER, help="IT's systemd timer, if different from the supplied one")
+    report.add_argument("--verify-files", action="store_true", help="also check the full installed release for changes")
     args = parser.parse_args()
     os.umask(0o022)
     try:
@@ -497,7 +584,7 @@ def main() -> int:
         elif sys.platform != "linux" or os.geteuid() != 0:
             raise Blocked("Use an IT administrator session on the managed VM.")
         if args.action == "status":
-            return status(args.json)
+            return status(args.json, args.backup_timer, verify_files=args.verify_files)
         with exclusive():
             paths()
             if args.action == "stage":

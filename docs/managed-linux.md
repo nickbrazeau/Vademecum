@@ -6,7 +6,7 @@ Use a dedicated VM with a restricted administrative console. The director's Mac 
 
 | Item | Starting point for the VM owner |
 | --- | --- |
-| Runtime | Debian 13 baseline, x86-64 or ARM64, system Python 3.13 with venv, ensurepip and SQLite, systemd 257 with network namespaces, socket-proxyd, curl and flock |
+| Runtime | Debian 13 baseline, x86-64 or ARM64, system Python 3.13 with venv, ensurepip and SQLite, systemd 257 with a running system D-Bus, private network and process namespaces, socket-proxyd, curl and flock |
 | Capacity | Start from four CPUs and at least the 4 GiB test configuration. Leave additional room for concurrent speech, upgrades and rehearsals. Size disk from observed usage plus release staging, recordings, recovery work and retained copies. The 2 GiB warning floor is an emergency threshold. |
 | Account | A dedicated non-login account named `vademecum`, its own primary group, no other group memberships. IT manages privileged access and denies outbound traffic for this account, including DNS. |
 | Storage | Root owns `/opt/vademecum`, releases and settings. The service owns `/var/lib/vademecum` and `/var/backups/vademecum`, each mode 0700. Supply encrypted storage, no shared host folders, no route back to the test network and a separately protected recovery destination. |
@@ -33,7 +33,7 @@ IT should verify the archive's SHA-256 digest through a separately authenticated
 /usr/bin/python3 -I manage.py rehearse
 ```
 
-The first command checks the release and prerequisites before writing anything. Staging installs only bundled wheels and tries both services and both voices with no network beyond loopback. The rehearsal uses two fictional programs, 150 synthetic residents, concurrent requests, service restart, snapshot, removal and a disposable restore. Its temporary files are isolated from the service. Keep the results with the IT change record. None of these commands enroll a real person.
+The first command checks the archive and prerequisites, including a transient process in a private network, before installing files. Staging installs only bundled wheels and tries both services and both voices with no network beyond loopback. The installer fingerprints the installed runtime and generated services and checks them again before stopping any writers. The rehearsal uses two fictional programs, 150 synthetic residents, concurrent requests, service restart, snapshot, removal and a disposable restore. Its temporary files are isolated from the service. Keep the results with the IT change record. None of these commands enroll a real person.
 
 ## Activate privately
 
@@ -43,16 +43,30 @@ For an approved maintenance window, close upstream ingress, pause other administ
 /usr/bin/python3 -I manage.py activate
 /usr/bin/python3 -I manage.py backup
 /usr/bin/python3 -I manage.py test-backup
-/usr/bin/python3 -I manage.py status --json
+/usr/bin/python3 -I manage.py status --json --verify-files
 ```
 
 A first activation makes new empty storage. It refuses to adopt an existing installation. The initial address is local only. A later activation stops writers, takes and tests a new complete copy, and switches releases. A failure attempts to restore service with the old code. A release change never replaces the library, enrolls anyone or restores a backup. Keep the earlier release, the earlier package and the pre-switch snapshot.
 
-No command here enables boot services, schedules a backup, configures a tunnel or changes system policy. IT must arrange startup of the API, gateway, entry socket and entry service, and either the supplied backup timer or a managed equivalent. The API runs on a private loopback interface. The VM's local socket forwards only to its gateway. Inspect `/etc/vademecum/vademecum.env` under change control. Preserve the locked storage and model profile, leave optional features off, and use the approved support and terms text.
+No command here enables boot services, schedules a backup, configures a tunnel or changes system policy. IT must arrange startup of `vademecum-api.service`, `vademecum-gateway.service`, `vademecum-entry.socket` and either `vademecum-backup.timer` or a managed equivalent. The socket starts the entry service on the first connection. The API runs on a private loopback interface. The VM's local socket forwards only to its gateway. Inspect `/etc/vademecum/vademecum.env` under change control. Preserve the locked storage and model profile, leave optional features off, and use the approved support and terms text.
 
 ## Operations and recovery
 
-Use `/usr/bin/python3 -I /opt/vademecum/current/manage.py status --json` for an authenticated local operations check. It emits only operational facts and exits nonzero on a detected failure. Have a separate monitoring system check for missed reports as well. Confirm the intended backup schedule even if the most recent manual copy is fresh. Exercise failure alerts before opening access.
+Use `/usr/bin/python3 -I /opt/vademecum/current/manage.py status --json` for the local operations check. It emits only operational facts and exits nonzero on a detected failure. Add `--verify-files` for a full read of the installed release. A new private trial should report `boot_enabled` and `backup_schedule` as false until IT configures them. A manual copy does not clear a missing schedule. For another local systemd timer that runs this backup job, specify `--backup-timer NAME.timer`. An external scheduler needs separate monitoring and cannot be confirmed locally. The most recent complete local copy must be at most 48 hours old. Have a separate monitoring system check for missed reports as well. Exercise failure alerts before opening access.
+
+### Encrypted backup handoff
+
+Run these commands on the VM as an administrator. IT supplies a single base64-encoded 32-byte backup key in a root-only regular file and a dedicated root-only output directory. Use paths controlled by root, with no symlinks, outside the installation, records and local backup trees. Store the key separately from the output. On a trial VM use a disposable key and a local test folder. For a real transfer confirm the intended destination is mounted and approved first.
+
+```sh
+release=/opt/vademecum/current
+"$release/venv/bin/python" -I -B "$release/protected_copy.py" --key-file "$key_file" --export-to "$destination"
+"$release/venv/bin/python" -I -B "$release/protected_copy.py" --key-file "$key_file" --test "$sealed_file"
+```
+
+Set `key_file` and `destination` to the approved paths. Set `sealed_file` to the full path of the delivered copy under its original name. Never paste a key into a command. Export first checks the newest previous delivery with the supplied key. It makes a complete snapshot, opens it in an isolated service, encrypts it, reads it back and publishes without overwriting a previous delivery. The second command tests a retrieved copy in isolation. It cannot restore it. Full copies must fit in memory along with the service and its test processes. Check capacity with realistic volumes.
+
+The encrypted file uses the same authenticated format as the Mac test workflow. Preserve the distinct production key and its recovery instructions with IT. Rotate into a separate destination, retain access to old keys according to policy, and document how a second authorized operator will test a retrieved copy. Files in the delivery folder stay there until IT applies its retention policy.
 
 The VM copies are plaintext database archives on IT's encrypted storage. A local copy and the separate Mac test workflow cannot protect the institution against loss of the VM. Arrange independent encrypted replication with separate key custody, a tested retention and deletion policy and an isolated restore exercise. Preserve deletion marks and current access restrictions. Never use the Mac's test records as production seed data. Require the director's explicit request for a real restore or any account or publication change.
 

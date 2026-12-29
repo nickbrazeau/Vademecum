@@ -2,6 +2,8 @@
 
     backup.py make           copy every database while the desk stays open, check each copy, pack them
     backup.py missing        count expected workspace files that are absent or empty, without opening any
+    backup.py test-pipe FILE test a decrypted stream in temporary storage without adding it to the retained copies
+    backup.py test-isolated FILE PYTHON  run a managed release test in its private temporary directory
     backup.py test [FILE]    unpack the newest copy somewhere else, check it, start the API and the gateway on it and
                              open every resident's database. FILE PYTHON does so with a release that is not in use yet
     backup.py restore FILE   put a copy in place of the records and end every session (services stopped)
@@ -281,10 +283,10 @@ def end_sessions(place: Path, python: str | None = None) -> None:
         raise SystemExit("This release cannot open the sign-ins in this copy.")
 
 
-def test(copy: Path, python: str | None = None) -> int:
+def test(copy: Path, python: str | None = None, *, isolated: bool = False) -> int:
     """Everything a restore or a release would meet, on a copy of the copy that is removed again."""
     began, python = time.monotonic(), python or PYTHON
-    with TemporaryDirectory(dir=COPIES, prefix=".testing-") as temporary:
+    with TemporaryDirectory(dir=None if isolated else COPIES, prefix=".testing-") as temporary:
         place = Path(temporary)
         about = unpack(copy, place)
         end_sessions(place, python)
@@ -468,6 +470,14 @@ def main(arguments: list[str]) -> int:
                 return LEFT_OUT
         case ["test"] if copies():
             return test(copies()[-1])
+        case ["test-pipe", name] if re.fullmatch(r"vademecum-\d{8}T\d{6}Z\.tar\.gz", name):
+            with TemporaryDirectory(prefix=".testing-") as temporary:
+                copy = Path(temporary) / name
+                with copy.open("xb") as target:
+                    shutil.copyfileobj(sys.stdin.buffer, target)
+                return test(copy, isolated=True)
+        case ["test-isolated", name, python] if re.fullmatch(r"vademecum-\d{8}T\d{6}Z\.tar\.gz", name):
+            return test(COPIES / name, python, isolated=True)
         case ["test", name, *python] if len(python) < 2:
             return test(COPIES / Path(name).name, *python)
         case ["restore", name]:

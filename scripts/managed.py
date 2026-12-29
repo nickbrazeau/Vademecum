@@ -24,7 +24,8 @@ from scripts import host
 ARCHES = ("x86_64", "aarch64")
 SOURCE = (
     "apps/api/pyproject.toml", "apps/api/src", "apps/mcp/pyproject.toml", "apps/mcp/src", "apps/web",
-    "scripts/voices.sh", "scripts/pilot_demo.py", "scripts/pilot_rehearsal.py", "deploy/managed", "deploy/vm",
+    "scripts/voices.sh", "scripts/pilot_demo.py", "scripts/pilot_rehearsal.py", "scripts/backup_format.py",
+    "deploy/managed", "deploy/vm", "docs/managed-linux.md",
 )
 COMMON = ("vademecum-api.service", "vademecum-gateway.service", "vademecum-backup.service", "vademecum-backup.timer")
 MANAGED = ("vademecum-network.service", "vademecum-entry.service", "vademecum-entry.socket", "private.conf")
@@ -131,9 +132,11 @@ def application(root: Path, dest: Path, supplied: Path | None) -> None:
     for name in MANAGED:
         shutil.copyfile(managed / name, units / name)
     shutil.copyfile(vm / "confined.conf", units / "confined.conf")
-    for name in ("manage.py", "probe.py"):
+    for name in ("manage.py", "probe.py", "protected_copy.py"):
         shutil.copyfile(managed / name, dest / name)
-    for name in ("deploy/vm/backup.py", "deploy/vm/library.py", "scripts/pilot_demo.py", "scripts/pilot_rehearsal.py"):
+    shutil.copyfile(root / "docs/managed-linux.md", dest / "OPERATIONS.md")
+    for name in ("deploy/vm/backup.py", "deploy/vm/library.py", "scripts/pilot_demo.py", "scripts/pilot_rehearsal.py",
+                 "scripts/backup_format.py"):
         (dest / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / name, dest / name)
     env = (vm / "vademecum.env").read_text().replace("/opt/vademecum/voices", "/opt/vademecum/current/voices")
