@@ -21,10 +21,11 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from datetime import UTC, datetime
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
+from typing import BinaryIO
 
 SOURCE = Path(__file__).resolve().parent
 HOME = Path("/opt/vademecum")
@@ -59,11 +60,13 @@ class Blocked(Exception):
 
 
 def run(*args: str | Path, timeout: float = 180, check: bool = True, show: bool = False,
-        packed: bytes | None = None) -> subprocess.CompletedProcess:
+        packed: BinaryIO | None = None) -> subprocess.CompletedProcess:
     try:
-        result = subprocess.run(args, env=SAFE_ENV, stdin=subprocess.DEVNULL if packed is None else None, input=packed,
-                                stdout=None if show else subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
-                                text=packed is None, check=False)
+        # Give the checker only a read handle, never the writer used to spool the anonymous archive.
+        source = nullcontext(subprocess.DEVNULL) if packed is None else (PROC / "self/fd" / str(packed.fileno())).open("rb")
+        with source as stdin:
+            result = subprocess.run(args, env=SAFE_ENV, stdin=stdin, stdout=None if show else subprocess.PIPE,
+                                    stderr=subprocess.PIPE, timeout=timeout, text=True, check=False)
     except (OSError, subprocess.TimeoutExpired):
         raise Blocked(f"{Path(args[0]).name} could not run or exceeded its time limit.") from None
     if check and result.returncode:
@@ -258,14 +261,15 @@ def exclusive() -> Iterator[None]:
         yield
 
 
-def private(*command: str | Path, rehearsal: bool = False, backup: bool = False, packed: bytes | None = None) -> None:
+def private(*command: str | Path, rehearsal: bool = False, backup: bool = False, packed: BinaryIO | None = None) -> None:
     """Temporary service in its own loopback namespace. No caller environment or live records."""
     hidden = f"-/run/dbus -/run/systemd/resolve -/run/nscd -{DATA}"
     props = ["PrivateNetwork=yes", "PrivateTmp=yes", "PrivateDevices=yes", "ProtectHome=yes", "ProtectSystem=strict",
              "NoNewPrivileges=yes", "UMask=0077", "CapabilityBoundingSet=", "IPAddressDeny=any", "IPAddressAllow=localhost",
              "RestrictNamespaces=yes", "ProtectProc=invisible", "PrivatePIDs=yes", "MemoryDenyWriteExecute=yes"]
     if backup:
-        props.append(f"EnvironmentFile={SETTINGS}")
+        # Keep recovery work on the VM's encrypted disk even when /tmp is a small RAM filesystem.
+        props.extend((f"EnvironmentFile={SETTINGS}", "Environment=TMPDIR=/var/tmp"))
     if backup and packed is None:
         props.append(f"ReadOnlyPaths={COPIES}")
     else:

@@ -12,6 +12,8 @@ Inside the VM the records service, gateway and entry proxy share a loopback netw
 
 Stage and rehearse on disposable data before activation. For an upgrade, close the local entrance, stop writers, take a complete snapshot, and test it using the candidate beside the live files. Switch the release link as one operation. A failed switch attempts the previous release and never restores records automatically. Schema changes only move forward. If the prior release cannot serve safely, keep ingress closed and use the incident procedure.
 
+Managed backup transfers use the same authenticated file format as the Mac test host. The Linux tool processes the archive in blocks so its size does not determine the memory required for encryption. It uses the installed [cryptography library](https://cryptography.io/en/latest/hazmat/primitives/symmetric-encryption/#cryptography.hazmat.primitives.ciphers.modes.GCM). During retrieval the tool holds the output in an anonymous temporary file on encrypted storage. Only after the library authenticates the complete delivery does a separate service get a read-only handle. The key stays with the administrator.
+
 ## Limits
 
 Each site still needs a release decision. A test on the Mac cannot establish VM policy, network approvals, off-site recovery, assistant availability or institutional sign-in. The package supplies a single-host service. High availability and scale beyond the tested workload remain open. See the [operator guide](../managed-linux.md).

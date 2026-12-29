@@ -33,7 +33,7 @@ import httpx
 from vademecum.db import COMMON_DATABASE_FILENAME, connect
 from vademecum.storage import membership
 
-from scripts.backup_format import seal, unseal
+from scripts.backup_format import seal_stream, verified_archive
 from scripts.pilot_demo import (
     CORRECTION,
     NOTE,
@@ -323,7 +323,8 @@ def copy(year: Year) -> str:
         databases = [name for name in pack.getnames() if name.endswith(".sqlite3")]
     require(len(databases) == len([*(year.folder / "records").rglob("*.sqlite3")]), "a copy has every database")
     year.delivery = year.folder / (packed.name + ".sealed")
-    year.delivery.write_bytes(seal(year.test_key, packed.name, packed.read_bytes()))
+    with packed.open("rb") as archive, year.delivery.open("xb") as output:
+        seal_stream(year.test_key, packed.name, archive, output)
     return (f"{len(databases)} databases in {seconds:.1f} s, sealed with a disposable key, "
             f"while {len(writers)} residents saved {sum(most - least for least, most in year.written.values())} gaps.")
 
@@ -379,8 +380,13 @@ def restored(year: Year) -> str:
     year.copies.DATA = folder
     # Exercise the retrieved delivery. The original local archive is deliberately left alone.
     retrieved = year.folder / year.delivery.name.removesuffix(".sealed")
-    retrieved.write_bytes(unseal(year.test_key, retrieved.name, year.delivery.read_bytes()))
-    require(retrieved.read_bytes() == year.copies.copies()[-1].read_bytes(), "the encrypted copy reopens exactly")
+    with (
+        year.delivery.open("rb") as source,
+        verified_archive(year.test_key, retrieved.name, source, directory=year.folder) as archive,
+        retrieved.open("xb") as output,
+    ):
+        shutil.copyfileobj(archive, output)
+    require(year.copies.digest(retrieved) == year.copies.digest(year.copies.copies()[-1]), "the encrypted copy reopens exactly")
     with redirect_stdout(StringIO()):
         for _ in range(2):                               # The second one has to know as well who left since the copy.
             year.copies.restore(retrieved)
