@@ -34,6 +34,7 @@ DATA = Path("/var/lib/vademecum")
 COPIES = Path("/var/backups/vademecum")
 SETTINGS = Path("/etc/vademecum/vademecum.env")
 SYSTEM = Path("/etc/systemd/system")
+PROC = Path("/proc")
 OPERATOR = "vademecum"
 PYTHON = "/usr/bin/python3"
 BACKUP = "vademecum-backup.service"
@@ -408,12 +409,32 @@ def service_pid(unit: str) -> int:
     return int(value)
 
 
+def unprivileged(process: Path, user: pwd.struct_passwd | None) -> bool:
+    """Verify the running identities and privilege restrictions, including the dynamic service accounts."""
+    fields = dict(line.split(":", 1) for line in (process / "status").read_text().splitlines() if ":" in line)
+    try:
+        uids = [int(value) for value in fields["Uid"].split()]
+        gids = [int(value) for value in fields["Gid"].split()]
+        groups = {int(value) for value in fields["Groups"].split()}
+        return (len(uids) == len(gids) == 4 and min(uids + gids) > 0 and groups <= set(gids)
+                and (user is None or (set(uids) == {user.pw_uid} and set(gids) == {user.pw_gid}))
+                and fields["NoNewPrivs"].strip() == "1" and int(fields["CapEff"], 16) == 0)
+    except (KeyError, ValueError):
+        return False
+
+
 def isolated() -> bool:
     """Check the actual namespaces and file views, without listing any workspace."""
     try:
-        processes = {unit: Path(f"/proc/{service_pid(unit)}") for unit in (NETWORK, API, GATEWAY, ENTRY)}
+        processes = {unit: PROC / str(service_pid(unit)) for unit in (NETWORK, API, GATEWAY, ENTRY)}
+        user = account()
+        for unit, process in processes.items():
+            if not unprivileged(process, user if unit in (API, GATEWAY) else None):
+                return False
+            if (process / "root" / COPIES.relative_to("/")).samefile(COPIES):
+                return False
         spaces = {os.stat(path / "ns/net").st_ino for path in processes.values()}
-        if len(spaces) != 1 or os.stat("/proc/self/ns/net").st_ino in spaces:
+        if len(spaces) != 1 or os.stat(PROC / "self/ns/net").st_ino in spaces:
             return False
         interfaces = (processes[API] / "net/dev").read_text().splitlines()
         if [line.split(":")[0].strip() for line in interfaces if ":" in line] != ["lo"]:
@@ -421,8 +442,9 @@ def isolated() -> bool:
         gateway = processes[GATEWAY] / "root" / DATA.relative_to("/")
         return (not gateway.samefile(DATA) and (gateway / "mcp").samefile(DATA / "mcp")
                 and not (gateway / "learners").exists() and not (gateway / "vademecum-common.sqlite3").exists()
-                and not (processes[GATEWAY] / "root" / COPIES.relative_to("/")).samefile(COPIES)
-                and not (processes[ENTRY] / "root" / DATA.relative_to("/")).samefile(DATA))
+                and (processes[API] / "root" / DATA.relative_to("/")).samefile(DATA)
+                and all(not (processes[unit] / "root" / DATA.relative_to("/")).samefile(DATA)
+                        for unit in (NETWORK, ENTRY)))
     except (OSError, Blocked):
         return False
 

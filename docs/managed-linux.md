@@ -60,6 +60,8 @@ Use `/usr/bin/python3 -I /opt/vademecum/current/manage.py status --json` for the
 
 Use the packaged [pilot guide](hosted-pilot.md) for role verification, program decisions and recovery order. Its development examples assume a checkout. On the VM account operations belong to IT in the service's restricted environment, with the installed Python runtime and the controlled settings file. Keep credentials and invitation codes out of change records. Do not run the developer launcher against the managed directories.
 
+The isolation check reads the running processes' identities, groups, privileges, network namespaces and storage views. It expects only the API to see the records directory, the gateway to see the sign-in directory, and the retained backups to be hidden from all four long-running services. A failed check keeps a new release from entering service. Investigate a changed service account, unit overrides or missing namespace support before reopening ingress.
+
 ### Encrypted backup handoff
 
 Run these commands on the VM as an administrator. IT supplies a single base64-encoded 32-byte backup key in a root-only regular file and a dedicated root-only output directory. Use paths controlled by root, with no symlinks, outside the installation, records and local backup trees. Store the key separately from the output. On a trial VM use a disposable key and a local test folder. For a real transfer confirm the intended destination is mounted and approved first.

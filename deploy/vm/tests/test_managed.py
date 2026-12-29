@@ -164,6 +164,56 @@ def test_check_and_rehearsal_have_no_route_to_live_records_or_any_network(monkey
         assert (str(manage.COPIES) in hidden) == (index == 0)
 
 
+@pytest.mark.parametrize("failure", [
+    "none", "root", "extra group", "wrong account", "privileges", "capability", "unknown", "network", "other interface",
+    "gateway data", "entry data", "api copies", "gateway copies", "anchor copies", "entry copies",
+])
+def test_isolation_checks_live_processes_and_their_file_views(tmp_path, monkeypatch, failure):
+    proc, data, copies = (tmp_path / name for name in ("proc", "records", "copies"))
+    (data / "mcp").mkdir(parents=True)
+    copies.mkdir()
+    (proc / "self/ns").mkdir(parents=True)
+    (proc / "self/ns/net").touch()
+    private = proc / "private"
+    private.touch()
+    for key, path in (("PROC", proc), ("DATA", data), ("COPIES", copies)):
+        monkeypatch.setattr(manage, key, path)
+    monkeypatch.setattr(manage, "account", lambda: SimpleNamespace(pw_uid=42, pw_gid=43))
+    units = {"api": manage.API, "gateway": manage.GATEWAY, "anchor": manage.NETWORK, "entry": manage.ENTRY}
+    monkeypatch.setattr(manage, "service_pid", lambda name: list(units.values()).index(name) + 10)
+    for role, unit in units.items():
+        process = proc / str(manage.service_pid(unit))
+        (process / "ns").mkdir(parents=True)
+        (process / "ns/net").hardlink_to(proc / "self/ns/net" if failure == "network" else private)
+        (process / "net").mkdir()
+        (process / "net/dev").write_text("lo: 0\n" + ("eth0: 0\n" if failure == "other interface" else ""))
+        status = "Uid: 42 42 42 42\nGid: 43 43 43 43\nGroups: 43\nNoNewPrivs: 1\nCapEff: 0000\n"
+        if role == "entry" and failure == "root":
+            status = status.replace("Uid: 42", "Uid: 0")
+        if role == "api":
+            status = {
+                "extra group": status.replace("Groups: 43", "Groups: 43 48"),
+                "wrong account": status.replace("42", "55"),
+                "privileges": status.replace("Privs: 1", "Privs: 0"),
+                "capability": status.replace("0000", "0001"),
+                "unknown": "",
+            }.get(failure, status)
+        (process / "status").write_text(status)
+        root = process / "root" / tmp_path.relative_to("/")
+        root.mkdir(parents=True)
+        if failure == f"{role} copies":
+            (root / "copies").symlink_to(copies)
+        else:
+            (root / "copies").mkdir()
+        if role == "api" or failure == f"{role} data":
+            (root / "records").symlink_to(data)
+        else:
+            (root / "records").mkdir()
+            if role == "gateway":
+                (root / "records/mcp").symlink_to(data / "mcp")
+    assert manage.isolated() is (failure == "none")
+
+
 @pytest.mark.parametrize("failure", ["stop", "snapshot", "test", "switch", "start", "none"])
 def test_upgrades_check_a_quiescent_copy_and_roll_back_without_restoring(monkeypatch, tmp_path, failure):
     old, new = tmp_path / "old", tmp_path / "new"
