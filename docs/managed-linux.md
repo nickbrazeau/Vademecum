@@ -56,7 +56,9 @@ No command here enables boot services, schedules a backup, configures a tunnel o
 
 ## Operations and recovery
 
-Use `/usr/bin/python3 -I /opt/vademecum/current/manage.py status --json` for the local operations check. It emits only operational facts and exits nonzero on a detected failure. Add `--verify-files` for a full read of the installed release. A new private trial should report `boot_enabled` and `backup_schedule` as false until IT configures them. A manual copy does not clear a missing schedule. For another local systemd timer that runs this backup job, specify `--backup-timer NAME.timer`. An external scheduler needs separate monitoring and cannot be confirmed locally. The most recent complete local copy must be at most 48 hours old. Have a separate monitoring system check for missed reports as well. Exercise failure alerts before opening access.
+Use `/usr/bin/python3 -I /opt/vademecum/current/manage.py status --json` for the local operations check. It emits only operational facts and exits nonzero on a detected failure. Add `--verify-files` for a full read of the installed release. A new private trial should report `boot_enabled` and `backup_schedule` as false until IT configures them. A manual copy does not clear a missing schedule.
+
+For a different local systemd timer, specify `--backup-timer NAME.timer`. The schedule check requires an enabled, active timer waiting to start or running `vademecum-backup.service`. IT must verify its interval. An external scheduler needs separate monitoring and cannot be confirmed locally. The most recent complete local copy must be at most 48 hours old. Have a separate monitoring system check for missed reports as well. Exercise failure alerts before opening access.
 
 Use the packaged [pilot guide](hosted-pilot.md) for role verification, program decisions and recovery order. Its development examples assume a checkout. On the VM account operations belong to IT in the service's restricted environment, with the installed Python runtime and the controlled settings file. Keep credentials and invitation codes out of change records. Do not run the developer launcher against the managed directories.
 

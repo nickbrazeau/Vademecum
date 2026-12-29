@@ -542,6 +542,14 @@ def enabled(unit: str) -> bool:
     return state.returncode == 0 and state.stdout.strip() == "enabled"
 
 
+def schedules_backup(timer: str) -> bool:
+    """An enabled timer can be spent or start an entirely different service."""
+    state = run("systemctl", "show", "--property=Unit,SubState", timer, check=False, timeout=12)
+    fields = set(state.stdout.splitlines())
+    return (state.returncode == 0 and f"Unit={BACKUP}" in fields
+            and bool(fields & {"SubState=waiting", "SubState=running"}))
+
+
 def readiness(timer: str = TIMER, *, verify_files: bool = False) -> dict:
     """Only operational facts. No sign-in, records, site names, settings values or addresses."""
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,199}\.timer", timer):
@@ -566,7 +574,7 @@ def readiness(timer: str = TIMER, *, verify_files: bool = False) -> dict:
         "free_space": min(free.values()) >= 2048,
         "restore_settled": all(not (DATA / flag).exists() for flag in (".restoring", ".restored")),
         "backup_job": result.returncode == 0 and result.stdout.strip() == "success",
-        "backup_schedule": unit_states[timer] and enabled(timer),
+        "backup_schedule": unit_states[timer] and enabled(timer) and schedules_backup(timer),
         "recent_complete_copy": bool(latest and last is not None and last <= 48 * 3600 and "-without-" not in latest.name),
     }
     if verify_files:

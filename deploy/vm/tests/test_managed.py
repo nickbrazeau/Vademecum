@@ -373,7 +373,8 @@ def test_status_does_not_mistake_a_retouched_empty_future_or_linked_file_for_a_f
     assert manage.copy_age(copy) is None
 
 
-@pytest.mark.parametrize("failure", ["boot", "timer", "disabled", "partial", "storage", "health", "none"])
+@pytest.mark.parametrize("failure", ["boot", "timer", "disabled", "unrelated", "elapsed", "unknown", "partial",
+                                     "storage", "health", "none"])
 def test_status_requires_boot_and_schedule_even_after_a_manual_backup(monkeypatch, tmp_path, failure):
     timer = "it-managed.timer"
     monkeypatch.setattr(manage, "COPIES", tmp_path)
@@ -393,6 +394,11 @@ def test_status_requires_boot_and_schedule_even_after_a_manual_backup(monkeypatc
             text = "linked" if bad else "enabled"
         elif args[1] == "is-active":
             text = "inactive" if args[2] == timer and failure == "timer" else "active"
+        elif args[1] == "show" and args[-1] == timer:
+            assert "--property=Unit,SubState" in args
+            job = "apt-daily.service" if failure == "unrelated" else manage.BACKUP
+            state = "elapsed" if failure == "elapsed" else "waiting"
+            return SimpleNamespace(returncode=int(failure == "unknown"), stdout=f"SubState={state}\nUnit={job}\n")
         else:
             text = "success"
         return SimpleNamespace(returncode=0, stdout=text)
@@ -400,7 +406,13 @@ def test_status_requires_boot_and_schedule_even_after_a_manual_backup(monkeypatc
     monkeypatch.setattr(manage, "run", system)
     report = manage.readiness(timer)
     assert report["ok"] is (failure == "none")
-    if failure in {"timer", "disabled"}:
+    if failure in {"timer", "disabled", "unrelated", "elapsed", "unknown"}:
         assert report["checks"]["recent_complete_copy"] and not report["checks"]["backup_schedule"]
     with pytest.raises(manage.Blocked):
         manage.readiness("--anything.timer")
+
+
+def test_schedule_can_be_running_the_backup_during_the_status_check(monkeypatch):
+    response = SimpleNamespace(returncode=0, stdout=f"Unit={manage.BACKUP}\nSubState=running\n")
+    monkeypatch.setattr(manage, "run", lambda *args, **kwargs: response)
+    assert manage.schedules_backup(manage.TIMER)
