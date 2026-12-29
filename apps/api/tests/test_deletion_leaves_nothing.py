@@ -190,6 +190,13 @@ def test_the_retired_change_log_is_dropped_in_the_hosted_profile_and_stays_in_a_
 
 
 def test_every_connection_overwrites_what_it_deletes_whatever_the_system_does(tmp_path):
-    for opened in (connect(tmp_path / "records.sqlite3"), SharedStoreResolver(tmp_path / "access.sqlite3")._open()):
+    path = tmp_path / "access.sqlite3"
+    resolver = SharedStoreResolver(path)
+    with pytest.raises(sqlite3.OperationalError):
+        resolver._open()
+    assert not path.exists()  # Only the gateway initializes sign-in storage.
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    for opened in (connect(tmp_path / "records.sqlite3"), resolver._open()):
         with closing(opened) as db:
             assert db.execute("PRAGMA secure_delete").fetchone()[0] == 1
