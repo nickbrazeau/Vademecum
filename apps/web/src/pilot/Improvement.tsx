@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { PhiWarning } from '../components/PhiWarning'
 import { StrengthsView } from '../components/StrengthsView'
 import { TopicGraph } from '../components/TopicGraph'
@@ -8,6 +8,7 @@ import { inChat } from '../lib/host'
 import { pilot, type LearningEvent } from '../lib/pilot'
 import type { Flag } from '../lib/types'
 import { useDraft } from '../lib/unsaved'
+import { SavedGap } from './BundleRequest'
 import { ReportAreas, Scores } from './Records'
 import { Pages, type FlagActions } from './Today'
 import type { PastGap } from './Tutor'
@@ -30,6 +31,7 @@ function FlagRow({ flag, events, changed, review, readAgain }: Pick<MapActions, 
   const [edit, setEdit] = useDraft<{ text?: string; topic?: string } | undefined>(flag.id, undefined)
   const { text = flag.text, topic = flag.topic || '' } = edit ?? {}
   const [deleting, setDeleting] = useState(false)
+  const saved = useContext(SavedGap)
   const action = useAction(error => changed('', error))
   return <li tabIndex={-1}>
     {flag.topic && <h4>{flag.topic}</h4>}
@@ -43,7 +45,10 @@ function FlagRow({ flag, events, changed, review, readAgain }: Pick<MapActions, 
         {events.some(e => e.event_type === 'review') && <button className="button ghost small" disabled={action.busy}
           aria-label={`Read again: ${flag.text}`} onClick={() => readAgain(flag)}>Read again</button>}
         <button className="button small" disabled={action.busy} aria-label={`Reopen: ${flag.text}`}
-          onClick={() => void action.run(() => api.updateFlag(flag.id, { status: 'open' }), review)}>Reopen</button>
+          onClick={() => void action.run(() => api.updateFlag(flag.id, { status: 'open' }), opened => {
+            saved(opened)
+            review(opened)
+          })}>Reopen</button>
       </>}
     </div>
     {events.length > 0 && <details className="pilot-details">
@@ -56,7 +61,8 @@ function FlagRow({ flag, events, changed, review, readAgain }: Pick<MapActions, 
       e.preventDefault()
       void action.run(async () => {
         // Only what was changed here. The rest may have been changed in a chat meanwhile.
-        await api.updateFlag(flag.id, { ...edit.text !== undefined && { text }, ...edit.topic?.trim() && { topic } })
+        const changedFlag = await api.updateFlag(flag.id, { ...edit.text !== undefined && { text }, ...edit.topic?.trim() && { topic } })
+        saved(changedFlag)
         setEdit(undefined)
         changed('Saved.')
       })
@@ -68,7 +74,7 @@ function FlagRow({ flag, events, changed, review, readAgain }: Pick<MapActions, 
       <label className="field"><span>Topic</span>
         <input maxLength={120} required={!!flag.topic} value={topic} onChange={e => setEdit({ ...edit, topic: e.target.value })} />
       </label>
-      <p className="muted small">Changing the question or an existing topic puts its study bundle away. Ask your assistant to build a new one.</p>
+      <p className="muted small">Changing the question or an existing topic requests a new study bundle from your assistant.</p>
       <div className="actions">
         <button className="button small" disabled={action.busy || !text.trim() || (!!flag.topic && !topic.trim())}>Save changes</button>
         {!inChat() && <button type="button" className="button small ghost" onClick={() => setDeleting(!deleting)}>

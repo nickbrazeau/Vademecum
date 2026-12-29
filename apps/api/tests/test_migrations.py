@@ -34,6 +34,7 @@ EXPECTED_TABLES = {
     "learner_profile",
     "gap_bundles",
     "gap_bundle_turns",
+    "gap_bundle_requests",
     "gap_questions",
     "source_segments",
     "sources",
@@ -441,6 +442,7 @@ def test_applying_every_migration_produces_the_expected_schema(tmp_path: Path) -
         "0026_gap_bundles",
         "0027_rebuilt_bundles",
         "0028_gap_questions",
+        "0029_bundle_requests",
     ]
     assert _tables(connection) == EXPECTED_TABLES
     for table, columns in EXPECTED_COLUMNS.items():
@@ -490,7 +492,7 @@ def test_upgrade_preserves_existing_notes_flags_and_confidence(
     # Reopen as startup does, apply forward-only migrations, and verify repeat startup.
     connection = connect(database)
     applied = apply_migrations(connection)
-    assert applied[-1] == "0028_gap_questions"
+    assert applied[-1] == "0029_bundle_requests"
     assert apply_migrations(connection) == []
     for name in tables:
         assert [tuple(row) for row in connection.execute(f"SELECT * FROM {name}")] == before[name]
@@ -615,7 +617,7 @@ def test_a_bundle_in_any_state_is_kept_and_a_gap_may_then_have_a_newer_one(tmp_p
     kept = lambda: [dict(row) for row in db.execute("SELECT * FROM gap_bundles ORDER BY rowid")]
     old = kept()
 
-    assert apply_migrations(db) == ["0027_rebuilt_bundles", "0028_gap_questions"]
+    assert apply_migrations(db) == ["0027_rebuilt_bundles", "0028_gap_questions", "0029_bundle_requests"]
     assert kept() == old and len(old) == 3
     # A gap has one bundle that passed and one that did not. Never two of a kind, and never one without its gap.
     def add(name: str, gap: str, state: str) -> None:
@@ -648,7 +650,7 @@ def test_practice_questions_come_beside_the_bundles_and_change_none(tmp_path: Pa
     db.execute(turn, ("turn_1", "check"))
     old = tuple(db.execute("SELECT * FROM gap_bundles").fetchone())
 
-    assert apply_migrations(db) == ["0028_gap_questions"]
+    assert apply_migrations(db) == ["0028_gap_questions", "0029_bundle_requests"]
     assert [tuple(row) for row in db.execute("SELECT * FROM gap_bundles")] == [old]
     assert db.execute("SELECT count(*) FROM gap_bundle_turns").fetchone()[0] == 0  # Whoever had one open starts it again.
     for kind in ("build", "check", "questions"):

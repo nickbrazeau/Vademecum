@@ -50,9 +50,9 @@ PILOT_INSTRUCTIONS = (
     "consultation remain essential. Use open_vademecum for the resident desk. Residents alone decide "
     "what to flag or clear. Reports may identify areas. A board score, practice activity or program "
     "objective must never create a flag. If a resident gives only a score or a whole subject, ask what in it they "
-    "find hard before you flag anything. Ask before making changes. Every saved open gap gets a "
-    "study bundle built here: call build_gap_bundle with 10 to 20 short search words, read every program text it "
-    "returns, then look up current United States guidance on the web and write an explanation, flashcards and a "
+    "find hard before flagging. Ask before changes. Use flag_knowledge_gap with 10 to 20 search words. This starts "
+    "the bundle. Finish it now. Read all returned texts, look up current United States guidance on the web "
+    "and write an explanation, flashcards and a "
     "podcast for this resident. Call submit_gap_bundle, "
     "check_gap_bundle and submit_gap_bundle_check in that order. The check counts only if you read "
     "all of what check_gap_bundle returns, from a script printed uncut, and look it up again. Quote sources "
@@ -106,6 +106,14 @@ class Server(MCPServer):
         found = await super().list_tools()
         for tool in found:
             tool.input_schema["additionalProperties"] = False
+            # New hosts always send search words with a hosted save. Keep accepting requests
+            # from hosts that cached the earlier schema, so an old conversation loses no gap.
+            fields = tool.input_schema.get("properties", {})
+            if tool.name in {"flag_knowledge_gap", "update_flag"} and "words" in fields:
+                fields["words"].pop("default", None)
+                required = tool.input_schema.setdefault("required", [])
+                if "words" not in required:
+                    required.append("words")
         return found
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:

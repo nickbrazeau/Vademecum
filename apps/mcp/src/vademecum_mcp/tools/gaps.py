@@ -6,11 +6,29 @@ from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
 from pydantic import Field
+from pydantic.json_schema import SkipJsonSchema
 
-from ..api_client import ApiClient
-from ._shared import READ, WRITE, call, newest
+from ..api_client import ApiClient, ApiError
+from ._shared import READ, WRITE, call, newest, once
+from .bundles import CONTINUE, NOTICE, SearchWords, resume
 
 FlagStatus = Literal["open", "addressed"]
+
+
+async def _begin(api: ApiClient, flag: dict, words: list[str] | None) -> str:
+    """The save committed first. Never turn a refused or lost handoff into a failed save."""
+    request = flag.get("bundle_request")
+    if not request:
+        return once(flag)
+    ticket = request["ticket"]
+    saved = {"id": flag["id"], "saved": True, "ticket": ticket}
+    try:
+        if words is None:  # An older assistant still has the text-only schema.
+            return once({**saved, **await resume(api, ticket)})
+        data = await api.post(f"/api/flags/{flag['id']}/bundle/start", {"words": words, "ticket": ticket})
+    except ApiError:
+        return once({**saved, "next": "Saved. Call resume_gap_bundle with this ticket to continue. Do not flag it again."})
+    return once({**saved, "notice": NOTICE, **({} if "next" in data else {"next": CONTINUE}), "data": data})
 
 
 def _personal(mcp: MCPServer, api: ApiClient) -> None:
@@ -81,25 +99,32 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
         _personal(mcp, api)
         return
 
-    @mcp.tool(title="Save a gap", annotations=WRITE)
+    @mcp.tool(title="Save a gap and start its study bundle", annotations=WRITE, structured_output=False)
     async def flag_knowledge_gap(
         text: Annotated[str, Field(min_length=1, max_length=4000)],
         topic: Annotated[str | None, Field(min_length=1, max_length=120)] = None,
-    ) -> dict[str, Any]:
+        words: SearchWords | SkipJsonSchema[None] = None,
+    ) -> str:
         """Save only a gap the resident explicitly wants flagged, in their own words: one question
         or topic. A score or a whole subject is not one. Ask what in it they find hard and wait for
         the answer. Never infer a gap from practice. No patient identifiers or patient-specific
-        requests. After saving, build its study bundle with build_gap_bundle.
+        requests. Supply your search words yourself. This also performs step 1 of the bundle.
+        Read the entire result, look up guidance and submit and check the bundle in this conversation.
+        Never stop after saving. If a check is already due, continue with check_gap_bundle.
         """
-        return await call(api.post("/api/flags", {"text": text, "topic": topic}))
+        flag = await call(api.post("/api/flags", {"text": text, "topic": topic}))
+        return await _begin(api, flag, words)
 
-    @mcp.tool(title="Edit or reopen a gap", annotations=WRITE)
+    @mcp.tool(title="Edit or reopen a gap", annotations=WRITE, structured_output=False)
     async def update_flag(
         flag_id: Annotated[str, Field(pattern=r"^kgf_[A-Za-z0-9_-]{1,60}$")],
         text: Annotated[str | None, Field(min_length=1, max_length=4000)] = None,
         topic: Annotated[str | None, Field(min_length=1, max_length=120)] = None,
         status: Literal["open"] | None = None,
-    ) -> dict[str, Any]:
-        """Edit or reopen a question when requested. To clear it use clear_gap."""
+        words: SearchWords | SkipJsonSchema[None] = None,
+    ) -> str:
+        """Edit or reopen a question when requested. Supply search words for the resulting question.
+        If it needs a bundle, this returns step 1. Finish writing and checking it now. To clear it use clear_gap."""
         data = {"text": text, "topic": topic, "status": status}
-        return await call(api.patch(f"/api/flags/{flag_id}", {k: v for k, v in data.items() if v is not None}))
+        flag = await call(api.patch(f"/api/flags/{flag_id}", {k: v for k, v in data.items() if v is not None}))
+        return await _begin(api, flag, words)

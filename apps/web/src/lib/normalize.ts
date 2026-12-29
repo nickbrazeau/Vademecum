@@ -746,8 +746,13 @@ export function checkReport(value: unknown): CheckReport {
 
 export function flag(value: unknown): Flag {
   const raw = obj(value)
+  const bundle = obj(raw['bundle_request'])
+  const ticket = str(bundle['ticket'])
   return {
     id: str(raw['id']),
+    ...(/^ask_[0-9a-f]{32}$/.test(ticket) && {
+      bundle_request: { ticket, started: bundle['started'] === true, pickup: bundle['pickup'] === true }
+    }),
     text: str(raw['text']),
     topic: nullableStr(raw['topic']),
     pile_id: nullableStr(raw['pile_id']),

@@ -141,6 +141,9 @@ sees a note about that text, without your name, question or notes. That note sta
 <p>The person who runs this server, who may be your director, sees your handle, dates and last sign-in, and could open
 the stored files.</p>
 <h2>What your assistant gets</h2>
+<p>Flagging a question requests a study bundle. Your connected assistant can start it in that chat or pick it up
+when you open Vademecum there. It reads your question, learning notes, topics or first words of earlier questions
+and passages from your program's library.</p>
 <p>Whatever it reads here becomes part of your conversation with it, under the terms of your own account with the company
 that makes it. Deleting something here does not delete it there. On its own, Vademecum sends that company nothing.</p>
 <h2>Copies</h2>

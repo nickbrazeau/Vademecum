@@ -30,7 +30,7 @@ from datetime import UTC, datetime, timedelta
 from ..db import transaction
 from ..ingest.collection import resident_text
 from ..model.figures import known, stray
-from . import flags, terminology
+from . import bundle_requests, flags, terminology
 from .common import RESULT_BYTES, content_hash, fitting, new_id, utc_now, wire
 from .knowledge import is_local
 from .sources import ConflictError
@@ -302,17 +302,30 @@ def _month() -> str:
     return f"{datetime.now(UTC):%B %Y}"
 
 
-def _open_turn(db: sqlite3.Connection, flag: flags.Flag, kind: str, sources: list[dict], extra: str) -> dict:
+def _open_turn(
+    db: sqlite3.Connection, flag: flags.Flag, kind: str, sources: list[dict], extra: str, *, retryable: bool = False,
+) -> dict:
     now = datetime.now(UTC)
     turn = new_id("turn")
     expires = (now + timedelta(minutes=TURN_MINUTES)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     with transaction(db, immediate=True) as tx:
         # Asking again closes nothing: what was handed out before can still be answered. So asking is only reading.
         tx.execute("DELETE FROM gap_bundle_turns WHERE expires_at < ?", (utc_now(),))
+        material = _material_hash(flag, sources, extra)
+        if kind == "build":
+            bundle_requests.started(tx, flag)
+        if retryable:  # A repeated save can recover the same unexpired reply, even in two chats at once.
+            previous = tx.execute(
+                "SELECT id AS turn, expires_at FROM gap_bundle_turns"
+                " WHERE flag_id = ? AND kind = ? AND material_hash = ? AND status = 'pending'"
+                " ORDER BY created_at DESC LIMIT 1", (flag.id, kind, material)
+            ).fetchone()
+            if previous:
+                return dict(previous)
         tx.execute(
             "INSERT INTO gap_bundle_turns (id, flag_id, kind, material_hash, handles, expires_at, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (turn, flag.id, kind, _material_hash(flag, sources, extra), json.dumps(_references(sources)),
+            (turn, flag.id, kind, material, json.dumps(_references(sources)),
              expires, utc_now()),
         )
     return {"turn": turn, "expires_at": expires}
@@ -369,12 +382,17 @@ def room(db: sqlite3.Connection, flag: flags.Flag, abbreviations: list[dict]) ->
 
 
 def start_build(
-    db: sqlite3.Connection, flag: flags.Flag, sources: list[dict], abbreviations: list[dict],
+    db: sqlite3.Connection, flag: flags.Flag, sources: list[dict], abbreviations: list[dict], *, retryable: bool = False,
 ) -> dict:
-    return {
-        "status": "ready_to_build", **_open_build(db, flag, sources), **_request(db, flag, abbreviations, sources),
-        "sources": _fenced(sources), **({} if sources else {"next": NOTHING_FOUND}),
-    }
+    with transaction(db, immediate=True) as tx:
+        # Library search runs outside the write lock. A rewording or clearing can arrive during it.
+        if require_flag(tx, flag.id) != flag:
+            raise ConflictError("flag_changed", "The gap changed. Read it again before building.")
+        turn = _open_turn(tx, flag, "build", sources, _wishes(profile(tx)), retryable=retryable)
+        return {
+            "status": "ready_to_build", **turn, **_request(tx, flag, abbreviations, sources),
+            "sources": _fenced(sources), **({} if sources else {"next": NOTHING_FOUND}),
+        }
 
 
 def _texts(bundle: dict) -> list[str]:
@@ -496,9 +514,11 @@ def submit_build(
     db: sqlite3.Connection, flag: flags.Flag, submission: dict, sources: list[dict] | None,
 ) -> dict:
     """`sources` are the turn's sections re-read from the library, or None if any changed."""
-    learner = profile(db)
     saved = {"status": "needs_check", "next": READ}
     with transaction(db, immediate=True) as tx:
+        learner = profile(tx)
+        if require_flag(tx, flag.id) != flag:
+            raise ConflictError("flag_changed", "The gap changed. Read it again before building.")
         references, expected = turn_references(tx, flag, "build", submission["turn"])
         written, draft = _written(submission, references), _bundle(tx, flag, passed=False)
         used = tx.execute("SELECT 1 FROM gap_bundle_turns WHERE id = ? AND status = 'used'", (submission["turn"],)).fetchone()
@@ -718,6 +738,8 @@ def submit_check(
 ) -> tuple[dict, list[dict]]:
     """Returns the outcome and, for a bundle that passed or was sent back, what the director should hear about its sources."""
     with transaction(db, immediate=True) as tx:
+        if require_flag(tx, flag.id) != flag:
+            raise ConflictError("flag_changed", "The gap changed. Read it again before checking.")
         row = _bundle(tx, flag, passed=True)
         if row is not None and _bundle(tx, flag, passed=False) is None and turn_references(tx, flag, "check", submission["turn"]):
             if not _carries(row, submission):
@@ -747,6 +769,7 @@ def submit_check(
         references = _noted(references, submission["outdated"])
         status = "held" if submission["missing"] else "unchecked" if submission["corrections"] else "ready"
         if status == "ready":
+            bundle_requests.finished(tx, flag)
             _mark(lines, _given(sources))
             tx.execute("DELETE FROM gap_bundles WHERE flag_id = ? AND status = 'ready'", (flag.id,))  # Only now the older one goes.
         tx.execute(

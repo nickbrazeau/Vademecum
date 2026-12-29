@@ -511,6 +511,7 @@ export interface LiteratureSettings {
 
 export interface Flag {
   id: string
+  bundle_request?: { ticket: string; started: boolean; pickup: boolean }
   text: string
   topic: string | null
   pile_id: string | null

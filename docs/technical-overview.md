@@ -181,8 +181,8 @@ person's role. The library and all other work of a director stay in the browser.
 
 | For | Tools | What they do |
 | --- | --- | --- |
-| Residents | `list_flags`, `flag_knowledge_gap`, `update_flag`, `clear_gap` | Read, save, change and clear questions |
-| Residents | `build_gap_bundle`, `submit_gap_bundle`, `check_gap_bundle`, `submit_gap_bundle_check`, `get_gap_bundle` | Build, check and show a study bundle |
+| Residents | `list_flags`, `flag_knowledge_gap`, `update_flag`, `clear_gap` | Read, save, change and clear questions. Saving starts the bundle when needed |
+| Residents | `resume_gap_bundle`, `build_gap_bundle`, `submit_gap_bundle`, `check_gap_bundle`, `submit_gap_bundle_check`, `get_gap_bundle` | Resume, build, check and show a study bundle |
 | Residents | `get_learning_profile`, `set_learning_profile` | Read and change the learning notes and the length of podcasts |
 | Residents | `get_learning_plan`, `add_learning_plan_item`, `update_learning_plan_item` | Read and change goals |
 | Residents | `list_learning_events`, `list_board_scores`, `record_board_score` | Read the learning history, read and add exam scores |
@@ -193,7 +193,7 @@ person's role. The library and all other work of a director stay in the browser.
 
 | What | To whom | When |
 | --- | --- | --- |
-| The question and its topic, the meanings of its abbreviations, the resident's learning notes and podcast length, up to 20 of their other questions (the topic, or the first 120 characters if there is none, and whether it is open), and up to 20 sections of library texts with their titles and any corrections that belong to them | The maker of the resident's assistant | The resident asks it for a bundle |
+| The question and its topic, the meanings of its abbreviations, the resident's learning notes and podcast length, up to 20 of their other questions (the topic, or the first 120 characters if there is none, and whether it is open), and up to 20 sections of library texts with their titles and any corrections that belong to them | The maker of the resident's assistant | The assistant starts or resumes the bundle requested by a flag |
 | The lines of the bundle and the library texts they quote | The maker of the resident's assistant | The assistant makes its second check |
 | Questions, finished bundles, goals, learning notes, learning history, exam scores and lines from exam reports | The maker of the resident's assistant | The resident asks for them, or opens the desk inside the conversation |
 | The statements of a finished bundle, and practice questions with their answers. Never what the resident answered | The maker of the resident's assistant | The resident asks for practice questions, and only while they are switched on |
@@ -219,7 +219,9 @@ connections between machines. The setup [turns that off](https://tailscale.com/d
 
 ## 8. How a study bundle is made and checked
 
-1. The resident saves a question, on the desk or through the assistant. Nothing saves or clears one by itself.
+1. The resident saves a question on the desk or through the assistant. The same transaction records a
+   [request for its bundle](adr/0053-a-flag-requests-a-study-bundle.md). A connected assistant can start it
+   with the same tool call. Only the resident can clear the question.
 2. The assistant names 5 to 20 search words. The API looks them up in the library of the resident's site and does not keep
    them. It sends up to 20 sections of texts that are in use. Texts marked "Local practice" come first and take at most a
    quarter of these places.
@@ -228,6 +230,12 @@ connections between machines. The setup [turns that off](https://tailscale.com/d
 5. The assistant reads the bundle again as a second check and looks things up again. The API puts its corrections in place
    and asks for another look at them. The bundle is finished when a check changes nothing and misses nothing.
 6. The podcast reader records the script.
+
+The next time the resident opens the desk in a chat, the assistant can take one waiting browser request.
+The resident can also turn on **Build browser flags here** for the life of a desk in a chat that accepts
+messages. The desk then checks every 20 seconds. Only the resident's own connection can use the random
+ticket that travels with a request. No question or search words go in the message. If the chat closes
+or declines, the resident can copy a request in Tutor and continue it in a connected chat.
 
 The API checks these things:
 

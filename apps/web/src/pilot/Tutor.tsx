@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { inChat } from '../lib/host'
 import { pilot, type Bundle, type Recording } from '../lib/pilot'
 import type { Flag } from '../lib/types'
+import { ContinueBundle, requestTitle } from './BundleRequest'
 import { Questions } from './Questions'
 import { OpenFlags, type FlagActions } from './Today'
 import { InBrowser, useAction, useFocus, useKept, useLookAgain } from './shared'
@@ -38,7 +39,7 @@ const CHECK_AGAIN_MS = 15_000
 const NOTICE_CHANGE_MS = 60_000
 
 /** A gap whose bundle is read again. ArXive lists cleared topics without their question. */
-export type PastGap = Pick<Flag, 'id' | 'topic'> & Partial<Pick<Flag, 'text' | 'status'>>
+export type PastGap = Pick<Flag, 'id' | 'topic'> & Partial<Pick<Flag, 'text' | 'status' | 'bundle_request'>>
 
 /** What to say of a question that is not open. */
 const closed = {
@@ -138,11 +139,15 @@ function Ready({ flag, bundle }: { flag: PastGap; bundle: Extract<Bundle, { stat
 
 /** One question with its study bundle. That of a cleared gap is there to read and nothing more. */
 function Reading({ gap, back, cleared, settings }: Leaving & { gap: PastGap }) {
+  // Start each question at the top, even when it was reopened from far down the archive.
+  // Keep the reader's place on checks and while the podcast plays.
+  useEffect(() => { if (window.scrollY) window.scrollTo({ top: 0 }) }, [gap.id])
   // With each look comes the question, too. A chat or another tab may have reworded, cleared or deleted it.
   const { value, result, pending, reload } = useKept(() => Promise.all([pilot.flag(gap.id), pilot.bundle(gap.id)]), [gap.id])
   const [flag, bundle]: [PastGap, Bundle?] = value ?? [gap]
   const state = result.state === 'failed' && result.error.code === 'not_found' ? 'deleted' : flag.status === 'open' ? 'open' : 'cleared'
   const finished = bundle?.status === 'ready' && bundle.podcast.audio !== 'preparing'
+  const requested = bundle?.status === 'none' && flag.bundle_request ? requestTitle(flag.bundle_request) : null
   useLookAgain(reload, finished || state !== 'open' ? NOTICE_CHANGE_MS : CHECK_AGAIN_MS)
   const action = useAction(reload)
   const heading = useFocus<HTMLHeadingElement>()
@@ -159,14 +164,15 @@ function Reading({ gap, back, cleared, settings }: Leaving & { gap: PastGap }) {
       </div>
       {flag.text && <p className="pilot-question">{flag.text}</p>}
       <p role="status" className={state === 'open' ? 'visually-hidden' : 'muted small'}>
-        {state !== 'open' ? closed[state] : bundle && announced(bundle)}</p>
+        {state !== 'open' ? closed[state] : requested ?? (bundle && announced(bundle))}</p>
       {state === 'open' && <button className="button small" disabled={action.busy} onClick={reload}>Check for a study bundle</button>}
     </section>
     {state !== 'deleted' && pending}
     {bundle && (bundle.status === 'ready' ? <Ready flag={flag} bundle={bundle} /> : <section className="card">
       {state === 'open' ? <>
-        <h3>{waiting[bundle.status].title}</h3>
-        <p>{waiting[bundle.status].text}</p>
+        <h3>{requested ?? waiting[bundle.status].title}</h3>
+        {!requested && <p>{waiting[bundle.status].text}</p>}
+        {flag.bundle_request && <ContinueBundle key={flag.bundle_request.ticket} request={flag.bundle_request} />}
         {bundle.status === 'none' && !inChat() &&
           <button className="button small ghost" onClick={settings}>How to connect an assistant</button>}
       </> : <p>{bundle.status === 'outdated' ? 'A source changed, so this study bundle is no longer shown.'
@@ -203,7 +209,7 @@ export function Tutor({ selected, past, back, cleared, settings, ...actions }: F
         <h3>How a study bundle is made</h3>
         <p>Each flagged gap gets an explanation, flashcards and a podcast you can listen to, written for you by your
           assistant. It reads your program’s library first and then looks up current guidance.</p>
-        <p className="small muted">Ask your assistant to build the bundle for a gap. It is checked a second time
+        <p className="small muted">Saving a flag requests its bundle. It is checked a second time
           before it appears here. Each line shows whether it quotes the library or comes from your assistant. It is
           machine written and not reviewed by faculty.</p>
       </section>

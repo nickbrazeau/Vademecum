@@ -536,7 +536,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(director.get_by_role("navigation")).to_contain_text("Sources")
             expect(button(director, "Flag a gap")).to_have_count(0)
             expect(resident.get_by_text("Prepare for journal club", exact=True)).to_be_visible()
-            expect(resident.get_by_text("No study bundle yet", exact=True)).to_have_count(2)
+            expect(resident.get_by_text("Study bundle requested", exact=True)).to_have_count(2)
             expect(resident.get_by_text("Study bundle ready", exact=True)).to_have_count(1)
             expect(resident.get_by_text("Study note available")).to_have_count(0)
             # Nothing that this server does not do. A phone has no use for a hint about its keys.
@@ -604,7 +604,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             # A gap without a bundle is cleared, too, and stays where it can be opened again.
             nav.get_by_text("Today").click()
             button(resident, "Prediction journal").click()
-            expect(resident.get_by_role("heading", name="No study bundle yet")).to_be_visible()
+            expect(resident.get_by_role("heading", name="Study bundle requested")).to_be_visible()
             button(resident, "Clear this gap").click()
             expect(resident.get_by_text("Gap cleared. It had no finished study bundle. You can reopen it here.", exact=True)).to_be_focused()
             expect(resident.get_by_role("heading", name="Improvement Map")).to_be_visible()
@@ -626,7 +626,7 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             expect(box).to_have_count(0)
             button(resident, topics).click()
             button(resident, "Comparison group").click()
-            expect(resident.get_by_role("heading", name="No study bundle yet")).to_be_visible()
+            expect(resident.get_by_role("heading", name="Study bundle requested")).to_be_visible()
             expect(button(resident, "Clear this gap")).to_be_visible()
 
             button(director, "Curriculum coverage").click()
@@ -902,6 +902,91 @@ def test_pilot_director_and_resident_workflow(browser, tmp_path, width):
             for context in browser.contexts:
                 context.close()
     assert not demo.root.exists()
+
+
+def test_saving_in_the_built_chat_desk_starts_a_bundle_without_a_second_click(browser):
+    """A real sandboxed card, OAuth and two services. Only the chat host and its writing are scripted."""
+    import json
+
+    import httpx
+    from vademecum_mcp.widgets import APP_URI
+
+    from scripts.pilot_demo import WORDS, Assistant, hosted, seed, written
+
+    with hosted() as demo, httpx.Client(trust_env=False, timeout=30) as web, browser.new_context() as context:
+        seed(demo)
+        owner = demo.enroll("north", "widget")
+        assistant = Assistant(web, demo.url + "/mcp", owner)
+        assistant.connect()
+        reply = assistant.ask("resources/read", uri=APP_URI).raise_for_status().text
+        card = json.loads(reply[reply.index("{"):])["result"]["contents"][0]["text"]
+        question = "When should I recall an answer before feedback?"
+        later = "How can I practice recall before feedback?"
+        messages, errors = [], []
+
+        def handle(method, params):
+            if method == "tools/call":
+                assert params["name"] == "app_request"
+                return {"structuredContent": assistant.call("app_request", **params["arguments"])}
+            assert method == "ui/message" and params["role"] == "user"
+            [block] = params["content"]
+            messages.append(block["text"])
+            assert question not in messages[-1] and later not in messages[-1] and "kgf_" not in messages[-1]
+            ticket, = re.findall(r"ask_[0-9a-f]{32}", messages[-1])
+            saved = assistant.call("resume_gap_bundle", ticket=ticket)
+            assert saved["gap"]["text"] == [question, later][len(messages) - 1]
+            flag = saved["id"]
+            data = assistant.call("build_gap_bundle", flag_id=flag, ticket=ticket, words=WORDS)["data"]
+            assert assistant.call("submit_gap_bundle", flag_id=flag, **written(data))["status"] == "needs_check"
+            assert assistant.call("get_gap_bundle", flag_id=flag) == {"status": "needs_check"}
+            check = assistant.call("check_gap_bundle", flag_id=flag)["data"]
+            assert assistant.call("submit_gap_bundle_check", flag_id=flag, turn=check["turn"], corrections=[], missing=[])["status"] == "ready"
+            return {}
+
+        page = context.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", lambda route: route.abort())
+        page.expose_function("handle", handle)
+        chat = """<iframe sandbox="allow-scripts allow-forms" style="width:700px;height:800px"></iframe>
+            <script>
+            window.addEventListener('message', async ({ source, data }) => {
+              if (source !== document.querySelector('iframe').contentWindow || !data.id) return
+              const result = data.method === 'ui/initialize'
+                ? {hostCapabilities: {message: {text: {}}}} : await handle(data.method, data.params)
+              source.postMessage({jsonrpc: '2.0', id: data.id, result}, '*')
+            })
+            document.querySelector('iframe').src = 'https://widget.example/'
+            </script>"""
+        page.route("https://chat.example/", lambda route: route.fulfill(content_type="text/html", body=chat))
+        page.route("https://widget.example/", lambda route: route.fulfill(content_type="text/html", body=card))
+        page.clock.install()
+        page.goto("https://chat.example/")
+        desk = page.frame_locator("iframe")
+        desk.get_by_role("button", name="Flag a gap").click(timeout=8000)
+        desk.get_by_label("What were you unsure about?").fill(question)
+        desk.get_by_role("button", name="Save flag").click()
+        expect(desk.get_by_text("Study request sent to this chat.", exact=False)).to_be_visible()
+        assert len(messages) == 1 and not errors
+        [flag] = assistant.call("list_flags")["items"]
+        assert flag["status"] == "open" and "bundle_request" not in flag
+        assert assistant.call("get_gap_bundle", flag_id=flag["id"])["status"] == "ready"
+        desk.get_by_role("button", name="Check for a study bundle").click()
+        expect(desk.get_by_text("Answer from memory before you read the feedback.", exact=False).first).to_be_visible()
+        assert len(messages) == 1 and not errors
+
+        # No more actions in the chat once listening. A save in a separate browser starts its own bundle.
+        desk.get_by_role("link", name="Settings").click()
+        pickup = desk.get_by_role("switch", name="Build browser flags here")
+        pickup.click()
+        expect(pickup).to_have_attribute("aria-checked", "true")
+        with demo.desk(owner) as client:
+            browser_save = client.post("/api/flags", json={"text": later}).raise_for_status().json()
+        page.clock.fast_forward(21_000)
+        expect(desk.get_by_text("Study request sent to this chat.", exact=False)).to_be_visible()
+        assert len(set(messages)) == len(messages) == 2 and not errors
+        assert assistant.call("get_gap_bundle", flag_id=browser_save["id"])["status"] == "ready"
+        page.clock.fast_forward(21_000)
+        assert len(messages) == 2 and not errors
 
 
 def test_a_director_adds_reads_and_holds_texts_on_a_phone(browser):

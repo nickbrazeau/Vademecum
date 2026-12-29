@@ -7,17 +7,17 @@ categorise, rate, or schedule anything.
 from __future__ import annotations
 
 import asyncio
-
 import sqlite3
+from contextlib import closing
 
 from fastapi import APIRouter, Depends, Request, Query, Response, status
 
-from ..db import transaction
-from ..storage import bundles, reviews
+from ..db import connect_reader, transaction
+from ..storage import bundle_requests, bundles, gap_material, reviews
 from ..storage import flags as store
 from ..storage.sources import ConflictError
 from . import schemas
-from .deps import get_connection, get_workspace
+from .deps import from_assistant, get_connection, get_site_id, get_workspace
 
 router = APIRouter(tags=["flags"])
 
@@ -41,19 +41,34 @@ async def file_flags(request: Request, workspace=Depends(get_workspace)) -> dict
     return {"started": True}
 
 
-@router.get("/flags", response_model=list[schemas.Flag])
+@router.get("/flags", response_model=list[schemas.Flag], response_model_exclude_unset=True)
 def list_flags(
+    request: Request,
     status_filter: schemas.FlagStatus | None = Query(default=None, alias="status"),
     limit: int | None = Query(default=None, ge=1, le=500),
     connection: sqlite3.Connection = Depends(get_connection),
 ) -> list[dict]:
-    return [
-        flag.as_dict()
-        for flag in store.list_flags(connection, status=status_filter, limit=limit)
-    ]
+    with transaction(connection):
+        found = store.list_flags(connection, status=status_filter, limit=limit)
+        if not request.app.state.settings.pilot_enabled:
+            return [flag.as_dict() for flag in found]
+        return bundle_requests.listed(connection, found)
 
 
-@router.post("/flags", response_model=schemas.Flag, status_code=status.HTTP_201_CREATED)
+def _request_bundle(connection: sqlite3.Connection, flag: store.Flag, request: Request) -> dict:
+    if flag.status != "open":
+        return flag.as_dict()
+    references = bundles.ready_references(connection, flag)
+    if references is not None:
+        # A reopened bundle still counts only if its sources do. A hold can arrive while the gap is closed.
+        with closing(connect_reader(request.app.state.common_database_path)) as common:
+            if gap_material.sources_by_reference(common, get_site_id(request), references) is not None:
+                return flag.as_dict()
+    bundle_requests.request(connection, flag, in_chat=from_assistant(request))
+    return bundle_requests.with_request(connection, flag)
+
+
+@router.post("/flags", response_model=schemas.Flag, response_model_exclude_unset=True, status_code=status.HTTP_201_CREATED)
 def create_flag(
     payload: schemas.FlagCreate,
     request: Request,
@@ -67,17 +82,19 @@ def create_flag(
     with transaction(connection, immediate=True):
         topic = payload.topic and store.own_label(connection, payload.topic)
         flag = store.open_flag(connection, payload.text, topic) or store.create_flag(connection, text=payload.text, topic=topic)
-    return flag.as_dict()
+        return _request_bundle(connection, flag, request)
 
 
-@router.get("/flags/{flag_id}", response_model=schemas.Flag)
+@router.get("/flags/{flag_id}", response_model=schemas.Flag, response_model_exclude_unset=True)
 def get_flag(
-    flag_id: str, connection: sqlite3.Connection = Depends(get_connection)
+    flag_id: str, request: Request, connection: sqlite3.Connection = Depends(get_connection)
 ) -> dict:
-    return store.get_flag(connection, flag_id).as_dict()
+    with transaction(connection):
+        flag = store.get_flag(connection, flag_id)
+        return bundle_requests.with_request(connection, flag) if request.app.state.settings.pilot_enabled else flag.as_dict()
 
 
-@router.patch("/flags/{flag_id}", response_model=schemas.Flag)
+@router.patch("/flags/{flag_id}", response_model=schemas.Flag, response_model_exclude_unset=True)
 def update_flag(
     flag_id: str,
     payload: schemas.FlagUpdate,
@@ -99,6 +116,8 @@ def update_flag(
         )
         bundles.refile(connection, before, after)
         reviews.refile(connection, before, after)
+        if request.app.state.settings.pilot_enabled:
+            return _request_bundle(connection, after, request)
     return after.as_dict()
 
 

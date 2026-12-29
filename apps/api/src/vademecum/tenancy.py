@@ -39,7 +39,7 @@ from typing import Any, Callable, Protocol
 from .config import DATA_SUBDIRECTORIES, DATABASE_FILENAME, MODEL_WORKSPACE_DIRNAME, SOURCE_FILES_DIRNAME, Settings
 from .db import apply_migrations, connect, transaction
 from .storage import encyclopedia as encyclopedia_store
-from .storage import jobs
+from .storage import bundle_requests, jobs
 from .storage import literature as literature_store
 
 logger = logging.getLogger("vademecum.tenancy")
@@ -280,6 +280,7 @@ def prepare_workspace_database(database_path: Path, settings: Settings) -> None:
         applied = apply_migrations(connection)
         if settings.pilot_enabled:
             stop_change_log(connection)
+            bundle_requests.recover(connection)
         interrupted = jobs.sweep_interrupted(connection)
         tidied = 0 if settings.pilot_enabled else encyclopedia_store.drop_stored_disclaimers(connection)
         literature_store.seed_settings(connection, interval_hours=settings.literature_interval_hours)

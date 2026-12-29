@@ -37,6 +37,7 @@ HOW = (
 )
 # Everything else in the database is in the download, so a new table or column never goes missing without a word.
 LEFT_OUT = {
+    "gap_bundle_requests": "Delivery of requests for unfinished study bundles. The questions themselves are in your flags.",
     "gap_bundle_turns": "When your assistant last began to build or to check a bundle, and which library texts it was given.",
     "schema_migrations": "How this database is laid out.",
     "specialties": "Vademecum's list of specialties. It is the same for everyone.",

@@ -60,6 +60,8 @@ export function ConnectAssistant({ signIn }: { signIn: () => void }) {
   return <section className="card">
     <h3>Your assistant</h3>
     <p>Vademecum has no assistant of its own. Connect yours once, and it can build a study bundle for each gap you flag.</p>
+    <p>Flag a gap in your assistant to start its bundle right away. For browser flags, open Vademecum in chat.
+      If that desk offers <strong>Build browser flags here</strong> in Settings, turn it on and leave the desk open.</p>
     {result.state === 'failed' && !value && <p>The address for your assistant could not be loaded.</p>}
     {pending}
     {value && <>

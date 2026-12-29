@@ -16,8 +16,9 @@ from fastapi.responses import FileResponse
 from pydantic import Field, StringConstraints, model_validator
 
 from ..config import Settings
+from ..db import transaction
 from ..model.narrator import Narrator, recording
-from ..storage import bundles, flags, gap_material, proposals, questions, readings, reviews
+from ..storage import bundle_requests, bundles, flags, gap_material, proposals, questions, readings, reviews
 from ..tenancy import Workspace as Folder
 from .deps import (
     get_common_connection,
@@ -25,6 +26,7 @@ from .deps import (
     get_settings_dep,
     get_site_id,
     get_workspace,
+    require_assistant,
     require_desk,
     require_director,
     require_resident,
@@ -57,6 +59,7 @@ Said = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Quote = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 LineName = Annotated[str, StringConstraints(pattern=r"^[SCP][1-9]\d{0,2}$")]
 Word = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Ticket = Annotated[str, StringConstraints(pattern=r"^ask_[0-9a-f]{32}$")]
 MAX_STATEMENTS = 16
 MAX_LINES = 240
 RestsOn = Annotated[list[Annotated[int, Field(ge=1, le=MAX_STATEMENTS)]], Field(max_length=MAX_STATEMENTS)]
@@ -74,6 +77,15 @@ class Words(Strict):
     """What to look for in the library. The search runs here and the words are not kept."""
 
     words: Annotated[list[Word], Field(min_length=5, max_length=20)]
+    ticket: Ticket | None = None
+
+
+class Offer(Strict):
+    ticket: Ticket | None = None
+
+
+class Resume(Strict):
+    ticket: Ticket
 
 
 class Statement(Strict):
@@ -234,12 +246,42 @@ def hear_podcast(flag_id: str, connection: Workspace, common: Program, site: Sit
     return FileResponse(file, media_type="audio/mpeg")
 
 
+@resident.post("/pilot/bundle-requests/offer", dependencies=[Depends(require_assistant)])
+def offer_request(payload: Offer, connection: Workspace) -> dict:
+    """The desk in a conversation can ask its host once. A browser cannot consume a handoff."""
+    return {"ticket": bundle_requests.offer(connection, payload.ticket)}
+
+
+def _check_waiting(connection: sqlite3.Connection, common: sqlite3.Connection, site: str, flag: flags.Flag) -> bool:
+    return (bundles.read(connection, flag, current=False)["status"] == "needs_check"
+            and gap_material.sources_by_reference(common, site, bundles.bundle_references(connection, flag)) is not None)
+
+
+@resident.post("/pilot/bundle-requests/resume", dependencies=[Depends(require_assistant)])
+def resume_request(payload: Resume, connection: Workspace, common: Program, site: Site) -> dict:
+    """Select exactly the requested question. Never return a draft or other flags to choose from."""
+    with transaction(connection):
+        flag = bundle_requests.resolve(connection, payload.ticket)
+        if _check_waiting(connection, common, site, flag):
+            return {"id": flag.id, "status": "needs_check", "next": bundles.READ}
+        return {"id": flag.id, "status": "choose_words", "gap": {
+            "text": flag.text, "topic": flag.topic, "abbreviations": gap_material.abbreviations(flag),
+        }}
+
+
 @resident.post("/flags/{flag_id}/bundle/start")
 def start_build(flag_id: str, payload: Words, connection: Workspace, common: Program, site: Site) -> dict:
     flag = bundles.require_flag(connection, flag_id)
     short = gap_material.abbreviations(flag)
     sources = gap_material.sources_for_words(common, site, flag, payload.words, bundles.room(connection, flag, short))
-    return bundles.start_build(connection, flag, sources, short)
+    # Search outside the write lock. A draft or a rewording can arrive while the library is being searched.
+    with transaction(connection, immediate=True):
+        if payload.ticket:
+            if bundle_requests.resolve(connection, payload.ticket) != flag:
+                raise HTTPException(409, "This study request does not match this gap.")
+            if _check_waiting(connection, common, site, flag):
+                return {"status": "needs_check", "next": bundles.READ}
+        return bundles.start_build(connection, flag, sources, short, retryable=payload.ticket is not None)
 
 
 @resident.post("/flags/{flag_id}/bundle")

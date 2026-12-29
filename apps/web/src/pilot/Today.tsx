@@ -8,6 +8,7 @@ import { pilot, type Access, type BundleStatus, type Goal, type GoalChange } fro
 import type { Flag } from '../lib/types'
 import { useDraft } from '../lib/unsaved'
 import { ConnectCard } from './ConnectAssistant'
+import { requestTitle } from './BundleRequest'
 import { ReviewTopics } from './ReviewTopics'
 import { TwoSteps, useAction, useFocus, useKept, useLookAgain, useRows } from './shared'
 
@@ -50,7 +51,7 @@ export function OpenFlags({ capture, review, saved, title = 'Open questions' }: 
     {value && <>
       {!value.items.length && page === 0 && <>
         <p>What did you need to look up today?</p>
-        <p className="muted">Flag a question and ask your assistant to build its study bundle. Only you decide when to clear it.</p>
+        <p className="muted">Flag a question to request its study bundle. Only you decide when to clear it.</p>
         <button className="button" onClick={() => capture()}>Write a question</button>
       </>}
       <ul className="list">
@@ -58,7 +59,8 @@ export function OpenFlags({ capture, review, saved, title = 'Open questions' }: 
           {flag.topic && <h4>{flag.topic}</h4>}
           <button className="pilot-link" onClick={() => review(flag)}>{flag.text}</button>
           <div className="pilot-row">
-            <span className={'pilot-tag ' + bundleTags[bundle][0]}>{bundleTags[bundle][1]}</span>
+            <span className={'pilot-tag ' + bundleTags[bundle][0]}>
+              {bundle === 'none' && flag.bundle_request ? requestTitle(flag.bundle_request) : bundleTags[bundle][1]}</span>
           </div>
         </li>)}
       </ul>

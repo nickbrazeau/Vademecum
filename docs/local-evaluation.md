@@ -24,8 +24,8 @@ From the checkout this guide is in, run this in an interactive terminal and keep
 | Open question | Expected at sign-in |
 | --- | --- |
 | Recall before feedback | Study bundle ready |
-| Prediction journal | No study bundle yet |
-| Comparison group | No study bundle yet |
+| Prediction journal | Study bundle requested |
+| Comparison group | Study bundle requested |
 
 ## 2. Fill a gap in the shared library
 
@@ -46,7 +46,7 @@ pbcopy < docs/pilot-reference-questions.tsv
 | Location | Section 4 |
 | Passage text | Write down the comparison group before discussing the exercise. |
 
-- [ ] **07 · Both** — Save for review. As the resident, open **Comparison group** and choose **Check for a study bundle**. It still reads **No study bundle yet**.
+- [ ] **07 · Both** — Save for review. As the resident, open **Comparison group** and choose **Check for a study bundle**. It still reads **Study bundle requested**.
 - [ ] **08 · Director** — Check the source and choose **Activate source**. Rerun the reference check and expect **4 of 4**. In **Sources → Test a gap topic**, check `Comparison group`. The new section is listed among those that come first for this phrase. There is no study-note form.
 - [ ] **09 · Resident** — Open **Recall before feedback**. The page shows the label **Built by your assistant and machine checked. Not reviewed by faculty. 1 of its 2 statements quotes your program's library. The rest comes from your assistant, which was told to look it up. Vademecum did not check that.** One statement opens to **From North teaching seminar** with its quote. One is tagged **From your assistant**. Flashcards and the podcast open on request. Without the voices installed the podcast is its script, and the page says so. No attribution, location or identifier appears.
 - [ ] **10 · Resident** — Choose **Clear this gap**. No grade or feedback is asked for. **ArXive** lists **Learning methods** with **1 review**.
@@ -74,11 +74,11 @@ VADEMECUM_QUESTIONS_ENABLED=true ./scripts/dev.sh --pilot
 ## 3. Check learner control and privacy
 
 - [ ] **12 · Resident** — On **Today**, add the personal goal `Outline a seminar`. Choose **Edit**, give it a note and a date and save. Both appear below the goal. Mark it complete and reload. It appears under **Completed goals**. Program objectives cannot be edited or removed and the open question count stays at three.
-- [ ] **13 · Resident** — Select **Flag a gap**, enter `Private test question`, leave **Topic** blank and save. In **Improvement Map**, **Everything you have flagged** comes first and lists all four flags after a reload.
+- [ ] **13 · Resident** — Select **Flag a gap**, enter `Private test question`, leave **Topic** blank and save. Look for **Study bundle requested** and **Copy study request** in Tutor. The copied request should contain a ticket and no question text. In **Improvement Map**, **Everything you have flagged** comes first and lists all four flags after a reload.
 - [ ] **14 · Resident** — Under **Report areas → Add an area from a report**, enter `Mock exam`, `Methods below benchmark`, `Methods` and **Below the mark**. Choose **Add report area**. **Methods** appears in **Improvement Finder** without creating a fifth flag.
 - [ ] **15 · Resident** — Under **Board score history → Record an exam result**, save `Sample exam` with score `88`. History updates. **Remove** asks a second time, so choose **Cancel**. Flag count and Finder standings stay the same.
 - [ ] **16 · Director** — Reload both director tabs. Check that the private question, personal goal, report and score are absent. **Stop and log a blocker if any resident record appears.**
-- [ ] **17 · Resident** — In **Settings**, write a line under **How you learn**, set the podcast length to 8 and choose **Save preferences**. Reload and verify that both persist. The demo looks for no papers, so **Settings** and **Today** show nothing about literature. A server that does look for papers shows it in both places. **Your assistant** shows how a resident connects one. The demo's address works only on this computer, so no assistant can be connected to it.
+- [ ] **17 · Resident** — In **Settings**, write a line under **How you learn**, set the podcast length to 8 and choose **Save preferences**. Reload and verify that both persist. The demo looks for no papers, so **Settings** and **Today** show nothing about literature. A server that does look for papers shows it in both places. **Your assistant** shows how a resident connects one. The demo's address works only on this computer. Leave the demo disconnected for this checklist.
 - [ ] **17a · Both** — Choose **Your sign-in** beside **Sign out**. The page lists no assistant. Under **Change your passphrase**, enter a wrong current one. It is refused and what you typed stays. Then change it to `a new demo passphrase`. The page says so and stays open. Sign out and sign in with the new one.
 - [ ] **18 · Resident** — Open **Tutor**. **Prediction journal** has no bundle and no search box. Choose **Clear this gap**. The **Improvement Map** opens and says that the gap had no finished study bundle. Choose **Reopen**. Then open **Recall before feedback** and leave the bundle on screen.
 - [ ] **19 · Both** — Choose **Sources → North teaching seminar → Put on hold** as director. In the resident window, choose **Check for a study bundle**. It must read **A source changed** and show no bundle text. **Today** tags the flag **Bundle needs rebuilding**.

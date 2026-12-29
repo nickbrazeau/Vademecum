@@ -26,6 +26,7 @@ export interface ToolResult {
 
 interface OpenAiBridge {
   callTool?: (name: string, args: Record<string, unknown>) => Promise<unknown>
+  sendFollowUpMessage?: (args: { prompt: string }) => Promise<unknown>
   toolOutput?: unknown
   theme?: string
   notifyIntrinsicHeight?: (height: number) => void
@@ -42,6 +43,7 @@ const INITIALIZE_TIMEOUT_MS = 10_000
 
 let marked = false
 let kind: HostKind = 'none'
+let textMessages = false
 let ready: Promise<HostKind> | null = null
 let greeting: Promise<unknown> | null = null
 let nextId = 1
@@ -64,6 +66,7 @@ export function inChat(): boolean {
 export function resetHost(): void {
   marked = false
   kind = 'none'
+  textMessages = false
   ready = null
   greeting = null
   pending.clear()
@@ -113,11 +116,16 @@ function post(message: Record<string, unknown>): void {
   window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
 }
 
-function request(method: string, params: Record<string, unknown>): Promise<unknown> {
+function request(method: string, params: Record<string, unknown>, timeout?: number): Promise<unknown> {
   const id = nextId++
-  return new Promise((resolve, reject) => {
+  let timer: number | undefined
+  return new Promise<unknown>((resolve, reject) => {
     pending.set(id, { resolve, reject })
+    if (timeout) timer = window.setTimeout(() => reject(new Error('The chat did not answer.')), timeout)
     post({ id, method, params })
+  }).finally(() => {
+    window.clearTimeout(timer)
+    pending.delete(id)
   })
 }
 
@@ -176,7 +184,9 @@ export function detectHost(): Promise<HostKind> {
       }).then((answer) => answer ?? refused(), refused)
     }
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), INITIALIZE_TIMEOUT_MS))
-    const answer = (await Promise.race([greeting, timeout])) as { hostContext?: { theme?: unknown } } | null
+    const answer = (await Promise.race([greeting, timeout])) as {
+      hostContext?: { theme?: unknown }; hostCapabilities?: { message?: { text?: object } }
+    } | null
     if (answer === null) {
       // No MCP Apps host answered yet. The next request looks again: a slow phone
       // may answer later, and there is no other way to the server from a chat.
@@ -184,6 +194,7 @@ export function detectHost(): Promise<HostKind> {
       return (kind = 'none')
     }
     applyTheme(answer.hostContext?.theme)
+    textMessages = !!answer.hostCapabilities?.message?.text
     post({ method: 'ui/notifications/initialized' })
     return (kind = 'mcp-app')
   })()
@@ -192,6 +203,36 @@ export function detectHost(): Promise<HostKind> {
 
 export function hostKind(): HostKind {
   return kind
+}
+
+/** A tool connection alone cannot start a conversation. Only the host can add a follow-up. */
+export function canFollowUp(): boolean {
+  return kind === 'chatgpt' ? typeof openai()?.sendFollowUpMessage === 'function' : kind === 'mcp-app' && textMessages
+}
+
+/** Keep the message independent of the question, topic and tool output. */
+export function bundlePrompt(ticket: string): string {
+  if (!/^ask_[0-9a-f]{32}$/.test(ticket)) throw new Error('Invalid study request.')
+  return `Please finish my Vademecum study bundle and its separate check. Call resume_gap_bundle with ticket ${ticket}.`
+}
+
+export async function sendBundleRequest(ticket: string): Promise<void> {
+  const prompt = bundlePrompt(ticket)
+  if (!canFollowUp()) throw new Error('This chat does not accept follow-up messages.')
+  let timer: number | undefined
+  try {
+    const sent = kind === 'mcp-app'
+      ? await request('ui/message', { role: 'user', content: [{ type: 'text', text: prompt }] }, INITIALIZE_TIMEOUT_MS)
+      : await Promise.race([
+        openai()!.sendFollowUpMessage!({ prompt }),
+        new Promise<never>((_, reject) => {
+          timer = window.setTimeout(() => reject(new Error('The chat did not answer.')), INITIALIZE_TIMEOUT_MS)
+        })
+      ])
+    if ((sent as { isError?: boolean } | undefined)?.isError) throw new Error('The chat declined the request.')
+  } finally {
+    window.clearTimeout(timer)
+  }
 }
 
 /** One server tool call, through whichever host is there. */

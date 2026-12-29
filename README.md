@@ -9,7 +9,7 @@ patients do not belong in it.
 
 ## How it works
 
-1. A resident writes down a question. The desk calls it a gap.
+1. A resident flags a question. Saving it requests a study bundle.
 2. The resident's own assistant, Claude or ChatGPT, reads up to 20 passages from the program's
    library and then looks up current guidance on the web.
 3. The assistant builds a study bundle: an explanation, flashcards and a podcast. The server reads
@@ -18,6 +18,16 @@ patients do not belong in it.
    assistant's own. Before the resident can open the bundle, the assistant has to read it again
    and correct it.
 5. The resident clears the question when it is answered. Nothing is graded.
+
+Ask your connected assistant to **flag a gap in Vademecum** and include the question.
+The assistant starts the bundle in the same conversation. Approve any prompts from your chat.
+
+If you save on the **browser desk**, open Vademecum in your connected assistant to pick up
+the next waiting request. In chats that support it, turn on **Settings → Build browser flags here**
+in the chat's desk and leave it open to pick up new questions as you save them. A browser
+cannot wake a closed assistant. If a build stops, open the question in **Tutor** and use
+**Copy study request** in the browser. Paste it in your connected chat to continue.
+See [how a flag starts its bundle](docs/adr/0053-a-flag-requests-a-study-bundle.md).
 
 A director looks after the library of one program. When an assistant finds a library text out of
 date, the director gets a note without the resident's name or question. No page shows a director

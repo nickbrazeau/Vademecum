@@ -140,6 +140,7 @@ _COMPILED = [(method, re.compile(pattern + r"\Z")) for method, pattern in ALLOWE
 PILOT_ALLOWED = (
     ("GET", r"/api/(?:health|pilot/access|learning-plan|flags|arxive|learning-events|board-scores)"),
     ("GET", r"/api/pilot/gaps\?page=[0-9]{1,6}"),
+    ("POST", r"/api/pilot/bundle-requests/offer"),
     ("GET", r"/api/improvement-map(?:/strengths)?"),
     ("POST", r"/api/(?:flags|learning-plan/items|board-scores)"),
     ("PATCH", rf"/api/(?:flags|learning-plan/items)/{ID}"),
@@ -204,8 +205,18 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False, address: st
         async def open_vademecum(
             view: Literal["today", "tutor", "map", "arxive", "settings"] = "today",
         ) -> dict[str, Any]:
-            """Open the resident desk here. Tool results become part of this conversation."""
-            return {"app": "vademecum", "view": view, "in_browser": address}
+            """Open the resident desk here. Tool results become part of this conversation.
+            If a browser save has a bundle ticket, call resume_gap_bundle with it and finish the requested bundle now.
+            """
+            page = {"app": "vademecum", "view": view, "in_browser": address}
+            try:
+                handoff = await api.post("/api/pilot/bundle-requests/offer", {})
+            except ApiError:
+                # A director, or someone still waiting for enrollment, can always open the landing page.
+                return page
+            if handoff["ticket"]:
+                page.update(ticket=handoff["ticket"], next="Call resume_gap_bundle with this ticket now.")
+            return page
     else:
         _open_personal(mcp)
 

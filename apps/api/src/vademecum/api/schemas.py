@@ -108,6 +108,12 @@ class FlagUpdate(Strict):
     pile_id: RecordId | None = None
 
 
+class BundleRequest(BaseModel):
+    ticket: str
+    started: bool
+    pickup: bool
+
+
 class Flag(BaseModel):
     id: str
     text: str
@@ -117,6 +123,7 @@ class Flag(BaseModel):
     created_at: str
     updated_at: str
     addressed_at: str | None
+    bundle_request: BundleRequest | None = None
 
 
 # --- gap-centered cloud pilot -----------------------------------------------

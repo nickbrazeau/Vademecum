@@ -222,12 +222,17 @@ def assistants(year: Year) -> str:
     def evening(app: Assistant) -> tuple[dict, str]:
         """One bundle from beginning to end, the texts for a second, and a third up to the answer to its check."""
         app.call("set_learning_profile", preferences="One example for each point.", podcast_minutes=20)
+        readings = {}
         for name in ("First", "Second", "Third"):
-            flag = app.twice("flag_knowledge_gap", text="Recall before feedback", topic=f"{name} gap of {app.account.handle}")
+            flag = app.twice("flag_knowledge_gap", text="Recall before feedback", topic=f"{name} gap of {app.account.handle}",
+                             words=ASKED)
+            require(flag["saved"] and flag["data"]["status"] == "ready_to_build" and flag["data"]["sources"],
+                    "saving a gap starts its reading even when the first reply is lost")
             app.gaps.append(flag["id"])
+            readings[flag["id"]] = flag["data"]
         own_gaps(app)
         first, second, third = app.gaps
-        bundle = longest(app.read(first, ASKED), TURNS)
+        bundle = longest(readings[first], TURNS)
         app.write(first, bundle)
         saved = records(year, app.account)
         app.call("submit_gap_bundle", flag_id=first, **bundle)
@@ -238,8 +243,8 @@ def assistants(year: Year) -> str:
         # An app that got no reply sends them again, is told that they were taken, and starts the check again.
         require(not app.use("submit_gap_bundle_check", **answer)[0], "corrections are taken once")
         app.answer(first, app.check(first, ["S1", "C3"]))
-        app.write(third, longest(app.read(third, ASKED), TURNS))
-        return app.read(second, ASKED), app.check(third, LINES)
+        app.write(third, longest(readings[third], TURNS))
+        return readings[second], app.check(third, LINES)
 
     at_once(Assistant.connect, apps)
     year.half_done = at_once(evening, apps)

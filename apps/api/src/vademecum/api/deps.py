@@ -135,6 +135,12 @@ def require_desk(request: Request) -> None:
         raise HTTPException(403, "Open your browser desk to manage personal records.")
 
 
+def require_assistant(request: Request) -> None:
+    """Only a connected assistant can take a request for a study bundle."""
+    if not from_assistant(request):
+        raise HTTPException(403, "Open Vademecum in your assistant to receive study requests.")
+
+
 async def get_workspace(request: Request) -> Workspace:
     """The learner's workspace, resolved once per request and cached on it."""
     cached = getattr(request.state, "workspace", None)

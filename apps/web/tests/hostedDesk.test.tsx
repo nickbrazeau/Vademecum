@@ -822,7 +822,7 @@ describe('a cleared gap', () => {
     const user = userEvent.setup()
     render(<App />)
     await user.click(await screen.findByRole('button', { name: /^Edit flag/ }))
-    expect(screen.getByText('Changing the question or an existing topic puts its study bundle away. Ask your assistant to build a new one.'))
+    expect(screen.getByText('Changing the question or an existing topic requests a new study bundle from your assistant.'))
       .toBeVisible()
   })
 
@@ -876,7 +876,8 @@ describe('what the pages say', () => {
     expect(await screen.findByText(stored)).toHaveTextContent(
       'Your assistant uses these notes, and the topics or first words of your other flags, each time it builds a study bundle.')
     await user.click(screen.getByRole('button', { name: /Flag a gap/ }))
-    expect(within(box().closest('dialog')!).getByText(stored)).toHaveTextContent('What your assistant reads enters your conversation with it.')
+    expect(within(box().closest('dialog')!).getByText(stored)).toBeVisible()
+    expect(box().closest('dialog')).toHaveTextContent('Your question, learning preferences, earlier topics and library excerpts enter that conversation.')
     expect(document.body).not.toHaveTextContent(/cannot see/)
   })
 
@@ -1877,15 +1878,18 @@ describe('the card in a chat', () => {
   }
 
   it('asks for what the gateway lets through, for all of it and for nothing else', async () => {
+    const ticket = 'ask_' + '3'.repeat(32)
     const server = hostedServer({
       ...EMPTY_MAP, '/api/flags': [FLAG], '/api/arxive': { entries: [] }, '/api/learner-profile': { preferences: '', podcast_minutes: 5 },
       '/api/learning-plan': { title: 'My plan', items: [{ id: 'plan_1', title: 'Read about sepsis', origin: 'resident', status: 'active', description: '', due_on: null }] },
       '/api/literature/updates?limit=5': [{ id: 'upd_1', pmid: '1', title: 'A trial', journal: 'J', published_on: '2026', topic_label: 'Sepsis', state: 'unread' }],
       '/api/literature/topics': [{ id: 'top_1', label: 'Sepsis', query: 'sepsis', enabled: true, consecutive_failures: 0 }],
       '/api/literature/settings': { enabled: true, weekly_enabled: false, interval_hours: 168, preferred_journals: [], guidelines_first: true },
-      'POST /api/flags': FLAG, 'POST /api/flags/kgf_one/clear': { id: null, reviewed_at: null, cleared: true }
+      'POST /api/flags': { ...FLAG, bundle_request: { ticket, started: false } },
+      'POST /api/pilot/bundle-requests/offer': { ticket },
+      'POST /api/flags/kgf_one/clear': { id: null, reviewed_at: null, cleared: true }
     }, { literature: true, review_topics: true })
-    const { tools } = insideChat(server)
+    const { tools } = insideChat(server, () => ({}))
     const user = userEvent.setup()
     render(<App />)
     const open = async (page: string) => user.click(await screen.findByRole('link', { name: page }))

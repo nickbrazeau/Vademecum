@@ -88,14 +88,15 @@ function reply(server: HostedServer, method = 'GET', path: string): { status: nu
  * The same server behind a chat, where every request is one call of a tool. Returns the names of the
  * tools that were called, and a way to deliver the result of the tool that opened the card.
  */
-export function insideChat(server: HostedServer) {
+export function insideChat(server: HostedServer, messages?: (params: unknown) => unknown) {
   resetHost()
   markInChat()
   const tools: string[] = []
   const send = (data: object) =>
     window.dispatchEvent(new MessageEvent('message', { data: { jsonrpc: '2.0', ...data }, source: window.parent }))
   const postMessage = ({ id, method, params }: { id?: number; method: string; params?: { name: string; arguments: { method: string; path: string } } }) => {
-    if (method === 'ui/initialize') send({ id, result: {} })
+    if (method === 'ui/initialize') send({ id, result: messages ? { hostCapabilities: { message: { text: {} } } } : {} })
+    if (method === 'ui/message' && messages) send({ id, result: messages(params) })
     if (method !== 'tools/call' || !params) return
     tools.push(params.name)
     const answer = reply(server, params.arguments.method, params.arguments.path)

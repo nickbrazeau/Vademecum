@@ -1,7 +1,7 @@
 /** Hosted curriculum and private learning. Site and role always come from the session. */
 import { request, type WhomToAsk } from './api'
 import type { Flag, ReportArea } from './types'
-import { update } from './normalize'
+import { flag, update } from './normalize'
 
 export interface Access extends WhomToAsk {
   role: 'resident' | 'director'
@@ -200,6 +200,7 @@ function send<T>(path: string, data: unknown, method = 'POST') {
 export const pilot = {
   access: () => request<Access>('/pilot/access'),
   gaps: (page: number) => request<{ items: OpenGap[]; more: boolean }>('/pilot/gaps?page=' + page),
+  offerBundle: (ticket?: string) => send<{ ticket: string | null }>('/pilot/bundle-requests/offer', { ticket }),
   reviewTopics: () => request<ReviewTopics>('/pilot/review-topics'),
   shareTopic: (topic: string) => send<void>('/pilot/review-topics', { topic }),
   papers: () => request<unknown[]>('/literature/updates?limit=5').then(rows => rows.map(update)),
@@ -251,7 +252,7 @@ export const pilot = {
   score: (data: Omit<Score, 'id'>) => send<Score>('/board-scores', data),
   removeScore: (id: string) => request<void>('/board-scores/' + id, { method: 'DELETE' }),
   events: () => request<LearningEvent[]>('/learning-events'),
-  flag: (id: string) => request<Flag>('/flags/' + id),
+  flag: (id: string) => request<unknown>('/flags/' + id).then(flag),
   bundle: (id: string) => request<Bundle>('/flags/' + id + '/bundle'),
   podcast: (id: string) =>
     request<Blob>('/flags/' + id + '/bundle/podcast', { headers: { Accept: 'audio/mpeg' } }, (response) => response.blob()),

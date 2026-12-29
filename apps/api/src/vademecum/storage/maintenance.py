@@ -43,7 +43,7 @@ BACKUP_FORMAT_VERSION = 1
 # well (see `_all_tables`), so a future migration cannot silently leave a new
 # table out of the export -- the mismatch is reported instead.
 # This node's own bookkeeping: never exported, never synced (ADR 0015).
-INTERNAL_TABLES: tuple[str, ...] = ("schema_migrations", "sync_state", "sync_log", "gap_bundle_turns")
+INTERNAL_TABLES: tuple[str, ...] = ("schema_migrations", "sync_state", "sync_log", "gap_bundle_turns", "gap_bundle_requests")
 
 EXPORTED_TABLES: tuple[str, ...] = (
     "piles",

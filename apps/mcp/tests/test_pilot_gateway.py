@@ -1,5 +1,6 @@
 """Exercise actual invitation, OAuth, gateway, operator and resident boundaries."""
 
+import asyncio
 import json
 import re
 import shutil
@@ -213,7 +214,7 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     assert {tool["name"] for tool in tools} == {
         "list_flags", "flag_knowledge_gap", "update_flag", "get_learning_plan", "add_learning_plan_item",
         "update_learning_plan_item", "list_learning_events", "list_board_scores", "record_board_score",
-        "app_request", "open_vademecum", "get_learning_profile", "set_learning_profile", "build_gap_bundle",
+        "app_request", "open_vademecum", "get_learning_profile", "set_learning_profile", "build_gap_bundle", "resume_gap_bundle",
         "submit_gap_bundle", "check_gap_bundle", "submit_gap_bundle_check", "get_gap_bundle", "clear_gap",
         "review_source_proposals", "submit_source_proposal_review",
     }
@@ -341,6 +342,88 @@ async def test_assistant_only_sees_resident_tools_and_builds_from_an_actual_pass
     await faculty.call_expecting_error("list_flags")
 
 
+async def test_flagging_also_starts_the_bundle_and_a_retry_uses_the_same_turn(hosted, monkeypatch):
+    web, store, _, _ = hosted
+    async with aclosing(await register_browser(web, store, "faculty")) as director:
+        enroll("faculty", "director")
+        await publish(director)
+    resident = Assistant(web, (await register_assistant(web, store, "resident", PASSPHRASE))["access_token"])
+    enroll("resident")
+    await resident.connect()
+    schema = {tool["name"]: tool["inputSchema"] for tool in _payload(await resident.rpc("tools/list"))["result"]["tools"]}
+    for name in ("flag_knowledge_gap", "update_flag"):
+        assert "words" in schema[name]["required"]
+        assert schema[name]["properties"]["words"] == schema["build_gap_bundle"]["properties"]["words"]
+    ask = "flag_knowledge_gap"
+    words = ["prediction", "forecast", "guess", "estimate", "expectation"]
+    gap = {"text": "What should come before checking a prediction?", "topic": "Learning", "words": words}
+    for bad in (words[:4], [" "] * 5, ["a"] * 21):
+        assert "words" in await resident.call_expecting_error(ask, {**gap, "words": bad})
+    assert (await resident.call("list_flags"))["count"] == 0
+    raw = _payload(await resident.rpc("tools/call", {"name": ask, "arguments": gap}))["result"]
+    assert len(raw["content"]) == 1 and "structuredContent" not in raw
+    first = json.loads(raw["content"][0]["text"])
+    assert first["saved"] and first["data"]["status"] == "ready_to_build"
+    assert "submit_gap_bundle" in first["next"] and "submit_gap_bundle_check" in first["next"]
+    assert first["data"]["sources"] == [{"handle": "E1", "title": "Seminar", "text": "First record a prediction, then check it."}]
+    assert "doc_" not in str(first) and "Faculty teaching team" not in str(first)
+    assert await resident.call(ask, gap) == first
+    assert (await resident.call("list_flags"))["count"] == 1
+    edited = await resident.call("update_flag", {"flag_id": first["id"], "text": "What follows prediction?", "words": words})
+    assert edited["data"]["turn"] != first["data"]["turn"] and edited["ticket"] != first["ticket"]
+    assert edited["data"]["gap"]["text"] == "What follows prediction?"
+    await resident.call_expecting_error("resume_gap_bundle", {"ticket": first["ticket"]})
+    legacy = await resident.call(ask, {"text": "The cached version of this tool"})
+    assert legacy["saved"] and legacy["status"] == "choose_words" and "build_gap_bundle" in legacy["next"]
+    assert (await resident.call("resume_gap_bundle", {"ticket": legacy["ticket"]}))["id"] == legacy["id"]
+    # Lost contact with the records service between the save and returning passages.
+    original = ApiClient.post
+
+    async def disconnected(client, path, *args, **kwargs):
+        if path.endswith("/bundle/start"):
+            raise client._no_answer("timeout")
+        return await original(client, path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ApiClient, "post", disconnected)
+        saved = await resident.call(ask, {**gap, "text": "Lost after saving"})
+        assert saved["saved"] and "resume_gap_bundle" in saved["next"]
+    again = await resident.call("resume_gap_bundle", {"ticket": saved["ticket"]})
+    assert again["gap"]["text"] == "Lost after saving"
+    assert (await resident.call("list_flags"))["count"] == 3
+
+
+async def test_browser_requests_reach_only_the_residents_own_chat_once(hosted):
+    web, store, _, _ = hosted
+    resident = Assistant(web, (await register_assistant(web, store, "resident", PASSPHRASE))["access_token"])
+    peer = Assistant(web, (await register_assistant(web, store, "peer", PASSPHRASE))["access_token"])
+    for name, app in (("resident", resident), ("peer", peer)):
+        enroll(name)
+        await app.connect()
+    assert (await web.post("/login", data={"handle": "resident", "passphrase": PASSPHRASE}, headers=ORIGIN)).status_code == 303
+    await open_view(web)
+    text = "A question sent only when the right resident asks"
+    saved = (await web.post("/api/flags", headers=ORIGIN, json={"text": text})).json()
+    ticket = saved["bundle_request"]["ticket"]
+    assert "ticket" not in await peer.call("open_vademecum")
+    await peer.call_expecting_error("resume_gap_bundle", {"ticket": ticket})
+    offer = {"method": "POST", "path": "/api/pilot/bundle-requests/offer", "body": {}}
+    assert (await peer.call("app_request", {**offer, "body": {"ticket": ticket}}))["body"] == {"ticket": None}
+    opened, widget = await asyncio.gather(resident.call("open_vademecum"), resident.call("app_request", offer))
+    assert [opened.get("ticket"), widget["body"]["ticket"]].count(ticket) == 1
+    assert text not in str((opened, widget)) and saved["id"] not in str((opened, widget))
+    assert "ticket" not in await resident.call("open_vademecum")
+    assert (await resident.call("resume_gap_bundle", {"ticket": ticket}))["gap"]["text"] == text
+    # The embedded save goes to that particular chat, never the next chat opened somewhere else.
+    frame = await resident.call("app_request", {"method": "POST", "path": "/api/flags", "body": {"text": "In a chat"}})
+    request = frame["body"]["bundle_request"]
+    assert (await resident.call("app_request", offer))["body"]["ticket"] is None
+    claim = {**offer, "body": {"ticket": request["ticket"]}}
+    assert (await resident.call("app_request", claim))["body"]["ticket"] == request["ticket"]
+    assert (await resident.call("app_request", claim))["body"]["ticket"] is None
+    assert (await resident.call("list_flags"))["count"] == 2
+
+
 async def test_no_result_is_longer_than_what_an_assistant_sees(hosted):
     """A client that shows 40,000 bytes of one result cuts off the rest. Every text here is as long as it may be."""
     web, store, _, _ = hosted
@@ -366,7 +449,7 @@ async def test_no_result_is_longer_than_what_an_assistant_sees(hosted):
     await resident.connect()
     await sent(resident, "set_learning_profile", preferences=long(1200), podcast_minutes=20)
     assert (await sent(resident, "get_learning_profile"))["podcast_minutes"] == 20
-    flag = (await sent(resident, "flag_knowledge_gap", text=long(4000), topic=long(120)))["id"]
+    flag = (await sent(resident, "flag_knowledge_gap", text=long(4000), topic=long(120), words=words))["id"]
     own = next((store.path.parents[1] / "learners").glob("*/vademecum.sqlite3"))
     with closing(sqlite3.connect(own)) as db, db:
         db.executemany("INSERT INTO knowledge_gap_flags (id, text, topic, created_at, updated_at) VALUES (?, ?, ?, ?, '')", [

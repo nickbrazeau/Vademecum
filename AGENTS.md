@@ -10,7 +10,7 @@ builds a study bundle from that library and from current guidance. The old perso
 workspace remains a compatibility path during migration; it is no longer the product direction
 (ADR 0041).
 
-## Hosted pilot (ADRs 0041 to 0052)
+## Hosted pilot (ADRs 0041 to 0053)
 
 Use `./scripts/dev.sh --pilot` for the disposable two-role rehearsal and
 `./scripts/dev.sh --rehearse` for the synthetic 150-resident workflow.
@@ -27,6 +27,12 @@ withdrawn originals on repeat imports. A director can remove for good only a sou
 A correction beside it stays if another source has the words it disputes. Never
 clear `removed_sources`: new texts, repeat imports and restored copies are checked against it.
 Do not add resident library sign-in.
+[ADR 0053](docs/adr/0053-a-flag-requests-a-study-bundle.md) makes an explicit flag a request
+for its bundle. Save the request with the question, once. The resident's assistant supplies
+search words with the save and continues through the separate check. Only the resident's own
+connection can pick up a browser request or resume a lost reply. A ticket carries no text or
+authority. Never start work on a read of Today or Tutor, send old flags into another chat
+automatically, or treat message delivery as evidence that a build started.
 [ADR 0045](docs/adr/0045-gap-bundles-built-from-sources.md) and
 [ADR 0048](docs/adr/0048-library-first-then-look-up.md) govern what reaches a
 resident. Never return a pre-written note. For each open flag the resident's assistant

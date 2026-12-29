@@ -26,7 +26,7 @@ TRIED = {
     "LOCAL_BUILD_RULES": "8ebf1a529ac65628", "LOCAL_CHECK_RULES": "5795c25895780cef",
     "READ": "678d2c1155cdacb3", "CHANGED": "f3beac90cd0e993d", "INCOMPLETE": "b301b8a0cbd651e3", "NOTHING_FOUND": "b23298f8f9b4b92e",
     "REVIEW_RULES": "71e71c59d9e0b94d", "MORE": "f8b64e7b92410aa6", "DONE": "51fe5a1ae8341849",
-    "instructions": "a1fb18132f69a7c3", "tools": "14d125ad0b908789",
+    "instructions": "002f7cfffda3c60d", "tools": "81dc99624bd72aa9",
 }
 
 
@@ -150,8 +150,8 @@ async def test_the_whole_exchange_fits_and_no_tool_says_how_a_question_went(tmp_
         given = {"flag_id": flag, "words": words}
         replies = {}
         for tool in _payload(await assistant.rpc("tools/list"))["result"]["tools"]:
-            # A bundle that has passed is not checked again, so that tool has nothing to say.
-            if tool["annotations"]["readOnlyHint"] and tool["name"] != "check_gap_bundle":
+            # A finished request can neither be resumed nor checked again.
+            if tool["annotations"]["readOnlyHint"] and tool["name"] not in ("check_gap_bundle", "resume_gap_bundle"):
                 needs = tool["inputSchema"].get("required", ())
                 replies[tool["name"]] = await assistant.call(tool["name"], {name: given[name] for name in needs})
         assert {"write_gap_questions", "get_gap_bundle", "list_learning_events", "open_vademecum"} < replies.keys()

@@ -16,6 +16,7 @@ from .. import review_topics
 from ..config import Settings
 from ..db import transaction
 from ..storage import (
+    bundle_requests,
     flags,
     gap_material,
     learning_plan,
@@ -176,7 +177,7 @@ def share_topic(
     request.app.state.review_topics.contribute(site, request.state.account, payload.topic, day)
 
 
-@resident.get("/pilot/gaps", response_model=GapPage)
+@resident.get("/pilot/gaps", response_model=GapPage, response_model_exclude_unset=True)
 def open_gaps(
     connection: Workspace, common: Program, site: Site,
     page: int = Param(default=0, ge=0, le=100_000),
@@ -186,7 +187,7 @@ def open_gaps(
     questions = flags.list_flags(connection, status="open", limit=size + 1, offset=page * size)
     with transaction(common):
         items = [
-            {"flag": flag.as_dict(), "bundle": routes_bundles.shown(connection, common, site, flag)["status"]}
+            {"flag": bundle_requests.with_request(connection, flag), "bundle": routes_bundles.shown(connection, common, site, flag)["status"]}
             for flag in questions[:size]
         ]
     return {"items": items, "more": len(questions) > size}

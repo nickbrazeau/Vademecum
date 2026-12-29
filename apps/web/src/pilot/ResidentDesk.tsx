@@ -8,6 +8,7 @@ import type { Access } from '../lib/pilot'
 import { ROUTES, SIGN_IN, useRoute, type RouteName } from '../lib/router'
 import type { Flag } from '../lib/types'
 import { ArXive } from '../pages/ArXive'
+import { SavedGap, useBundleRequests } from './BundleRequest'
 import { ConnectAssistant } from './ConnectAssistant'
 import { Improvement } from './Improvement'
 import { LearningProfile } from './LearningProfile'
@@ -31,6 +32,7 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
   access: Access; quickFlagShortcut: (event: KeyboardEvent) => boolean
 }) {
   const [current, navigate] = useRoute()
+  const requests = useBundleRequests()
   const { name: route, label } = [...ROUTES, SIGN_IN].find(item => item.name === current) ?? ROUTES[0]!
   // One box for each starting text. A closed box stays on the page, so its words wait there until they are saved.
   const [boxes, setBoxes] = useState<string[]>([])
@@ -114,7 +116,7 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
   const actions = { capture, review, saved: beside }
   const settings = () => go('settings')
   const signIn = () => go('sign-in')
-  return <>
+  return <SavedGap.Provider value={requests.saved}>
     <header className="header">
       <Masthead access={access} signIn={signIn}>
         <button className="button primary flag-button" onClick={() => capture()}>
@@ -126,15 +128,17 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
     <div role="status" className="pilot-line">{beside &&
       <p key={beside} className="pilot-callout">Flag saved. You will find it on Today with your open questions.</p>}</div>
     <main id="main" ref={main}>
+      {requests.notice && <p role="status" className="small">{requests.notice}</p>}
       {cleared && cleared === route && <Cleared>{CLEARED[cleared]}</Cleared>}
       {route === 'today' && <Today {...actions} access={access} settings={settings} archive={() => go('arxive')} />}
       {route === 'tutor' && <Tutor {...actions} settings={settings} selected={selected} past={past && past.gap}
         back={done => past ? go(past.from) : done ? go('map') : setSelected(null)} cleared={read => leave(read ? 'arxive' : 'map')} />}
       {route === 'map' && <Improvement {...actions} readAgain={readAgain} />}
-      {route === 'arxive' && <ArXive reopen={review} readAgain={readAgain} />}
+      {route === 'arxive' && <ArXive reopen={flag => { requests.saved(flag); review(flag) }} readAgain={readAgain} />}
       {route === 'settings' && <div className="stack">
         <div className="pilot-heading"><h2>Settings</h2></div>
         {!inChat() && <ConnectAssistant signIn={signIn} />}
+        {requests.control}
         <LearningProfile />
         {access.literature && <LiteratureSettings onChecked={() => undefined} hosted />}
       </div>}
@@ -142,9 +146,10 @@ export function ResidentDesk({ access, quickFlagShortcut }: {
     </main>
     {boxes.map(start => <QuickFlagDialog key={start} open={writing === start} hosted initialText={start} onClose={() => setWriting(null)}
       onSaved={(flag, closed) => {
+        requests.saved(flag)
         setBoxes(all => all.filter(text => text !== start))
         if (closed || route === 'tutor' && (past || selected)) setBeside(flag.id)
         else review(flag)
       }} />)}
-  </>
+  </SavedGap.Provider>
 }

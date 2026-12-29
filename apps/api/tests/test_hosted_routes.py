@@ -21,6 +21,7 @@ HOSTED = {
         GET /cases/settings, PUT /cases/settings, GET /literature/topics, POST /literature/topics, PATCH /literature/topics/{topic_id},
         DELETE /literature/topics/{topic_id}, GET /literature/settings, PUT /literature/settings, GET /literature/updates,
         PATCH /literature/updates/{update_id}, POST /literature/check""",
+    "resident's assistant": "POST /pilot/bundle-requests/offer, POST /pilot/bundle-requests/resume",
     "resident's browser": """
         GET /flags/{flag_id}/bundle/podcast, POST /pilot/report-areas, DELETE /pilot/report-areas/{report_id},
         GET /pilot/review-topics, POST /pilot/review-topics, GET /workspace, GET /workspace/export, DELETE /workspace,
@@ -65,9 +66,9 @@ def test_the_hosted_server_answers_at_these_addresses_and_each_admits_only_those
             assert refused(route) == (who != "anyone"), route
             assert refused(route, "unassigned") == (who != "anyone"), route
             for other, name in people.items():
-                assert refused(route, name) == (role in people and role != other), (route, name)
+                assert refused(route, name) == (who == "resident's assistant" or role in people and role != other), (route, name)
     monkeypatch.setattr(pilot.app.state.token_resolver, "is_desk_token", lambda _: False)  # Now an assistant asks for them.
     for who, routes in groups.items():
         for route in sorted(routes):
-            assert refused(route, "learner") == (who not in ("anyone", "member", "resident")), route
+            assert refused(route, "learner") == (who not in ("anyone", "member", "resident", "resident's assistant")), route
             assert refused(route, "faculty") == (who not in ("anyone", "director")), route

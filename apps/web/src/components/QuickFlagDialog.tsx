@@ -14,6 +14,7 @@ import { ApiError, api } from '../lib/api'
 import type { Flag } from '../lib/types'
 import { FLAG_DRAFT_KEY, clearDraft, loadDraft, saveDraft } from '../lib/drafts'
 import { keys } from '../lib/format'
+import { inChat } from '../lib/host'
 import { Failure, OWN_RECORDS } from '../pilot/shared'
 import { PhiWarning } from './PhiWarning'
 
@@ -119,9 +120,9 @@ export function QuickFlagDialog({
         }}
       >
         <h2 id={heading}>Flag a knowledge gap</h2>
-        <p className="muted">
+        {!hosted && <p className="muted">
           Whatever you were unsure about, in your own words. Nothing else is required.
-        </p>
+        </p>}
 
         <PhiWarning />
 
@@ -130,7 +131,7 @@ export function QuickFlagDialog({
           <textarea
             ref={textareaRef}
             name="text"
-            rows={5}
+            rows={hosted ? 3 : 5}
             maxLength={MAX_FLAG_LENGTH}
             value={text}
             autoComplete="off"
@@ -160,8 +161,12 @@ export function QuickFlagDialog({
           />
         </label>
 
+        {hosted && <p className="small">{inChat()
+          ? 'Saving requests a study bundle from your assistant in this chat.'
+          : 'Saving requests a study bundle in the chat where you open Vademecum or enable browser pickup.'}
+          {' '}Your question, learning preferences, earlier topics and library excerpts enter that conversation.</p>}
         <p className="muted small">{hosted
-          ? `${OWN_RECORDS} What your assistant reads enters your conversation with it.`
+          ? OWN_RECORDS
           : 'Saved on Source. Not sent anywhere.'}</p>
 
         {failure && (hosted ? <Failure error={failure} /> : (
