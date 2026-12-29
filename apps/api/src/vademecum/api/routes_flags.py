@@ -8,16 +8,15 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from contextlib import closing
 
 from fastapi import APIRouter, Depends, Request, Query, Response, status
 
-from ..db import connect_reader, transaction
+from ..db import transaction
 from ..storage import bundle_requests, bundles, gap_material, reviews
 from ..storage import flags as store
 from ..storage.sources import ConflictError
 from . import schemas
-from .deps import from_assistant, get_connection, get_site_id, get_workspace
+from .deps import common_reader, from_assistant, get_connection, get_site_id, get_workspace
 
 router = APIRouter(tags=["flags"])
 
@@ -61,7 +60,7 @@ def _request_bundle(connection: sqlite3.Connection, flag: store.Flag, request: R
     references = bundles.ready_references(connection, flag)
     if references is not None:
         # A reopened bundle still counts only if its sources do. A hold can arrive while the gap is closed.
-        with closing(connect_reader(request.app.state.common_database_path)) as common:
+        with common_reader(request) as common:
             if gap_material.sources_by_reference(common, get_site_id(request), references) is not None:
                 return flag.as_dict()
     bundle_requests.request(connection, flag, in_chat=from_assistant(request))

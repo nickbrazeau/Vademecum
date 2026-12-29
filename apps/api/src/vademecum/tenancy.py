@@ -146,7 +146,7 @@ class SharedStoreResolver:
         self._path = path
 
     def _open(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(str(self._path))
+        connection = sqlite3.connect(f"{self._path.absolute().as_uri()}?mode=rw", uri=True)
         connection.execute("PRAGMA secure_delete=ON")
         connection.row_factory = sqlite3.Row
         return connection

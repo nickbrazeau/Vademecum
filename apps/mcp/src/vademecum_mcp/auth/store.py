@@ -270,9 +270,20 @@ class AccessStore:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         existed = path.exists()
+        hosted = (path.name == "access.sqlite3" and path.parent.name == "mcp"
+                  and (path.parent.parent / ".hosted-pilot").is_file())
+        mark = path.parent / ".access-established"
+        required = hosted and mark.exists()
         self._lock = threading.RLock()  # Reentrant, because `then` opens a session while its check still holds the lock.
         self._failures: dict[str, list[float]] = {}
-        self._conn = sqlite3.connect(str(path), check_same_thread=False)
+        self._conn = sqlite3.connect(f"{path.absolute().as_uri()}?mode=rw" if required else str(path),
+                                     uri=required, check_same_thread=False)
+        if required:
+            try:
+                self._conn.execute("SELECT 1 FROM app_state LIMIT 1").fetchone()
+            except sqlite3.Error:
+                self._conn.close()
+                raise
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode = WAL")
         self._conn.execute("PRAGMA secure_delete = ON")  # A deleted row can still say whose it was.
@@ -293,6 +304,22 @@ class AccessStore:
         if not existed:
             path.chmod(0o600)
         self.path = path
+        self._opened = path.stat()
+        if hosted and not mark.exists():
+            mark.touch(mode=0o600)
+
+    def available(self) -> bool:
+        """A connection to an unlinked file can still answer queries. Check its identity as well."""
+        try:
+            current = self.path.stat()
+            if (current.st_size < 100 or current.st_dev != self._opened.st_dev
+                    or current.st_ino != self._opened.st_ino):
+                return False
+            with self._lock:
+                self._conn.execute("SELECT 1 FROM app_state LIMIT 1").fetchone()
+            return True
+        except (OSError, sqlite3.Error):
+            return False
 
     def close(self) -> None:
         with self._lock:

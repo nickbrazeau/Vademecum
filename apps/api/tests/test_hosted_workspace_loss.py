@@ -9,7 +9,7 @@ from conftest import LOCAL_ORIGIN
 from fastapi.testclient import TestClient
 from hosted import auth, enroll_everyone, hosted_app, make_flag
 from vademecum.config import DATABASE_FILENAME
-from vademecum.db import connect
+from vademecum.db import COMMON_DATABASE_FILENAME, connect
 from vademecum.tenancy import ESTABLISHED
 
 
@@ -85,3 +85,30 @@ def test_sqlite_cannot_recreate_a_file_lost_between_the_check_and_open(tmp_path)
     with pytest.raises(sqlite3.DatabaseError):
         connect(file, existing=True)
     assert not file.exists()
+
+
+@pytest.mark.parametrize("lose", [lambda f: f.unlink(), lambda f: f.write_bytes(b""), empty_database])
+def test_lost_site_data_cannot_be_recreated_by_health_membership_or_restart(tmp_path, lose):
+    root = tmp_path / "clinic #1?%"
+    file = root / COMMON_DATABASE_FILENAME
+    with TestClient(hosted_app(root), base_url=LOCAL_ORIGIN) as desk:
+        enroll_everyone(desk.app)
+        assert desk.get("/api/health").status_code == 200
+        assert (root / ".common-established").read_bytes() == b""
+        lose(file)
+        before = file.read_bytes() if file.exists() else None
+        for path, role in (("/api/health", None), ("/api/flags", "learner"), ("/api/flags", "faculty")):
+            reply = desk.get(path, headers=auth(role) if role else {})
+            assert reply.status_code == 503
+            assert str(root) not in reply.text and "sqlite" not in reply.text.lower()
+    with pytest.raises(sqlite3.Error), TestClient(hosted_app(root), base_url=LOCAL_ORIGIN):
+        pytest.fail("A new program database replaced the missing one")
+    assert (file.read_bytes() if file.exists() else None) == before
+
+
+@pytest.mark.parametrize("folder", ["learners", ESTABLISHED])
+def test_health_does_not_create_a_missing_workspace_tree(tmp_path, folder):
+    with TestClient(hosted_app(tmp_path), base_url=LOCAL_ORIGIN) as desk:
+        shutil.rmtree(tmp_path / folder)
+        assert desk.get("/api/health").status_code == 503
+        assert not (tmp_path / folder).exists()

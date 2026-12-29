@@ -272,7 +272,7 @@ def build_http_app(settings: McpSettings, api: ApiClient, store: AccessStore) ->
                 if time.monotonic() - asked > HEALTH_SECONDS:
                     try:
                         with fail_after(HEALTH_PATIENCE):
-                            answered = _hosted_profile(await api.get("/api/health"))
+                            answered = store.available() and _hosted_profile(await api.get("/api/health"))
                     except (ApiError, TimeoutError):
                         answered = False
                     asked = time.monotonic()

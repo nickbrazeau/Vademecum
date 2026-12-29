@@ -192,6 +192,6 @@ This repeats in the copy every deletion marked since then, and every suspension,
 
 Then copy the whole `deleted` folder into the restored directory. The hidden file `.since` in it says since when every deletion was marked. If the command prints `"known": false`, the current directory cannot know everything that ended. Someone or a source in the copy is unknown to it, one of its databases does not open, or its marks began after the snapshot. Compare the enrollments with the program roster by hand before the service starts, and look at the sources as soon as it runs. Texts and readers' names that were removed for good may be back as well.
 
-Keep the `established` directory with a whole-directory snapshot. The API uses its empty files to identify missing workspaces. The VM backup format rebuilds these marks from the restored databases at startup. A deletion replayed against a whole-directory snapshot must retire its matching presence mark as well.
+Keep the `established` directory, `.common-established` and `mcp/.access-established` with a whole-directory snapshot. The service uses these empty files to identify missing resident, library and sign-in databases. The VM backup format rebuilds them from the restored databases at startup. A deletion replayed against a whole-directory snapshot must retire its matching workspace mark as well.
 
 On the hosted machine, `./scripts/host.sh backup --test` and `./scripts/host.sh restore` do these steps in order. When something cannot be known there, the desk stays off until the operator has seen to it.

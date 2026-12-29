@@ -55,7 +55,7 @@ def run(argv: list[str] | None = None) -> int:
         root = settings.prepare()
         path = root / COMMON_DATABASE_FILENAME
         prepare_common_database(path)
-        with closing(connect(path)) as common:
+        with closing(connect(path, existing=True)) as common:
             if args.command == "create-site":
                 if not 1 <= len(args.name.strip()) <= 200:
                     raise ValueError("Provide a display name of up to 200 characters.")

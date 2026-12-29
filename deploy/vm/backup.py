@@ -49,6 +49,7 @@ COPIES = Path(os.environ.get("VADEMECUM_BACKUP_DIR", "/var/backups/vademecum"))
 PYTHON = "/opt/vademecum/current/venv/bin/python"
 MARKER = ".hosted-pilot"
 SHARED = ("mcp/access.sqlite3", "vademecum-common.sqlite3")      # The sign-ins and the library. Nobody can use the rest without them.
+STARTED = {"mcp/access.sqlite3": "mcp/.access-established", "vademecum-common.sqlite3": ".common-established"}
 DELETED = "deleted"                              # A mark for every deletion. Never in a copy, carried over by a restore.
 ESTABLISHED = "established"                      # tenancy.py marks each workspace here. Rebuilt on a restored machine.
 RESTORING, RESTORED = ".restoring", ".restored"
@@ -127,7 +128,7 @@ def databases() -> list[Path]:
     everyone = DATA / "learners"
     own = [folder / "vademecum.sqlite3" for folder in (everyone.iterdir() if everyone.exists() else ()) if folder.is_dir()]
     own.extend(expected())
-    shared = [DATA / name for name in SHARED if own or held_before(name)]
+    shared = [DATA / name for name in SHARED if own or (DATA / STARTED[name]).exists() or held_before(name)]
     return sorted({*DATA.rglob("*.sqlite3"), *own, *shared})
 
 

@@ -16,10 +16,12 @@ from vademecum.db import COMMON_DATABASE_FILENAME, connect
 from vademecum.tenancy import Workspaces
 from vademecum_mcp.auth import pages
 
-from deploy.vm.tests.stand_in import founded, nothing_real, stamp, vm, write  # noqa: F401
+from deploy.vm.tests import stand_in
+from deploy.vm.tests.stand_in import stamp, write
 from deploy.vm.tests.test_host_leaving import SERVING, new_mac, operator, owner_deletes, restored
 from scripts import host
 
+founded, nothing_real, vm = stand_in.founded, stand_in.nothing_real, stand_in.vm
 GARBAGE = b"this was a database once " * 200
 
 
@@ -149,10 +151,19 @@ def test_what_everyone_needs_is_missed_before_anyone_has_a_desk(vm, name):
 
 
 @SHARED
+def test_an_initialized_shared_database_is_required_even_before_the_first_visit_or_copy(vm, name):
+    shutil.rmtree(vm.data / "learners")
+    (vm.data / name).unlink()
+    refused(vm, name)
+    assert not list(vm.copies.iterdir())
+
+
+@SHARED
 def test_a_first_start_that_did_not_get_far_stops_no_copy(vm, name):
     """One of the two is not there yet. Nobody has a desk, and no copy ever had it."""
     shutil.rmtree(vm.data / "learners")
     (vm.data / name).unlink()
+    (vm.data / vm.backup.STARTED[name]).unlink()  # It was never initialized.
     for hours in (1, 2):
         vm.backup.now = lambda hours=hours: stamp(hours=hours)
         assert vm.backup.main(["make"]) == 0

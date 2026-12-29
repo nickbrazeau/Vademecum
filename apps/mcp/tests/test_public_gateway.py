@@ -353,7 +353,42 @@ async def test_the_health_address_knows_when_the_records_cannot_be_reached(hoste
         assert (await web.get("/health")).status_code == 200
 
 
-async def test_simultaneous_health_checks_wait_for_the_same_result(hosted, monkeypatch):
+async def test_a_disconnected_sign_in_store_is_not_healthy_even_if_sqlite_keeps_it_open(hosted, monkeypatch):  # noqa: F811
+    from vademecum_mcp import server
+
+    web, store, _, _ = hosted
+    monkeypatch.setattr(server, "HEALTH_SECONDS", 0)
+    assert (await web.get("/health")).status_code == 200
+    store.path.rename(store.path.with_suffix(".away"))
+    response = await web.get("/health")
+    assert response.status_code == 503 and response.json() == {"status": "unavailable"}
+    assert not store.path.exists()
+    store.path.write_bytes(b"other" * 1000)
+    assert (await web.get("/health")).status_code == 503
+
+
+@pytest.mark.parametrize("gone", [True, False])
+def test_a_missing_or_empty_sign_in_database_cannot_restart_as_a_new_one(tmp_path, gone):
+    import sqlite3
+
+    root = tmp_path / "program #1?%"
+    root.mkdir()
+    (root / ".hosted-pilot").touch()
+    path = root / "mcp/access.sqlite3"
+    store = AccessStore(path)
+    assert store.available()
+    store.close()
+    assert (path.parent / ".access-established").read_bytes() == b""
+    if gone:
+        path.unlink()
+    else:
+        path.write_bytes(b"")
+    with pytest.raises(sqlite3.Error):
+        AccessStore(path)
+    assert (not path.exists()) if gone else path.read_bytes() == b""
+
+
+async def test_simultaneous_health_checks_wait_for_the_same_result(hosted, monkeypatch):  # noqa: F811
     from vademecum_mcp.api_client import ApiClient
 
     asked, replies = [], []

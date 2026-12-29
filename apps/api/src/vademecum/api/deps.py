@@ -10,8 +10,8 @@ when the response is done, which is what SQLite is cheap enough to allow.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import AsyncIterator
-from contextlib import closing
+from collections.abc import AsyncIterator, Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request
@@ -21,7 +21,13 @@ from ..config import Settings, web_address
 from ..db import connect, connect_reader
 from ..storage import membership
 from ..storage.sources import ConflictError
-from ..tenancy import OWNER_ID, TOKEN_HEADER, Unauthenticated, Workspace, WorkspaceUnavailable
+from ..tenancy import (
+    OWNER_ID,
+    TOKEN_HEADER,
+    Unauthenticated,
+    Workspace,
+    WorkspaceUnavailable,
+)
 from .errors import Refused
 
 
@@ -47,6 +53,21 @@ def _from_desk(request: Request) -> bool:
     return request.app.state.token_resolver.is_desk_token(token)
 
 
+def _program_unavailable() -> HTTPException:
+    return HTTPException(503, "Program access is temporarily unavailable. Contact your program.",
+                         headers={"Cache-Control": "no-store"})
+
+
+@contextmanager
+def common_reader(request: Request) -> Iterator[sqlite3.Connection]:
+    """Once the service has started a request must never create a missing site database."""
+    try:
+        with closing(connect_reader(request.app.state.common_database_path, existing=True)) as common:
+            yield common
+    except (OSError, sqlite3.Error):
+        raise _program_unavailable() from None
+
+
 def _member(request: Request, *, reviewing: bool = False, leaving: bool = False) -> membership.Membership:
     """The browser cannot choose a program or role. Cache only on this request.
 
@@ -60,7 +81,7 @@ def _member(request: Request, *, reviewing: bool = False, leaving: bool = False)
     if cached is not None:
         return cached
     account = resolve_learner(request)
-    with closing(connect_reader(request.app.state.common_database_path)) as common:
+    with common_reader(request) as common:
         member = membership.find(common, account)
     if member is None:
         opens = " This page opens by itself." if _from_desk(request) else ""
@@ -185,7 +206,10 @@ async def get_connection(
 
 async def get_common_connection(request: Request) -> AsyncIterator[sqlite3.Connection]:
     """One request-scoped connection to the shared site knowledge database."""
-    connection = connect(request.app.state.common_database_path)
+    try:
+        connection = connect(request.app.state.common_database_path, existing=True)
+    except (OSError, sqlite3.Error):
+        raise _program_unavailable() from None
     try:
         yield connection
     finally:

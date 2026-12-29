@@ -1,7 +1,6 @@
 """Real isolated databases, no model, external calls, or live identities."""
 
 import re
-import sqlite3
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 
@@ -50,13 +49,16 @@ def test_fail_closed_and_no_implicit_workspace(pilot):
 def test_the_health_check_reads_the_common_database_and_nobodys_own(pilot, tmp_path):
     assert pilot.get("/api/health").json()["database"] == "ok" and pilot.app.state.workspaces.known() == []
     pilot.app.state.common_database_path = tmp_path / "empty.sqlite3"
-    with pytest.raises(sqlite3.OperationalError):
-        pilot.get("/api/health")
+    assert pilot.get("/api/health").status_code == 503
+    assert not pilot.app.state.common_database_path.exists()
 
 
-def test_after_a_crash_the_server_says_that_it_hangs_up(pilot, tmp_path):
+def test_after_a_crash_the_server_says_that_it_hangs_up(pilot, monkeypatch):
     """It hangs up in any case. Not told so, the gateway could send the next resident's request into that connection."""
-    pilot.app.state.common_database_path = tmp_path / "empty.sqlite3"
+    def crash():
+        raise RuntimeError("simulated unexpected error")
+
+    monkeypatch.setattr("vademecum.api.routes_health._latest_migration_version", crash)
     crashed = TestClient(pilot.app, base_url=LOCAL_ORIGIN, raise_server_exceptions=False).get("/api/health")
     assert (crashed.status_code, crashed.headers["connection"]) == (500, "close")
 

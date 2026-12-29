@@ -724,7 +724,7 @@ def create_app(
             def enrolled() -> bool:
                 if workspace.closed:
                     return False
-                with closing(connect_reader(app.state.common_database_path)) as db:
+                with closing(connect_reader(app.state.common_database_path, existing=True)) as db:
                     member = membership.active(db, workspace.learner_id)
                     return member is not None and member.role == "resident"
 
