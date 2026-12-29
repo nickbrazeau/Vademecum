@@ -5,9 +5,33 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+
+
+def report_failure(phase: str, error: BaseException) -> None:
+    """Only the rehearsal's stdout reaches the operator. Never forward exception text or child stderr."""
+    import httpx
+
+    from scripts.pilot_demo import Unmet
+
+    if isinstance(error, httpx.TimeoutException):
+        reason = "A request exceeded the one-minute limit."
+    elif isinstance(error, httpx.HTTPStatusError):
+        reason = f"A request returned HTTP {error.response.status_code}."
+    elif isinstance(error, Unmet):
+        reason = "A workflow check failed."
+    elif isinstance(error, SystemExit):
+        reason = "A recovery operation stopped."
+    else:
+        reason = "An unexpected error interrupted the exercise."
+    location = ""
+    for frame, line in traceback.walk_tb(error.__traceback__):
+        if Path(frame.f_code.co_filename) == ROOT / "scripts/pilot_rehearsal.py":
+            location = f" See pilot_rehearsal.py line {line}."
+    print(f"{phase} failed. {reason}{location}", flush=True)
 
 
 def check() -> None:
@@ -49,6 +73,6 @@ if __name__ == "__main__":
         sys.path.insert(0, str(ROOT))
         from scripts.pilot_rehearsal import rehearse
 
-        rehearse()
+        rehearse(failure=report_failure)
     else:
         check()

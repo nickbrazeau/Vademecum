@@ -506,13 +506,20 @@ def traces(folder: Path, account: Account) -> set[str]:
 # --- the report ----------------------------------------------------------------------------
 
 
-def part(name: str, work: Callable[[Year], str], year: Year) -> None:
+FailureReport = Callable[[str, BaseException], None]
+
+
+def report_failure(name: str, error: BaseException) -> None:
+    print(f"{name} failed. Expected: {expected(error)}", file=sys.stderr, flush=True)
+
+
+def part(name: str, work: Callable[[Year], str], year: Year, *, failure: FailureReport = report_failure) -> None:
     """One line for each part. A failure names the part and what was expected, never a record."""
     began = time.monotonic()
     try:
         done = work(year)
     except (Exception, SystemExit) as error:  # noqa: BLE001 - whatever it is, the report says where, and no more
-        print(f"{name} failed. Expected: {expected(error)}", file=sys.stderr, flush=True)
+        failure(name, error)
         raise SystemExit(1) from None
     print(f"{name}, {time.monotonic() - began:.0f} s: {done}", flush=True)
 
@@ -541,7 +548,7 @@ def hosted_copies(folder: Path) -> ModuleType:
     return copies
 
 
-def rehearse() -> None:
+def rehearse(*, failure: FailureReport = report_failure) -> None:
     print("Rehearsing a year with 150 invented residents.", flush=True)
     began = time.monotonic()
     with TemporaryDirectory(prefix="vademecum-demo-") as temporary, listeners() as pair, \
@@ -554,5 +561,5 @@ def rehearse() -> None:
         year = Year(folder, pair, web, hosted_copies(folder), running)
         for name, work in (("Residents", residents), ("Library", library), ("Assistants", assistants), ("Restart", restart),
                            ("Copy", copy), ("People who leave", leave), ("Restored copy", restored)):
-            part(name, work, year)
+            part(name, work, year, failure=failure)
     print(f"All of it passed in {time.monotonic() - began:.0f} s. The temporary folder is removed.")

@@ -35,6 +35,8 @@ IT should verify the archive's SHA-256 digest through a separately authenticated
 
 The first command checks the archive and prerequisites, including a transient process in a private network, before installing files. Staging installs only bundled wheels and tries both services and both voices with no network beyond loopback. The installer fingerprints the installed runtime and generated services and checks them again before stopping any writers. The rehearsal uses two fictional programs, 150 synthetic residents, concurrent requests, service restart, encrypted snapshot, removal and two disposable restores from the decrypted copy. Its temporary files and test key are isolated from the service. Keep the results with the IT change record. None of these commands enroll a real person.
 
+If a phase fails, record its name, failure category and the reported line of `scripts/pilot_rehearsal.py` in that release. The installer suppresses raw service errors and request text. Check the VM's resources for timeouts. The exercise allows one minute per request. Resolve the cause and repeat the entire rehearsal before activation.
+
 ## Activate privately
 
 For an approved maintenance window, close upstream ingress, pause other administrative changes and arrange for IT's protected backup. Run from the same unpacked directory

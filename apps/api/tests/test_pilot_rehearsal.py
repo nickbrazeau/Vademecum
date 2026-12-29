@@ -9,6 +9,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+from deploy.managed import probe
 from scripts import pilot_demo
 from scripts import pilot_rehearsal as rehearsal
 
@@ -53,6 +54,25 @@ def test_a_failure_names_the_part_and_what_was_expected_and_no_record(work, expe
     assert stop.value.code == 1
     said = capsys.readouterr()
     assert said.out == "" and re.fullmatch(f"Restart failed\\. Expected: {expected}\n", said.err)
+
+
+@pytest.mark.parametrize(("work", "category"), [
+    (missing, "A workflow check failed."),
+    (refused, "A request returned HTTP 500."),
+    (late, "A request exceeded the one-minute limit."),
+    (broken, "An unexpected error interrupted the exercise."),
+    (stopped, "A recovery operation stopped."),
+])
+def test_managed_rehearsal_reports_only_the_phase_category_and_source_line(work, category, capsys, monkeypatch):
+    monkeypatch.setattr(probe, "ROOT", rehearsal.ROOT)
+    monkeypatch.setattr(rehearsal, "residents", lambda year: work(None))
+    with patch.dict(os.environ), pytest.raises(SystemExit) as stop:
+        rehearsal.rehearse(failure=probe.report_failure)
+    assert stop.value.code == 1
+    said = capsys.readouterr()
+    assert not said.err
+    expected = "Rehearsing a year with 150 invented residents.\nResidents failed. " + category
+    assert re.fullmatch(re.escape(expected) + r" See pilot_rehearsal\.py line \d+\.\n", said.out)
 
 
 def test_services_that_do_not_start_fail_the_first_part(monkeypatch, capsys):
