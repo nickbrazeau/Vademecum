@@ -1,8 +1,8 @@
-# Host Vademecum from your Mac
+# Test Vademecum on a Mac
 
 Vademecum runs in a virtual machine on your Mac. The internet reaches it through a tunnel that ends inside that machine. Your files, your other programs and your home network stay out of its reach. [ADR 0047](adr/0047-hosted-in-a-virtual-machine-behind-a-tunnel.md) explains each protection and its limits.
 
-**Use this for a first tester or two.** A laptop is not a server, and inviting residents still needs the sign-offs in the [rollout gates](hosted-pilot.md#proposed-rollout-gates).
+**This Mac is a test device only.** Use the [managed Linux handoff](managed-linux.md) for the dedicated server. Never run the Mac VM provisioning scripts on an institution's server. They replace system settings. The [rollout gates](hosted-pilot.md#proposed-rollout-gates) still apply.
 
 Run every command from the Vademecum folder. `./scripts/host.sh` alone lists them.
 

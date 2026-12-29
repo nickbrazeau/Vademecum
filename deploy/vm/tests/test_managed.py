@@ -1,0 +1,215 @@
+"""The managed installer is offline, site-neutral and separate from the director's Mac operator."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import tarfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from deploy.managed import manage
+from scripts import host, managed
+
+KIT = host.ROOT / "deploy/managed"
+
+
+def test_both_architectures_pin_exactly_the_versions_that_were_tested():
+    arm, intel = (managed.requirements(host.ROOT, arch) for arch in ("aarch64", "x86_64"))
+    assert {name: pin[0] for name, pin in arm.items()} == {name: pin[0] for name, pin in intel.items()}
+    assert arm != intel and len(arm) > 40
+    assert arm["fastapi"] == intel["fastapi"]
+    assert arm["onnxruntime"][1] != intel["onnxruntime"][1]
+
+
+def test_a_different_version_in_an_architecture_lock_stops_the_build(tmp_path):
+    for name in ("deploy/vm/requirements.txt", "deploy/managed/x86_64.txt"):
+        (tmp_path / name).parent.mkdir(parents=True)
+        (tmp_path / name).write_text((host.ROOT / name).read_text())
+    file = tmp_path / "deploy/managed/x86_64.txt"
+    file.write_text(file.read_text().replace("==", "==0.", 1))
+    with pytest.raises(host.Stop, match="must match"):
+        managed.requirements(tmp_path, "x86_64")
+
+
+@pytest.mark.parametrize("arch", managed.ARCHES)
+def test_an_extra_or_incomplete_cache_never_becomes_a_release(tmp_path, arch):
+    cache = tmp_path / f"wheels-{arch}"
+    cache.mkdir()
+    (cache / "another-1-py3-none-any.whl").write_bytes(b"x")
+    with pytest.raises(host.Stop, match="package lock"):
+        managed.runtime(host.ROOT, tmp_path, arch, tmp_path)
+
+
+def test_neither_site_files_nor_extra_voice_files_belong_in_an_archive(tmp_path):
+    supplied, dest = tmp_path / "local", tmp_path / "dist"
+    supplied.mkdir()
+    for name in ("kokoro-v1.0.onnx", "directory.sqlite3", "custom.tsv"):
+        (supplied / name).write_bytes(b"incorrect")
+    with pytest.raises(host.Stop, match="voice file"):
+        managed.voices(host.ROOT, dest, supplied)
+    assert [item.name for item in dest.iterdir()] == ["kokoro-v1.0.onnx"]
+    with pytest.raises(host.Stop, match="outside"):
+        managed.build(host.ROOT / "output", managed.ARCHES, None, None)
+
+
+@pytest.fixture
+def bundle(tmp_path):
+    content = tmp_path / "release"
+    content.mkdir()
+    for name in ("manage.py", "probe.py", "requirements.txt", "desk/index.html", "vademecum.env",
+                 "deploy/vm/backup.py", "deploy/vm/library.py"):
+        (content / name).parent.mkdir(parents=True, exist_ok=True)
+        (content / name).write_text("test")
+    archive = managed.pack(content, tmp_path, "a" * 40, "x86_64", "20261229T000001Z")
+    assert archive.with_name(archive.name + ".sha256").read_text().split()[0] == manage.file_digest(archive)
+    with tarfile.open(archive) as packed:
+        assert all(item.uid == 0 and not item.mode & 0o022 for item in packed)
+        packed.extractall(tmp_path / "new", filter="data")
+    return next((tmp_path / "new").iterdir())
+
+
+@pytest.mark.parametrize("damage", ["added", "missing", "changed", "link", "bad name", "manifest"])
+def test_the_unpack_check_rejects_a_changed_release_or_unexpected_file(bundle, damage):
+    assert manage.manifest(bundle)["architecture"] == "x86_64"
+    page = bundle / "desk/index.html"
+    if damage == "added":
+        (bundle / "extra.sqlite3").touch()
+    elif damage == "missing":
+        page.unlink()
+    elif damage == "changed":
+        page.write_text("changed")
+    elif damage == "link":
+        page.unlink()
+        page.symlink_to(bundle / "manage.py")
+    elif damage == "bad name":
+        manifest = bundle / "manifest.json"
+        manifest.write_text(manifest.read_text().replace("20261229T000001Z", "../20261229T000001Z"))
+    else:
+        (bundle / "manifest.json").write_text("[]")
+    with pytest.raises(manage.Blocked, match="incomplete or changed"):
+        manage.manifest(bundle)
+
+
+def test_the_managed_units_keep_confinement_and_never_bind_a_network_interface(tmp_path):
+    units = tmp_path / "units"
+    units.mkdir()
+    for name in (*managed.COMMON, "confined.conf"):
+        shutil.copy(host.KIT / name, units)
+    for name in managed.MANAGED:
+        shutil.copy(KIT / name, units)
+    manage.prepare_units(tmp_path)
+    assert set(manage.UNITS) == {file.name for file in units.glob("vademecum-*")}
+    for name in (manage.API, manage.GATEWAY, manage.ENTRY, manage.BACKUP):
+        unit = (units / name).read_text()
+        assert (host.KIT / "confined.conf").read_text() in unit and "PrivateNetwork=yes" in unit
+        if name != manage.BACKUP:
+            assert "JoinsNamespaceOf=vademecum-network.service" in unit
+        else:
+            assert "/opt/vademecum/current/deploy/vm/backup.py make" in unit
+    assert [line for line in (units / manage.SOCKET).read_text().splitlines() if line.startswith("Listen")] == [
+        "ListenStream=127.0.0.1:8766"]
+    assert "InaccessiblePaths=/var/lib/vademecum /var/backups/vademecum" in (units / manage.ENTRY).read_text()
+    assert "TemporaryFileSystem=/var/lib/vademecum:ro" in (units / manage.GATEWAY).read_text()
+
+
+@pytest.mark.parametrize("extra", [
+    "VADEMECUM_HOST=0.0.0.0", "VADEMECUM_MCP_LISTEN_ALL=true", "VADEMECUM_DATA_DIR=/tmp/test",
+    "VADEMECUM_MODEL_PROVIDER=codex", "VADEMECUM_PILOT_ENABLED=false", "ANOTHER_SETTING=value", "VADEMECUM_PORT=8080",
+])
+def test_site_settings_cannot_change_the_storage_or_network_profile(tmp_path, extra):
+    base = host.KIT / "vademecum.env"
+    changes = tmp_path / "settings"
+    changes.write_text(base.read_text() + "\n" + extra + "\n")
+    with pytest.raises(manage.Blocked):
+        manage.configuration(base, changes)
+    changes.write_text(base.read_text().replace(host.LOCAL, "https://learning.example.org") + "\nVADEMECUM_SUPPORT_CONTACT=Office\n")
+    manage.configuration(base, changes)
+
+
+def test_runtime_install_never_contacts_a_repository_or_uses_a_source_package(tmp_path, monkeypatch):
+    commands = []
+    monkeypatch.setattr(manage, "run", lambda *args, **options: commands.append(args))
+    (tmp_path / "venv/lib/python3.13/site-packages/espeakng_loader/espeak-ng-data").mkdir(parents=True)
+    (tmp_path / "voices").mkdir()
+    manage.install_runtime(tmp_path)
+    assert all("--no-index" in command for command in commands if "install" in command)
+    assert "--require-hashes" in commands[1] and "--only-binary=:all:" in commands[1]
+    assert commands[-1][-1] == "check" and manage.SAFE_ENV["PIP_NO_INDEX"] == "1"
+
+
+def test_check_and_rehearsal_have_no_route_to_live_records_or_any_network(monkeypatch):
+    calls = []
+    monkeypatch.setattr(manage, "run", lambda *a, **kwargs: calls.append(a))
+    manage.private("/bin/true")
+    manage.private("/bin/true", backup=True)
+    for index, call in enumerate(calls):
+        assert "PrivateNetwork=yes" in call and "IPAddressDeny=any" in call and "NoNewPrivileges=yes" in call
+        hidden, = [word for word in call if str(word).startswith("InaccessiblePaths=")]
+        assert str(manage.DATA) in hidden
+        assert (str(manage.COPIES) in hidden) == (index == 0)
+
+
+@pytest.mark.parametrize("failure", ["snapshot", "test", "switch", "start", "none"])
+def test_upgrades_check_a_quiescent_copy_and_roll_back_without_restoring(monkeypatch, tmp_path, failure):
+    old, new = tmp_path / "old", tmp_path / "new"
+    selected, calls = [old], []
+
+    def step(name, result=None):
+        calls.append(name)
+        if name == failure and calls.count(name) == 1:
+            raise manage.Blocked("test")
+        return result
+
+    def switch(folder):
+        selected[0] = folder
+        step("switch")
+
+    monkeypatch.setattr(manage, "active_release", lambda: selected[0])
+    monkeypatch.setattr(manage, "healthy", lambda: True)
+    monkeypatch.setattr(manage, "isolated", lambda: True)
+    monkeypatch.setattr(manage, "staged", lambda folder: step("staged"))
+    monkeypatch.setattr(manage, "stop", lambda: step("stop"))
+    monkeypatch.setattr(manage, "start", lambda: step("start"))
+    monkeypatch.setattr(manage, "snapshot", lambda: step("snapshot", "now"))
+    monkeypatch.setattr(manage, "test_copy", lambda folder, name: step("test"))
+    monkeypatch.setattr(manage, "switch", switch)
+    if failure == "none":
+        manage.activate(new)
+        assert selected[0] == new and calls == ["staged", "stop", "snapshot", "test", "switch", "start"]
+    else:
+        with pytest.raises(manage.Blocked, match="previous release is serving again"):
+            manage.activate(new)
+        assert selected[0] == old and calls[-1] == "start"
+        if failure in ("snapshot", "test"):
+            assert "switch" not in calls
+
+
+def test_an_existing_installation_on_the_mac_cannot_be_adopted(monkeypatch, tmp_path):
+    for name in ("RELEASES", "DATA", "COPIES", "SETTINGS", "SYSTEM"):
+        monkeypatch.setattr(manage, name, tmp_path.resolve() / name.lower())
+    monkeypatch.setattr(manage, "HOME", tmp_path.resolve())
+    (tmp_path / "bin").mkdir()
+    with pytest.raises(manage.Blocked, match="another installation"):
+        manage.paths()
+
+
+def test_machine_readable_status_contains_no_process_output(monkeypatch, capsys):
+    monkeypatch.setattr(manage, "active_release", lambda: None)
+    monkeypatch.setattr(manage, "capacity", lambda _: 4 * manage.GIB)
+    monkeypatch.setattr(manage, "run", lambda *a, **kw: SimpleNamespace(returncode=1, stdout="a private value"))
+    assert manage.status(True) == 1
+    line = capsys.readouterr().out
+    assert "private value" not in line and not json.loads(line)["ok"]
+
+
+def test_timeout_never_echoes_a_service_message(monkeypatch):
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired("private command", 1, stderr="private output")
+    monkeypatch.setattr(subprocess, "run", timeout)
+    with pytest.raises(manage.Blocked) as reason:
+        manage.run("systemctl", "status")
+    assert "private" not in str(reason.value)

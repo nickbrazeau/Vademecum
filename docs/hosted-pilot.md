@@ -143,6 +143,9 @@ Suspension and graduation deny subsequent record access and revoke that member's
 
 ## Proposed rollout gates
 
+For routine hosting, begin with the [managed Linux handoff](managed-linux.md). The Mac VM is a private test
+environment. A passing local rehearsal supplies evidence for the target-host review and cannot authorize enrollment.
+
 **Current decision — synthetic rehearsal only.** Before the first invited resident, record the release revision, named owners, review dates and evidence for each open item below. Store the sign-off with the program's deployment records. Leave resident records and credentials out of it.
 
 | Proposed owner | Evidence required before a live pilot |

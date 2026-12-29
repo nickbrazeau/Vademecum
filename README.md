@@ -78,7 +78,8 @@ An established workspace that disappears cannot silently reopen empty. The
 | To | Start with | Guide |
 | --- | --- | --- |
 | Prepare the library on your Mac | `./scripts/dev.sh --library` | [Director library](docs/director-library.md) |
-| Host the service in a virtual machine on your Mac | `./scripts/host.sh` | [Hosting](docs/hosting.md) |
+| Prepare an offline release for a managed Linux VM | `python -m scripts.managed --help` | [Linux handoff](docs/managed-linux.md) |
+| Test the service privately in a Mac virtual machine | `./scripts/host.sh` | [Test hosting](docs/hosting.md) |
 | Let people in, a few at a time | the open decisions | [Rollout](docs/hosted-pilot.md) |
 | Answer an IT or privacy reviewer | who can reach what, and what is kept | [Technical overview](docs/technical-overview.md) |
 
@@ -89,7 +90,8 @@ An established workspace that disappears cannot silently reopen empty. The
 | `apps/api` | The server that keeps the records and the library and checks what assistants send |
 | `apps/mcp` | The gateway: sign-in, the pages of the desk and the tools for assistants |
 | `apps/web` | The desks of residents and directors |
-| `deploy/vm`, `scripts/host.sh` | The virtual machine and the commands of its operator |
+| `deploy/managed`, `scripts/managed.py` | Offline packaging and restricted Linux deployment |
+| `deploy/vm`, `scripts/host.sh` | Shared service files, backups and the Mac test machine |
 | `docs/terms-draft.md` | A draft of the terms for residents, for the program to decide on |
 | `docs/adr` | Every design decision with its reasons |
 | `AGENTS.md` | The product's rules, for anyone (or any coding assistant) who changes it |

@@ -1,0 +1,20 @@
+# The API, gateway and local socket proxy join only this service's loopback network.
+[Unit]
+Description=Vademecum private network
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/sleep infinity
+DynamicUser=yes
+PrivateNetwork=yes
+IPAddressDeny=any
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/run/dbus -/run/systemd/resolve /var/lib/vademecum /var/backups/vademecum

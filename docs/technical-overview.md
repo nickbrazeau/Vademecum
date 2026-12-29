@@ -27,7 +27,10 @@ clinical judgment, the institution's current guidance or a specialist.
 
 ## 2. Its parts
 
-Everything runs in one virtual machine on the operator's Mac.
+The [managed Linux handoff](managed-linux.md) describes the intended server and the checks IT must run there.
+The Mac is a test device. The diagram, machine settings, Tailscale integration and Mac backup commands below
+describe that test environment. The Linux package leaves ingress, account provisioning, system policy, alerting
+and off-machine backup storage to the institution. The same application, tenant and library boundaries apply.
 
 ```text
   a person's browser          Claude or ChatGPT, after this person connected it

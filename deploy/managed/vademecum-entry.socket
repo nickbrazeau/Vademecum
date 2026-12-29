@@ -1,0 +1,10 @@
+# The institution's local tunnel connects here. No public or LAN listener.
+[Unit]
+Description=Vademecum loopback entrance
+
+[Socket]
+ListenStream=127.0.0.1:8766
+NoDelay=yes
+
+[Install]
+WantedBy=sockets.target

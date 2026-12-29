@@ -1,0 +1,11 @@
+[Unit]
+Description=Vademecum loopback forwarder
+Requires=vademecum-entry.socket vademecum-gateway.service
+After=vademecum-entry.socket vademecum-gateway.service
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:8766
+InaccessiblePaths=/var/lib/vademecum /var/backups/vademecum /etc/vademecum
+MemoryDenyWriteExecute=yes
+MemoryMax=128M

@@ -10,7 +10,7 @@ builds a study bundle from that library and from current guidance. The old perso
 workspace remains a compatibility path during migration; it is no longer the product direction
 (ADR 0041).
 
-## Hosted pilot (ADRs 0041 to 0053)
+## Hosted pilot (ADRs 0041 to 0054)
 
 Use `./scripts/dev.sh --pilot` for the disposable two-role rehearsal and
 `./scripts/dev.sh --rehearse` for the synthetic 150-resident workflow.
@@ -72,9 +72,12 @@ a bundle's podcast aloud with its own voices and sends nothing anywhere. The rec
 in the resident's folder and plays only in their browser. Correct a spoken word in
 `model/medical_words.tsv`. Abbreviations and their full names are linked in
 `storage/terminology.tsv`. That list only widens a search and never rewrites text.
-[ADR 0047](docs/adr/0047-hosted-in-a-virtual-machine-behind-a-tunnel.md): residents are
-hosted on the director's own server, in a virtual machine behind a tunnel, never on
-Cloudflare. Use `./scripts/host.sh` ([guide](docs/hosting.md)). Keep the machine without
+[ADR 0054](docs/adr/0054-managed-linux.md) targets a restricted, institution-managed
+Linux VM for routine hosting. Build the offline handoff with `python -m scripts.managed`
+([guide](docs/managed-linux.md)). Leave accounts, VM policy, ingress and schedules to IT.
+The Mac is for testing only. [ADR 0047](docs/adr/0047-hosted-in-a-virtual-machine-behind-a-tunnel.md)
+and `./scripts/host.sh` ([guide](docs/hosting.md)) describe that test VM. Keep both behind
+an approved tunnel, never on Cloudflare. Keep the machine without
 shared folders, open ports or a route to the Mac and its network. Vademecum's account in it
 reaches no network. The gateway cannot open a record file. Answers pass through it and are neither
 kept nor logged there. Install only the package versions the
