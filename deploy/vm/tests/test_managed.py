@@ -69,7 +69,7 @@ def test_neither_site_files_nor_extra_voice_files_belong_in_an_archive(tmp_path)
 def bundle(tmp_path):
     content = tmp_path / "release"
     content.mkdir()
-    for name in ("manage.py", "probe.py", "protected_copy.py", "scripts/backup_format.py", "OPERATIONS.md",
+    for name in ("manage.py", "probe.py", "protected_copy.py", "scripts/backup_format.py", "OPERATIONS.md", "hosted-pilot.md",
                  "requirements.txt", "desk/index.html", "vademecum.env",
                  "deploy/vm/backup.py", "deploy/vm/library.py"):
         (content / name).parent.mkdir(parents=True, exist_ok=True)
@@ -123,6 +123,7 @@ def test_the_managed_units_keep_confinement_and_never_bind_a_network_interface(t
     assert [line for line in (units / manage.SOCKET).read_text().splitlines() if line.startswith("Listen")] == [
         "ListenStream=127.0.0.1:8766"]
     assert "InaccessiblePaths=/var/lib/vademecum /var/backups/vademecum" in (units / manage.ENTRY).read_text()
+    assert "InaccessiblePaths=/var/backups/vademecum" in (units / manage.API).read_text()
     assert "TemporaryFileSystem=/var/lib/vademecum:ro" in (units / manage.GATEWAY).read_text()
 
 
@@ -205,6 +206,44 @@ def test_an_existing_installation_on_the_mac_cannot_be_adopted(monkeypatch, tmp_
     (tmp_path / "bin").mkdir()
     with pytest.raises(manage.Blocked, match="another installation"):
         manage.paths()
+
+
+def test_selected_but_stopped_release_can_be_retried_without_reinitializing(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(manage, "active_release", lambda: tmp_path)
+    monkeypatch.setattr(manage, "staged", lambda folder: calls.append("checked"))
+    monkeypatch.setattr(manage, "healthy", lambda: False)
+    monkeypatch.setattr(manage, "switch", lambda folder: calls.append("linked"))
+    monkeypatch.setattr(manage, "start", lambda: calls.append("started"))
+    monkeypatch.setattr(manage, "initialize", lambda: pytest.fail("cannot initialize twice"))
+    manage.activate(tmp_path)
+    assert calls == ["checked", "linked", "started"]
+
+
+def test_a_snapshot_started_before_the_switch_is_never_the_final_copy(monkeypatch):
+    def busy(*args, **kwargs):
+        assert args[1] == "show"
+        return SimpleNamespace(stdout="activating")
+
+    monkeypatch.setattr(manage, "run", busy)
+    with pytest.raises(manage.Blocked, match="already in progress"):
+        manage.snapshot()
+
+
+def test_a_shared_or_privileged_service_group_cannot_be_used(monkeypatch):
+    user = SimpleNamespace(pw_uid=42, pw_gid=42, pw_shell="/sbin/nologin")
+    group = SimpleNamespace(gr_name=manage.OPERATOR, gr_mem=[])
+    monkeypatch.setattr(manage.pwd, "getpwnam", lambda _: user)
+    monkeypatch.setattr(manage.grp, "getgrgid", lambda _: group)
+    monkeypatch.setattr(os, "getgrouplist", lambda *args: [42])
+    assert manage.account() is user
+    group.gr_mem.append("other-user")
+    with pytest.raises(manage.Blocked):
+        manage.account()
+    group.gr_mem.clear()
+    group.gr_name = "other"
+    with pytest.raises(manage.Blocked):
+        manage.account()
 
 
 def test_machine_readable_status_contains_no_process_output(monkeypatch, capsys):

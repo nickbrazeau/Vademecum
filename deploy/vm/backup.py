@@ -151,6 +151,13 @@ def make() -> Path:
     if (DATA / RESTORING).exists():
         raise SystemExit("A restore was cut off, so the records are not whole. Nothing was copied.")
     stamp = now()
+    if any(COPIES.glob(f"vademecum-{stamp}*.tar.gz")):
+        # A manual proof may follow a backup immediately. Wait for a distinct
+        # timestamp before taking the snapshot, without ever inventing a date.
+        time.sleep(1)
+        stamp = now()
+        if any(COPIES.glob(f"vademecum-{stamp}*.tar.gz")):
+            raise SystemExit("A backup already exists for this second. Retry after the clock advances.")
     with TemporaryDirectory(dir=COPIES, prefix=".making-") as temporary:
         work, files, damaged = Path(temporary) / "records", {}, []
         work.mkdir()                            # A first release that never started has made no database yet.
@@ -174,7 +181,10 @@ def make() -> Path:
         with tarfile.open(part, "w:gz", compresslevel=6) as pack:
             pack.add(work, arcname=".")
         final = COPIES / f"vademecum-{stamp}{f'-without-{len(damaged)}' if damaged else ''}.tar.gz"
-        os.replace(part, final)
+        try:
+            os.link(part, final)  # Duplicate timestamps must never overwrite a previously retained copy.
+        except FileExistsError:
+            raise SystemExit("A backup already exists for this second. Retry after the clock advances.") from None
     prune()
     return final
 

@@ -8,7 +8,7 @@ Use a dedicated VM with a restricted administrative console. The director's Mac 
 | --- | --- |
 | Runtime | Debian 13 baseline, x86-64 or ARM64, system Python 3.13 with venv, ensurepip and SQLite, systemd 257 with a running system D-Bus, private network and process namespaces, socket-proxyd, curl and flock |
 | Capacity | Start from four CPUs and at least the 4 GiB test configuration. Leave additional room for concurrent speech, upgrades and rehearsals. Size disk from observed usage plus release staging, recordings, recovery work and retained copies. The 2 GiB warning floor is an emergency threshold. |
-| Account | A dedicated non-login account named `vademecum`, its own primary group, no other group memberships. IT manages privileged access and denies outbound traffic for this account, including DNS. |
+| Account | A dedicated non-login account and private primary group both named `vademecum`, no other group memberships. IT manages privileged access and denies outbound traffic for this account, including DNS. |
 | Storage | Root owns `/opt/vademecum`, releases and settings. The service owns `/var/lib/vademecum` and `/var/backups/vademecum`, each mode 0700. Supply encrypted storage, no shared host folders, no route back to the test network and a separately protected recovery destination. |
 | Operations | Choose a responsible on-call team, downtime window, recovery objectives, boot and backup policies, independent health checks and a notification destination. |
 | Network | The application needs no inbound network port. Only the VM's loopback address 127.0.0.1 port 8766 accepts the local tunnel. Reserve a private staging environment and an approved HTTPS origin. Keep the records port inside the private namespace. |
@@ -33,7 +33,7 @@ IT should verify the archive's SHA-256 digest through a separately authenticated
 /usr/bin/python3 -I manage.py rehearse
 ```
 
-The first command checks the archive and prerequisites, including a transient process in a private network, before installing files. Staging installs only bundled wheels and tries both services and both voices with no network beyond loopback. The installer fingerprints the installed runtime and generated services and checks them again before stopping any writers. The rehearsal uses two fictional programs, 150 synthetic residents, concurrent requests, service restart, snapshot, removal and a disposable restore. Its temporary files are isolated from the service. Keep the results with the IT change record. None of these commands enroll a real person.
+The first command checks the archive and prerequisites, including a transient process in a private network, before installing files. Staging installs only bundled wheels and tries both services and both voices with no network beyond loopback. The installer fingerprints the installed runtime and generated services and checks them again before stopping any writers. The rehearsal uses two fictional programs, 150 synthetic residents, concurrent requests, service restart, encrypted snapshot, removal and two disposable restores from the decrypted copy. Its temporary files and test key are isolated from the service. Keep the results with the IT change record. None of these commands enroll a real person.
 
 ## Activate privately
 
@@ -48,11 +48,15 @@ For an approved maintenance window, close upstream ingress, pause other administ
 
 A first activation makes new empty storage. It refuses to adopt an existing installation. The initial address is local only. A later activation stops writers, takes and tests a new complete copy, and switches releases. A failure attempts to restore service with the old code. A release change never replaces the library, enrolls anyone or restores a backup. Keep the earlier release, the earlier package and the pre-switch snapshot.
 
+If the first switch selected its release but startup failed, resolve the reported prerequisite and retry `activate` from that same verified handoff. This retries the selected release without initializing storage again. If the on-disk state is uncertain, preserve it and ask the VM owner to investigate. Never clear a marker or a directory to force a retry.
+
 No command here enables boot services, schedules a backup, configures a tunnel or changes system policy. IT must arrange startup of `vademecum-api.service`, `vademecum-gateway.service`, `vademecum-entry.socket` and either `vademecum-backup.timer` or a managed equivalent. The socket starts the entry service on the first connection. The API runs on a private loopback interface. The VM's local socket forwards only to its gateway. Inspect `/etc/vademecum/vademecum.env` under change control. Preserve the locked storage and model profile, leave optional features off, and use the approved support and terms text.
 
 ## Operations and recovery
 
 Use `/usr/bin/python3 -I /opt/vademecum/current/manage.py status --json` for the local operations check. It emits only operational facts and exits nonzero on a detected failure. Add `--verify-files` for a full read of the installed release. A new private trial should report `boot_enabled` and `backup_schedule` as false until IT configures them. A manual copy does not clear a missing schedule. For another local systemd timer that runs this backup job, specify `--backup-timer NAME.timer`. An external scheduler needs separate monitoring and cannot be confirmed locally. The most recent complete local copy must be at most 48 hours old. Have a separate monitoring system check for missed reports as well. Exercise failure alerts before opening access.
+
+Use the packaged [pilot guide](hosted-pilot.md) for role verification, program decisions and recovery order. Its development examples assume a checkout. On the VM account operations belong to IT in the service's restricted environment, with the installed Python runtime and the controlled settings file. Keep credentials and invitation codes out of change records. Do not run the developer launcher against the managed directories.
 
 ### Encrypted backup handoff
 

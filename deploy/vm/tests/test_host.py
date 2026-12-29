@@ -547,6 +547,25 @@ def test_a_copy_opens_somewhere_else_and_replaces_nothing_it_does_not_keep(backu
         assert not store.list_learners()
 
 
+def test_a_repeated_timestamp_preserves_the_first_backup(backup, monkeypatch):
+    monkeypatch.setattr(backup.time, "sleep", lambda _: None)
+    monkeypatch.setattr(backup, "now", lambda: "20261030T102030Z")
+    first = backup.make()
+    identity = first.stat().st_ino
+    with pytest.raises(SystemExit, match="already exists"):
+        backup.make()
+    assert first.stat().st_ino == identity and backup.copies() == [first]
+
+
+def test_an_immediate_second_backup_waits_for_a_new_timestamp(backup, monkeypatch):
+    stamps = iter(["20261030T102030Z", "20261030T102030Z", "20261030T102031Z"])
+    monkeypatch.setattr(backup, "now", lambda: next(stamps))
+    waits = []
+    monkeypatch.setattr(backup.time, "sleep", waits.append)
+    first, second = backup.make(), backup.make()
+    assert waits == [1] and first != second and backup.copies() == [first, second]
+
+
 def test_a_changed_or_incomplete_copy_is_refused_and_the_records_stay(backup, tmp_path):
     copy = backup.make()
     for change in ("changed", "missing"):

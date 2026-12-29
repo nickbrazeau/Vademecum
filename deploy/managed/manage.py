@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import grp
 import hashlib
 import json
 import os
@@ -116,7 +117,7 @@ def manifest(folder: Path) -> dict:
             if path.is_file() and path != folder / "manifest.json":
                 files[str(path.relative_to(folder))] = file_digest(path)
         if files != meta["files"] or not {"manage.py", "probe.py", "protected_copy.py", "scripts/backup_format.py",
-                                         "OPERATIONS.md", "requirements.txt", "desk/index.html",
+                                         "OPERATIONS.md", "hosted-pilot.md", "requirements.txt", "desk/index.html",
                                          "vademecum.env", "deploy/vm/backup.py", "deploy/vm/library.py"} <= files.keys():
             raise ValueError
     except (KeyError, ValueError, TypeError, OSError):
@@ -127,9 +128,11 @@ def manifest(folder: Path) -> dict:
 def account() -> pwd.struct_passwd:
     try:
         user = pwd.getpwnam(OPERATOR)
+        group = grp.getgrgid(user.pw_gid)
     except KeyError:
-        raise Blocked("IT must create the dedicated vademecum service account first.") from None
+        raise Blocked("IT must create the dedicated vademecum service account and group first.") from None
     if (user.pw_uid == 0 or user.pw_gid == 0 or Path(user.pw_shell).name not in {"false", "nologin"}
+            or group.gr_name != OPERATOR or set(group.gr_mem) - {OPERATOR}
             or set(os.getgrouplist(OPERATOR, user.pw_gid)) != {user.pw_gid}):
         raise Blocked("The service needs an unprivileged, non-login account with its own group.")
     return user
@@ -157,7 +160,8 @@ def paths() -> None:
     for path in (HOME, RELEASES, DATA, COPIES, DATA / "mcp", SETTINGS.parent, SETTINGS, SYSTEM):
         if path.is_symlink() or path.resolve() != path:
             raise Blocked("The managed paths must be real directories and files, without links.")
-    if HOME.exists() and any(HOME.iterdir()) and not (HOME / ".managed-linux").is_file():
+    tag = HOME / ".managed-linux"
+    if HOME.exists() and any(HOME.iterdir()) and not (tag.is_file() and owned(tag)):
         raise Blocked("This VM already has another installation. Stage on a separate VM.")
     if any(path.exists() and not owned(path) for path in (HOME, RELEASES)):
         raise Blocked("Release directories must be controlled by root.")
@@ -182,7 +186,8 @@ def paths() -> None:
         for path in (DATA, DATA / "mcp", COPIES):
             if not path.is_dir() or path.stat().st_uid != user.pw_uid or path.stat().st_mode & 0o077:
                 raise Blocked("Check the service account and storage permissions.")
-        if not (DATA / ".hosted-pilot").is_file() or not SETTINGS.is_file():
+        marker = DATA / ".hosted-pilot"
+        if marker.is_symlink() or not marker.is_file() or not SETTINGS.is_file():
             raise Blocked("The existing installation is missing its settings or pilot marker.")
     if SETTINGS.exists() and (not owned(SETTINGS) or not owned(SETTINGS.parent)):
         raise Blocked("The service settings must be controlled by root.")
@@ -291,6 +296,8 @@ def prepare_units(folder: Path) -> None:
             isolation = "[Service]\nPrivateNetwork=yes\nInaccessiblePaths=-/run/nscd\n"
         else:
             isolation = isolated
+            if name == API:
+                isolation += "\nInaccessiblePaths=/var/backups/vademecum\n"
         path.write_text(base + "\n" + confined + "\n" + isolation)
 
 
@@ -329,7 +336,8 @@ def stage(folder: Path) -> None:
     try:
         for name in ("desk", "deploy", "scripts", "units", "voices"):
             shutil.copytree(SOURCE / name, folder / name)
-        for name in ("manage.py", "probe.py", "protected_copy.py", "OPERATIONS.md", "vademecum.env", "manifest.json"):
+        for name in ("manage.py", "probe.py", "protected_copy.py", "OPERATIONS.md", "hosted-pilot.md",
+                     "vademecum.env", "manifest.json"):
             shutil.copyfile(SOURCE / name, folder / name)
         prepare_units(folder)
         install_runtime(folder)
@@ -358,6 +366,9 @@ def initialize() -> None:
 
 
 def snapshot() -> str:
+    state = run("systemctl", "show", "--property=ActiveState", "--value", BACKUP).stdout.strip()
+    if state not in ("inactive", "failed"):
+        raise Blocked("A backup is already in progress. Retry after it finishes.")
     previous = {path.name for path in COPIES.glob("vademecum-*.tar.gz")}
     run("systemctl", "start", BACKUP, timeout=900)
     created = [path for path in COPIES.glob("vademecum-*.tar.gz") if path.name not in previous]
@@ -450,7 +461,18 @@ def activate(folder: Path) -> None:
     staged(folder)
     before = active_release()
     if before == folder:
-        raise Blocked("This release is already selected. Use status to check it.")
+        if healthy():
+            raise Blocked("This release is already selected. Use status to check it.")
+        # A first activation can fail after the switch. Retry the same checked release
+        # in place, without initializing the storage again or adopting another tree.
+        try:
+            switch(folder)
+            start()
+        except (Blocked, OSError, KeyboardInterrupt) as reason:
+            stop()
+            raise Blocked("The selected release did not start. Keep ingress closed and check the services.") from reason
+        print(f"Started the selected release {folder.name} on VM loopback.")
+        return
     if before:
         if not (healthy() and isolated()):
             raise Blocked("The previous release is not healthy. Investigate before a switch.")

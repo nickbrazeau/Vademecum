@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -32,6 +33,7 @@ import httpx
 from vademecum.db import COMMON_DATABASE_FILENAME, connect
 from vademecum.storage import membership
 
+from scripts.backup_format import seal, unseal
 from scripts.pilot_demo import (
     CORRECTION,
     NOTE,
@@ -69,6 +71,8 @@ class Year:
     web: httpx.Client                            # The connections of the assistants' own servers.
     copies: ModuleType                           # deploy/vm/backup.py
     running: ExitStack
+    delivery: Path = field(init=False)
+    test_key: bytes = field(default_factory=lambda: secrets.token_bytes(32), init=False, repr=False)
     demo: Demo = field(init=False)
     directors: list[Account] = field(init=False)
     residents: list[Account] = field(init=False)
@@ -318,7 +322,9 @@ def copy(year: Year) -> str:
     with tarfile.open(packed) as pack:
         databases = [name for name in pack.getnames() if name.endswith(".sqlite3")]
     require(len(databases) == len([*(year.folder / "records").rglob("*.sqlite3")]), "a copy has every database")
-    return (f"{len(databases)} databases in {seconds:.1f} s, "
+    year.delivery = year.folder / (packed.name + ".sealed")
+    year.delivery.write_bytes(seal(year.test_key, packed.name, packed.read_bytes()))
+    return (f"{len(databases)} databases in {seconds:.1f} s, sealed with a disposable key, "
             f"while {len(writers)} residents saved {sum(most - least for least, most in year.written.values())} gaps.")
 
 
@@ -371,9 +377,13 @@ def restored(year: Year) -> str:
     year.stop()
     shutil.copytree(year.folder / "records", folder)     # What a restore on the machine finds, with the marks of who left.
     year.copies.DATA = folder
+    # Exercise the retrieved delivery. The original local archive is deliberately left alone.
+    retrieved = year.folder / year.delivery.name.removesuffix(".sealed")
+    retrieved.write_bytes(unseal(year.test_key, retrieved.name, year.delivery.read_bytes()))
+    require(retrieved.read_bytes() == year.copies.copies()[-1].read_bytes(), "the encrypted copy reopens exactly")
     with redirect_stdout(StringIO()):
         for _ in range(2):                               # The second one has to know as well who left since the copy.
-            year.copies.restore(year.copies.copies()[-1])
+            year.copies.restore(retrieved)
     year.start("restored")
     everyone = [*year.directors, *year.everyone()]
     require(all(at_once(lambda account: shut_out(year, account), everyone)), "a restore signs everyone out")
