@@ -77,10 +77,13 @@ describe('the shell behind the gateway', () => {
     expect(page).toContain('<meta name="referrer" content="same-origin" />')
   })
 
-  it('treats a health check that says nothing as the owner’s Source', async () => {
+  it('keeps personal and shared workspaces closed until the server identifies itself', async () => {
+    window.history.pushState({}, '', '/notes')
     stubApi({ status: 'ok' })
     render(<App />)
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument())
+    expect(await screen.findByRole('alert')).toHaveTextContent(/identify this workspace/)
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
   })
 })

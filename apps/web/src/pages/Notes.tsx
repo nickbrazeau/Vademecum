@@ -11,6 +11,7 @@ import { Markdown } from '../components/Markdown'
 import { Switch } from '../components/Switch'
 import { Unavailable } from '../components/Unavailable'
 import { ApiError, api, asApiError } from '../lib/api'
+import { inChat } from '../lib/host'
 import { clearDraft, loadDraft, noteDraftKey, saveDraft } from '../lib/drafts'
 import type { Note, NoteSummary } from '../lib/types'
 import { useLoad } from '../lib/useLoad'
@@ -247,7 +248,7 @@ function Editor({
         hint="built into pages, questions and cards as low-confidence material"
       />
       <details className="support-details">
-        <summary>Move or delete</summary>
+        <summary>{inChat() ? 'Move' : 'Move or delete'}</summary>
         <label className="field">
           <span>Move into</span>
           <select
@@ -263,9 +264,11 @@ function Editor({
             ))}
           </select>
         </label>
-        <button type="button" className="button ghost danger" disabled={busy} onClick={remove}>
-          Delete this {note.notebook ? 'notebook' : 'note'}
-        </button>
+        {!inChat() && (
+          <button type="button" className="button ghost danger" disabled={busy} onClick={remove}>
+            Delete this {note.notebook ? 'notebook' : 'note'}
+          </button>
+        )}
       </details>
       {failure ? (
         <p className="failure" role="alert">

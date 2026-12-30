@@ -7,6 +7,7 @@ itself and exercise its supervision loop under the system Bash.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -65,6 +66,12 @@ def test_dev_sh_parses() -> None:
         [BASH, "-n", str(DEV_SH)], capture_output=True, text=True, timeout=30
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("args", [("--personal", "--pilot"), ("--pilot", "--personal"), ("--personal", "--library")])
+def test_personal_and_program_launches_cannot_be_combined(args):
+    result = subprocess.run([BASH, str(DEV_SH), *args], capture_output=True, text=True, timeout=10, check=False)
+    assert result.returncode == 64 and "usage:" in result.stderr
 
 
 def test_dev_sh_uses_no_construct_newer_than_bash_3_2() -> None:
@@ -321,22 +328,62 @@ def wait_until(predicate, timeout: float, *, describe: str, log: Path) -> None:
     )
 
 
+def personal_environment(tmp_path: Path) -> dict[str, str]:
+    return {
+        **{k: v for k, v in os.environ.items() if not k.startswith("VADEMECUM_")},
+        "VADEMECUM_SETTINGS_FILE": str(tmp_path / "settings.env"),
+        "VADEMECUM_DATA_DIR": str(tmp_path / "data"),
+        "VADEMECUM_MODEL_PROVIDER": "host",
+        "VADEMECUM_SOURCES_FOLDER_ENABLED": "false",
+        "VADEMECUM_CASES_ENABLED": "false",
+        "VADEMECUM_LITERATURE_ENABLED": "false",
+    }
+
+
 @needs_a_real_checkout
-def test_full_mode_stops_both_servers_when_one_of_them_dies(tmp_path: Path) -> None:
+def test_personal_launch_will_not_init_a_program_directory_or_attach_to_another_server(tmp_path: Path):
+    env = personal_environment(tmp_path)
+    root = tmp_path / "data"
+    settings = tmp_path / "settings.env"
+
+    def refused():
+        result = subprocess.run([BASH, str(DEV_SH), "--personal", "--check"], cwd=REPO_ROOT, env=env,
+                                text=True, capture_output=True, timeout=30, check=False)
+        assert result.returncode != 0 and "Personal workspace was not started" in result.stderr
+
+    settings.write_text("VADEMECUM_TENANCY=multi\nVADEMECUM_PILOT_ENABLED=true\n")
+    refused()
+    assert not root.exists()
+    settings.write_text("")
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        env["VADEMECUM_PORT"] = str(listener.getsockname()[1])
+        refused()
+    assert not root.exists()
+    root.mkdir()
+    marker = root / ".hosted-pilot"
+    marker.touch()
+    refused()
+    assert list(root.iterdir()) == [marker]
+
+
+@needs_a_real_checkout
+@pytest.mark.parametrize("entry", [[], ["--personal"]], ids=["default", "personal"])
+def test_full_mode_stops_both_servers_when_one_of_them_dies(tmp_path: Path, entry: list[str]) -> None:
     api_port = free_port()
     web_port = free_port()
     log_path = tmp_path / "dev.log"
 
-    environment = dict(os.environ)
-    environment.update(
-        VADEMECUM_PORT=str(api_port),
-        VADEMECUM_WEB_PORT=str(web_port),
-        VADEMECUM_DATA_DIR=str(tmp_path / "data"),
-    )
+    environment = personal_environment(tmp_path)
+    if entry:
+        (tmp_path / "settings.env").write_text(f"VADEMECUM_PORT={api_port}\nVADEMECUM_WEB_PORT={web_port}\n")
+    else:
+        environment.update(VADEMECUM_PORT=str(api_port), VADEMECUM_WEB_PORT=str(web_port))
 
     with log_path.open("w", encoding="utf-8") as log_file:
         launcher = subprocess.Popen(
-            [BASH, str(DEV_SH)],
+            [BASH, str(DEV_SH), *entry],
             cwd=str(REPO_ROOT),
             env=environment,
             stdout=log_file,
@@ -359,6 +406,23 @@ def test_full_mode_stops_both_servers_when_one_of_them_dies(tmp_path: Path) -> N
             log=log_path,
         )
 
+        # The Vite listener can serve the index while it is still warming up.
+        # Wait for its API proxy on the same deadline as the other startup checks.
+        profile = {}
+
+        def proxy_ready() -> bool:
+            nonlocal profile
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{web_port}/api/health", timeout=5) as reply:
+                    profile = json.load(reply)
+                return True
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
+                return False
+
+        wait_until(proxy_ready, READY_TIMEOUT, describe="the web app reached its local API", log=log_path)
+        assert profile["tenancy"] == "single" and profile["pilot_enabled"] is False
+        assert profile["model_mode"] == "host"
+        assert (tmp_path / "data" / "vademecum.sqlite3").is_file()
         api_pids = listening_pids(api_port)
         web_pids = listening_pids(web_port)
         assert len(api_pids) == 1, f"expected one API listener, got {api_pids}"

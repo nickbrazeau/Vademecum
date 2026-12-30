@@ -1,11 +1,8 @@
-/**
- * The current pilot has a deliberately small desk. Legacy route names remain
- * available for direct/bookmarked compatibility URLs, but they are not part
- * of the active navigation.
- */
+/** A shared address book. Each desk chooses its own navigation. */
 
 import { useCallback, useEffect, useState } from 'react'
 import { inChat } from './host'
+import type { Preferences } from './types'
 
 export type RouteName =
   | 'today'
@@ -20,35 +17,47 @@ export type RouteName =
   | 'arxive'
   | 'sign-in'
 
-/** The resident desk. Director/source administration is a separate surface. */
-export const ROUTES: { name: RouteName; path: string; label: string }[] = [
+/** The personal desk, in the default order from storage/preferences.py. */
+export const PERSONAL_ROUTES: { name: RouteName; path: string; label: string }[] = [
   { name: 'today', path: '/', label: 'Today' },
   { name: 'tutor', path: '/tutor', label: 'Tutor' },
+  { name: 'encyclopedia', path: '/encyclopedia', label: 'Encyclopedia' },
   { name: 'map', path: '/map', label: 'Improvement Map' },
   { name: 'arxive', path: '/arxive', label: 'ArXive' },
+  { name: 'podcasts', path: '/podcasts', label: 'Podcast' },
+  { name: 'notes', path: '/notes', label: 'Notes' },
+  { name: 'experimental', path: '/experimental', label: 'Experimental' },
+  { name: 'foundation', path: '/foundation', label: 'Foundation' },
   { name: 'settings', path: '/settings', label: 'Settings' }
 ]
+
+/** The resident desk never uses the owner's tab preferences. */
+export const ROUTES = PERSONAL_ROUTES.filter(({ name }) =>
+  ['today', 'tutor', 'map', 'arxive', 'settings'].includes(name)
+)
+
+/** Hidden personal tabs remain reachable by bookmark. Keep a way back even if preferences fail. */
+export function personalRoutes(preferences?: Preferences) {
+  if (!preferences?.tabs.length) return PERSONAL_ROUTES
+  const { order, visible_tabs } = preferences
+  const middle = PERSONAL_ROUTES.filter(({ name }) =>
+    name !== 'today' && name !== 'settings' && visible_tabs.includes(name)
+  )
+  const rank = (name: string) => order.includes(name) ? order.indexOf(name) : order.length
+  middle.sort((a, b) => rank(a.name) - rank(b.name))
+  return [PERSONAL_ROUTES[0]!, ...middle, PERSONAL_ROUTES[PERSONAL_ROUTES.length - 1]!]
+}
 
 /** Someone's own sign-in on the hosted desk. It is reached beside Sign out and from Settings, not from the navigation. */
 export const SIGN_IN = { name: 'sign-in', path: '/sign-in', label: 'Your sign-in' } as const
 
-const LEGACY_ROUTES: { name: RouteName; path: string; label: string }[] = [
-  { name: 'encyclopedia', path: '/encyclopedia', label: 'Encyclopedia' },
-  { name: 'podcasts', path: '/podcasts', label: 'Podcast' },
-  { name: 'notes', path: '/notes', label: 'Notes' },
-  { name: 'experimental', path: '/experimental', label: 'Experimental' },
-  { name: 'foundation', path: '/foundation', label: 'Foundation' }
-]
-
-const ALL_ROUTES = [...ROUTES, SIGN_IN, ...LEGACY_ROUTES]
+const ALL_ROUTES = [...PERSONAL_ROUTES, SIGN_IN]
 
 /**
  * Old addresses still land somewhere correct: Piles became Sources, and Sources and
  * Construction became Foundation (feedback of 10 October).
  */
 export const ALIASES: Record<string, RouteName> = {
-  // Retired desk URLs remain readable for migration and bookmarked links, but
-  // no longer appear as navigation headers.
   '/piles': 'foundation',
   '/sources': 'foundation',
   '/construction': 'foundation',

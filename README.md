@@ -1,13 +1,39 @@
 # Vademecum
 
-*Vade mecum* means “go with me”. Residents bring their own learning questions. For each one
-their assistant reads the program's library, looks up current guidance and builds a study bundle.
+*Vade mecum* means “go with me”. You can study on your own Mac or take part in a training program.
+Both workflows are supported in this checkout.
 
-Vademecum is a study service for the residents of a training program, planned for about 150
-residents at several sites. It is a learning tool and not clinical decision support. Details of
+| Choose | Where to start | What you work with |
+| --- | --- | --- |
+| **Personal** | Run `./scripts/dev.sh --personal` and open the local address it prints, normally <http://127.0.0.1:5173>. | Your own source files, notebooks, encyclopedia, questions, flashcards and podcasts. [Personal setup](#personal-study-on-a-mac) |
+| **Program** | Sign in at the address your program provides. To try both roles with temporary data, run `./scripts/dev.sh --pilot`. | Residents flag gaps and study their own bundles. Directors manage the program's teaching library. [Program setup](#use-it-for-a-program) |
+
+The server determines which desk you see. Your personal records and program records stay separate.
+Joining a program leaves your personal workspace in place. See [ADR 0055](docs/adr/0055-personal-and-program-workspaces.md).
+
+The program service is planned for about 150 residents at several sites.
+Vademecum is a learning tool and not clinical decision support. Details of
 patients do not belong in it.
 
-## How it works
+## Personal study on a Mac
+
+Use `./scripts/install.sh` to set up the original Mac app and connect your assistant.
+For a checkout, use `./scripts/dev.sh --personal` with Python 3.12 or newer, Node and npm.
+It opens your configured personal records and keeps them between sessions. No program invitation is required.
+The default records folder is `~/Library/Application Support/Vademecum`.
+
+1. Add your study materials in **Foundation** or put them in the confidence folders under
+   `~/Documents/Vademecum/piles`. Confidence describes how you rate the material.
+2. Preview the excerpts and agree to a build. Browse the cited pages in **Encyclopedia**,
+   practise board questions and flashcards in **Tutor**, or listen in **Podcast**.
+3. Keep your own notebooks in **Notes** and review your gaps on the **Improvement Map**.
+   **Settings → Tabs** lets you choose which sections appear and in what order.
+
+Your assistant works through its own account. Material returned by tools becomes part of your
+conversation. The [Mac tutorials](docs/tutorials/01-install.md) and
+[technical overview](docs/technical-overview.md#the-personal-mac-workspace) cover setup and storage.
+
+## How a program works
 
 1. A resident flags a question. Saving it requests a study bundle.
 2. The resident's own assistant, Claude or ChatGPT, reads up to 20 passages from the program's
@@ -37,9 +63,9 @@ browse the library. They can download or delete their own records themselves.
 Vademecum has no language model and holds no key to one. What an assistant reads here becomes part
 of the resident's conversation with it.
 
-## What is not done
+## What remains before a program rollout
 
-Everything above is built and tested with invented residents. No real resident uses it yet.
+The program workflow has been tested with invented residents. No real resident uses it yet.
 
 - No institution has approved the hosting, the privacy terms or the way people sign in. There is
   no Duke sign-in. People get in with an invitation code and a passphrase.
@@ -119,18 +145,6 @@ bank needs a session. A tab I opened on Tuesday has no idea what I got wrong on 
 The hosted service is made for those minutes. A question on rounds is written down once and not
 lost in a tab. Its bundle can be read, or heard as a podcast, when there is time. The resident
 decides when the question is answered and can look back at it later.
-
-## The personal edition of October 2026
-
-Before the hosted service, Vademecum was a workspace for one person on their own Mac. That edition
-is still in this repository and still runs, but it [is being retired](docs/retirement.md). The
-[project website](https://nicholasbrazeau.com/Vademecum/) and the
-[tutorials](docs/tutorials/01-install.md) describe it and not the hosted service.
-
-`./scripts/install.sh` installs it. It needs macOS 14 or later and Python 3.12 or later. Its model
-is the owner's own Codex or Claude app, and it holds no API key. Its records stay in
-`~/Library/Application Support/Vademecum`, apart from those of the hosted service. The
-[technical overview](docs/technical-overview.md#the-personal-mac-workspace) has the other commands.
 
 ## License
 

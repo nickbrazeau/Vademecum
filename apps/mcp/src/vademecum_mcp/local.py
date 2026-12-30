@@ -41,12 +41,23 @@ CLAUDE_CONFIG = Path.home() / "Library" / "Application Support" / "Claude" / "cl
 # --- the API beside the server --------------------------------------------------------
 
 
+class WorkspaceMismatch(RuntimeError):
+    """A listener already owns the port but cannot serve the personal desk."""
+
+
 async def api_answering(api: ApiClient) -> bool:
     try:
-        await api.get("/api/health")
-        return True
-    except ApiError:
-        return False
+        profile = await api.probe()
+    except ApiError as exc:
+        if exc.status == 0 and exc.code == "unreachable":
+            return False
+        raise WorkspaceMismatch("The configured port did not answer as a personal workspace.") from exc
+    if not (
+        isinstance(profile, dict) and profile.get("status") == "ok"
+        and profile.get("tenancy") == "single" and profile.get("pilot_enabled") is False
+    ):
+        raise WorkspaceMismatch("A different service is using the personal workspace port.")
+    return True
 
 
 def start_api(log_path: Path, env: dict[str, str] | None = None) -> subprocess.Popen[bytes]:
@@ -86,8 +97,12 @@ async def ensure_api(
         return None
     child = start()
     for _ in range(attempts):
-        if await api_answering(api):
-            return child
+        try:
+            if await api_answering(api):
+                return child
+        except WorkspaceMismatch:
+            stop_child(child)
+            raise
         exited = getattr(child, "poll", lambda: None)()
         if exited is not None:
             raise RuntimeError("the API stopped while starting; see its log in the data directory")

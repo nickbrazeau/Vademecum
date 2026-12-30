@@ -135,6 +135,24 @@ h4 {
   border-radius: 22%;
 }
 
+.personal .header-row,
+.personal .nav {
+  flex-wrap: wrap;
+}
+.personal-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.025em;
+}
+.personal .nav a {
+  padding-inline: 0.6rem;
+}
+@media (max-width: 34rem) {
+  .personal .brand { width: 100%; }
+  .personal .header-row .add-source-button { margin: 0; }
+}
+
 .nav {
   display: flex;
   gap: 0.25rem;
@@ -1246,6 +1264,38 @@ details.card-details[open] > summary {
 .tab-option {
   display: block;
   margin: 0.375rem 0;
+}
+.tab-picker {
+  min-width: 0;
+  border: 0;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+.tab-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--tap);
+  border-bottom: 1px solid var(--line);
+}
+.tab-row .switch-row {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-bottom: 0;
+}
+.tab-move {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.tab-move .button {
+  min-height: var(--tap);
+  min-width: var(--tap);
+}
+.tab-fixed {
+  display: flex;
+  flex-direction: column;
+  padding: 0.4rem 0;
 }
 
 /* The Case Series hub (ADR 0022). */

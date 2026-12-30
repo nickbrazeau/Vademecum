@@ -36,7 +36,7 @@ The launcher checks the local Python environment, builds the desk and starts the
 
 No assistant is connected to the practice session, so only the sample flag has a bundle. Building one for another flag, and the second assistant's review of new material, need an assistant signed in to a staging instance.
 
-The demo has no live PubMed access, so the resident's desk shows nothing about literature. It uses the real invitation store, two application servers, the real database migrations and the same browser assets as the hosted desk. It never uses your configured records directory. The original `./scripts/dev.sh` still runs the compatibility workspace.
+The demo has no live PubMed access, so the resident's desk shows nothing about literature. It uses the real invitation store, two application servers, the real database migrations and the same browser assets as the hosted desk. It never uses your configured records directory. For the separate [personal Mac workspace](adr/0055-personal-and-program-workspaces.md), use `./scripts/dev.sh --personal`. That workspace keeps your records between runs.
 
 The **See what other learners are reviewing** panel is optional. The demo turns it on. A hosted server leaves it off until `./scripts/host.sh setting topics on` is run. Elsewhere set `VADEMECUM_REVIEW_TOPICS_ENABLED=true`. Try its labelled fictional example in the demo. A resident can choose one broad topic after recording a review. The [weekly release policy](adr/0043-director-library-and-review-topics.md) keeps participation in one process, discards it on restart and withholds small groups. Assess disclosure risk and obtain program approval before using the panel with real residents.
 

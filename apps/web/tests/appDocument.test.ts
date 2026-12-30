@@ -112,19 +112,25 @@ describe.skipIf(!existsSync(DOCUMENT))('the in-chat document', () => {
     expect(document.body.textContent).toContain('Educational only')
     // No Model section inside a conversation, and nothing but app_request was called.
     const nav = [...document.querySelectorAll('nav a')].map((a) => a.textContent)
-    expect(nav).toEqual(['Today', 'Tutor', 'Improvement Map', 'ArXive', 'Settings'])
+    expect(nav).toEqual(['Today', 'Tutor', 'Encyclopedia', 'Improvement Map', 'ArXive', 'Podcast', 'Notes', 'Experimental', 'Foundation', 'Settings'])
+    expect(requested.map(call => call.path)).toContain('/api/preferences')
+    expect(requested.map(call => call.path)).not.toContain('/api/pilot/access')
     for (const call of requested) expect(call.path.startsWith('/api/')).toBe(true)
     expect(new Set(tools)).toEqual(new Set(['app_request']))
 
-    // The Tutor is an active resident view and becomes the current tab.
-    window.dispatchEvent(
+    // A later tool result can open flashcards even when the personal Tutor is already mounted.
+    const show = (view: string) => window.dispatchEvent(
       new MessageEvent('message', {
-        data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { app: 'vademecum', view: 'tutor' } } },
+        data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { app: 'vademecum', view } } },
         source: window.parent
       })
     )
-    expect([...document.querySelectorAll('nav a')].map((a) => a.textContent)).toEqual(['Today', 'Tutor', 'Improvement Map', 'ArXive', 'Settings'])
+    show('tutor')
     await vi.waitFor(() => expect(document.querySelector('nav a[aria-current="page"]')?.textContent).toBe('Tutor'))
+    show('flashcards')
+    await vi.waitFor(() => expect(requested.some(call => call.path.startsWith('/api/flashcards/next'))).toBe(true))
+    expect([...document.querySelectorAll('nav a')].map((a) => a.textContent)).toEqual(nav)
+    expect(fetchMock).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })
 

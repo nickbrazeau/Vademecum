@@ -1,4 +1,11 @@
-# How the personal product will be taken out
+# Personal workspace retirement plan withdrawn
+
+On 30 December 2026 [ADR 0055](adr/0055-personal-and-program-workspaces.md) retained both
+personal study and the resident/director service. Keep the personal code and records.
+See [personal setup](../README.md#personal-study-on-a-mac) for current instructions.
+
+<details>
+<summary>Archived proposal from 26 December 2026. All steps below have been withdrawn.</summary>
 
 **This is a plan for later, written on 26 December 2026. Nothing has been deleted, and nothing here starts the work.**
 
@@ -195,3 +202,5 @@ table with the code says which. The hosted machine changes only when the operato
 - The copy on Cloudflare and its exchange with the Mac, and the export and backup of a personal workspace
 
 All of it remains in git under the tag.
+
+</details>

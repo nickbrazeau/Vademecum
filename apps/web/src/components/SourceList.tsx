@@ -9,6 +9,7 @@
 
 import { useState } from 'react'
 import { ApiError, api, asApiError } from '../lib/api'
+import { inChat } from '../lib/host'
 import { byteLabel } from '../lib/format'
 import { TIERS, TIER_LABEL } from '../lib/types'
 import type { Source, SourceStatus, Tier } from '../lib/types'
@@ -100,14 +101,14 @@ function SourceRow({ source, onChanged }: { source: Source; onChanged: () => voi
         >
           {source.excluded ? 'Include again' : 'Exclude'}
         </button>
-        <button
+        {!inChat() && <button
           type="button"
           className="button ghost small"
           disabled={busy}
           onClick={() => void act(() => api.deleteSource(source.id))}
         >
           Delete
-        </button>
+        </button>}
       </div>
 
       {failure ? (

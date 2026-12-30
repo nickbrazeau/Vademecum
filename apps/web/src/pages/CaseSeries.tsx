@@ -8,6 +8,7 @@
 import { useState } from 'react'
 import { TransmissionDisclosure } from '../components/TransmissionDisclosure'
 import { ApiError, api, asApiError } from '../lib/api'
+import { inChat } from '../lib/host'
 import { momentLabel } from '../lib/format'
 import type { CaseSettings } from '../lib/types'
 import { useLoad } from '../lib/useLoad'
@@ -111,7 +112,7 @@ function AddFeed({ disabled, onAdded }: { disabled: boolean; onAdded: () => void
   )
 }
 
-export function HubSettings({ onChanged }: { onChanged: () => void }) {
+export function HubSettings({ onChanged, personal = false }: { onChanged: () => void; personal?: boolean }) {
   const { result, reload } = useLoad(() => api.caseSettings(), [])
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<ApiError | null>(null)
@@ -150,7 +151,9 @@ export function HubSettings({ onChanged }: { onChanged: () => void }) {
     return (
       <section className="card" aria-labelledby="case-preferences-heading">
         <h2 id="case-preferences-heading">Case series</h2>
-        <p className="muted small">Choose the series you want included when your program provides cases.</p>
+        <p className="muted small">{personal
+          ? 'Choose which case series you want to see from your source computer.'
+          : 'Choose the series you want included when your program provides cases.'}</p>
         <fieldset className="case-series-picker">
           <legend>Case series to include</legend>
           {settings.catalogue.filter((entry) => !entry.custom).map((entry) => (
@@ -229,7 +232,7 @@ export function HubSettings({ onChanged }: { onChanged: () => void }) {
               disabled={busy}
               onChange={(on) => setChosen({ ...series, [entry.id]: on })}
             />
-            {entry.custom ? (
+            {entry.custom && !inChat() ? (
               <button type="button" className="button ghost small" disabled={busy} onClick={() => void act(() => api.removeFeed(entry.id))}>
                 Remove
               </button>
@@ -237,7 +240,7 @@ export function HubSettings({ onChanged }: { onChanged: () => void }) {
           </div>
         ))}
       </fieldset>
-      <AddFeed disabled={busy} onAdded={() => void act(async () => undefined)} />
+      {!inChat() && <AddFeed disabled={busy} onAdded={() => void act(async () => undefined)} />}
       <label htmlFor="case-hours">Hours between refreshes</label>
       <input
         id="case-hours"

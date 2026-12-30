@@ -445,14 +445,15 @@ settings than these. The others belong to the personal product, and the hosted s
 
 ## The personal Mac workspace
 
-This repository also holds an earlier product, a workspace for one person on their own Mac. It is being retired, and the
-[plan](retirement.md) says how. [Decision records](adr/) 0001 to 0039 describe it. Until it is gone it still runs. It
-needs macOS 14 or later, Python 3.12 or newer, and Node to build its web pages.
+Vademecum also supports independent study on one person's Mac.
+[ADR 0055](adr/0055-personal-and-program-workspaces.md) keeps that workspace separate from a program.
+The original [decision records](adr/) 0001 to 0039 describe it. It needs macOS 14 or later,
+Python 3.12 or newer, and Node to build its web pages.
 
 | To | Run |
 | --- | --- |
 | Install it and connect the Codex or Claude app | `./scripts/install.sh`, then open <http://127.0.0.1:8765> |
-| Run it from a checkout | `./scripts/dev.sh`, then open <http://127.0.0.1:5173> |
+| Run it from a checkout | `./scripts/dev.sh --personal`, then open the printed address, normally <http://127.0.0.1:5173> |
 | Connect an assistant again, or change the folder it reads | `./scripts/mcp.sh setup codex`, `setup claude` or `setup folder` |
 
 Its records are in `~/Library/Application Support/Vademecum`. It reads files from the folders `highconfidence`,

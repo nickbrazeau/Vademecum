@@ -1,13 +1,7 @@
-/**
- * Where the owner's writing actually lives, and what leaves this Mac.
- *
- * This copy used to say no learning content was ever sent. That stopped being
- * true when building material and grading answers landed, and a privacy note
- * that is out of date is worse than none. The claim is now the narrower, true
- * one: transmission happens only on a button press, and each button names
- * exactly what it will send before it sends it.
- */
-export function PrivacyNote() {
+/** Disclosures for the owner's personal workspace and its configured assistant. */
+import type { ModelMode } from '../lib/types'
+
+export function PrivacyNote({ model = 'codex' }: { model?: ModelMode }) {
   return (
     <section className="privacy" aria-labelledby="privacy-heading">
       <h2 id="privacy-heading">Where this is stored</h2>
@@ -25,7 +19,8 @@ export function PrivacyNote() {
           <ul>
             <li>
               <strong>Build learning material</strong> sends the selected source excerpts you are
-              shown first, with filenames, confidence labels and locations, to OpenAI through Codex.
+              shown first, with filenames, confidence labels and locations,{' '}
+              {model === 'host' ? 'to your connected assistant' : model === 'claude' ? 'to Claude through Claude Code' : 'to OpenAI through Codex'}.
               Follow-up evidence checks send generated claims and context with retrieved abstracts;
               question checks send the question, reference answer and rubric with selected passages
               and abstracts.
@@ -35,9 +30,11 @@ export function PrivacyNote() {
               rubric, and the answer you typed.
             </li>
           </ul>
-          Codex holds your ChatGPT sign-in and makes the request, so <strong>no API key is used</strong>.
-          Checking sign-in and plan usage also goes through Codex, which contacts OpenAI to answer
-          it.
+          {model === 'codex' && <>Checking sign-in and plan usage also goes through Codex, which contacts OpenAI to answer it. </>}
+          Your assistant uses your account and <strong>no API key is used</strong> by Vademecum.
+          Tool results become part of your conversation under your assistant’s terms. Deleting a workspace
+          leaves that conversation in place.
+          {model !== 'host' && <> If you enable scheduled builds, they run under your standing consent until you turn them off.</>}
         </dd>
 
         <dt>Sent to PubMed</dt>

@@ -10,6 +10,7 @@ import type { MouseEvent } from 'react'
 import { PaperLink } from '../components/PaperLink'
 import { Unavailable } from '../components/Unavailable'
 import { API_ROOT, ApiError, api, asApiError } from '../lib/api'
+import { inChat } from '../lib/host'
 import { byteLabel, momentLabel } from '../lib/format'
 import type { RouteName } from '../lib/router'
 import { canSpeak, speak } from '../lib/speech'
@@ -148,7 +149,7 @@ function Script({ episode, speed, onFinished }: { episode: PodcastEpisode; speed
           </ul>
         </>
       ) : null}
-      {canSpeak() && episode.script.length > 0 && !episode.has_audio ? (
+      {!inChat() && canSpeak() && episode.script.length > 0 && !episode.has_audio ? (
         <div className="actions">
           <button type="button" className="button" onClick={readAloud}>
             {reading ? 'Stop reading' : 'Read aloud in this browser'}
@@ -235,12 +236,14 @@ function EpisodeCard({
       {episode.archived && !episode.has_audio ? (
         <p className="muted small">Listened to. The audio was deleted to save space; the script, take-homes and sources stay.</p>
       ) : null}
-      {episode.has_audio ? (
+      {inChat() ? (
+        episode.script.length > 0 && <p className="muted small">Read the script here or open Podcast in your browser to listen.</p>
+      ) : episode.has_audio ? (
         <Player episode={episode} speed={speed} onEnded={finished} />
       ) : episode.status === 'scripted' && !episode.archived && !episode.audio_elsewhere ? (
         <p className="muted small">Source is voicing this in natural voices; the player appears here when it is ready.</p>
       ) : null}
-      {episode.has_audio || (canSpeak() && episode.script.length > 0) ? <SpeedPicker speed={speed} onSpeed={onSpeed} /> : null}
+      {!inChat() && (episode.has_audio || (canSpeak() && episode.script.length > 0)) ? <SpeedPicker speed={speed} onSpeed={onSpeed} /> : null}
       {episode.script.length > 0 ? <Script episode={episode} speed={speed} onFinished={finished} /> : null}
       {episode.sources.length > 0 ? (
         <details className="support-details">
@@ -288,14 +291,16 @@ function EpisodeCard({
             Write it again
           </button>
         ) : null}
-        {episode.script.length > 0 ? (
+        {!inChat() && episode.script.length > 0 ? (
           <button type="button" className="button small" disabled={busy} onClick={() => void act(() => api.markPodcastListened(episode.id, !episode.archived))}>
             {episode.archived ? 'Back to episodes' : 'Mark listened'}
           </button>
         ) : null}
-        <button type="button" className="button ghost small" disabled={busy} onClick={() => void act(() => api.deletePodcast(episode.id))}>
-          Remove
-        </button>
+        {!inChat() && (
+          <button type="button" className="button ghost small" disabled={busy} onClick={() => void act(() => api.deletePodcast(episode.id))}>
+            Remove
+          </button>
+        )}
       </div>
       {failure ? (
         <p className="failure" role="alert">

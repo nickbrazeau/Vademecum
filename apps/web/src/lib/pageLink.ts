@@ -5,10 +5,13 @@
  * (`/encyclopedia?page=<id>`) so a reload or a shared link opens it too.
  */
 
+import { inChat } from './host'
+
 let pending: string | null = null
 
 export function openPageLater(entryId: string): void {
   pending = entryId
+  if (inChat()) return
   try {
     window.history.pushState(null, '', `/encyclopedia?page=${encodeURIComponent(entryId)}`)
   } catch {
@@ -50,6 +53,7 @@ export function tutorHref(mode: TutorFocus['mode'], entryId: string): string {
 
 export function openTutorLater(focus: TutorFocus): void {
   pendingTutor = focus
+  if (inChat()) return
   try {
     window.history.pushState(null, '', tutorHref(focus.mode, focus.entryId))
   } catch {
@@ -62,6 +66,7 @@ let pendingFlashcards = false
 /** The Tutor opened on its flashcards (feedback of 16 October). */
 export function openFlashcardsLater(): void {
   pendingFlashcards = true
+  if (inChat()) return
   try {
     window.history.pushState(null, '', '/tutor?mode=flashcards')
   } catch {

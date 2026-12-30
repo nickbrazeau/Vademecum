@@ -976,7 +976,10 @@ def create_app(
         """Private content is never cacheable, by any layer."""
         # The API can restart independently of the gateway. A pilot request
         # must never fall through to a local, implicit owner after a restart.
-        if not resolved.pilot_enabled and request.headers.get("x-vademecum-profile") == "hosted-pilot":
+        profile = request.headers.get("x-vademecum-profile")
+        if (profile == "hosted-pilot" and not resolved.pilot_enabled) or (
+            profile == "personal" and (resolved.pilot_enabled or resolved.tenancy != "single")
+        ):
             response = Response(status_code=503)
         else:
             response = await call_next(request)

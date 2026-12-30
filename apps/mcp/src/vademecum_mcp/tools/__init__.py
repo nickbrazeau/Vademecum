@@ -43,7 +43,7 @@ def register(mcp: MCPServer, api: ApiClient, settings: McpSettings | None = None
     dashboard.register(mcp, api, settings)
     app.register(mcp, api)
     gaps.register(mcp, api)
-    learning.register(mcp, api)
+    learning.register(mcp, api, shared_search=settings is not None and settings.tenancy == "multi")
     build.register(mcp, api)
     tutor.register(mcp, api)
     encyclopedia.register(mcp, api)

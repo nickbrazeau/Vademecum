@@ -2,13 +2,15 @@
 
 ## Product intent
 
-Vademecum is a server-hosted, multi-site clinical-learning service for
+Maintain both workflows ([ADR 0055](docs/adr/0055-personal-and-program-workspaces.md)).
+Personal study uses the original single-owner Mac workspace and its own source material.
+The program uses a server-hosted, multi-site clinical-learning service for
 approximately 150 residents. Each resident owns a learning plan, explicitly flags gaps, and
 keeps their own outcomes and board-score history. Each site has a director-only repository
 of licensed or institution-owned teaching text. For each open flag the resident's own assistant
-builds a study bundle from that library and from current guidance. The old personal Mac
-workspace remains a compatibility path during migration; it is no longer the product direction
-(ADR 0041).
+builds a study bundle from that library and from current guidance. Keep the records, permissions
+and assistant instructions separate. Select the desk from the service profile and, for the program,
+the enrolled role. Never offer a browser switch that could bypass either check.
 
 ## Hosted pilot (ADRs 0041 to 0054)
 
@@ -75,7 +77,7 @@ in the resident's folder and plays only in their browser. Correct a spoken word 
 [ADR 0054](docs/adr/0054-managed-linux.md) targets a restricted, institution-managed
 Linux VM for routine hosting. Build the offline handoff with `python -m scripts.managed`
 ([guide](docs/managed-linux.md)). Leave accounts, VM policy, ingress and schedules to IT.
-The Mac is for testing only. [ADR 0047](docs/adr/0047-hosted-in-a-virtual-machine-behind-a-tunnel.md)
+For program hosting the Mac is for testing only. [ADR 0047](docs/adr/0047-hosted-in-a-virtual-machine-behind-a-tunnel.md)
 and `./scripts/host.sh` ([guide](docs/hosting.md)) describe that test VM. Keep both behind
 an approved tunnel, never on Cloudflare. Keep the machine without
 shared folders, open ports or a route to the Mac and its network. Vademecum's account in it
@@ -311,13 +313,13 @@ Ready for residents only when all of the following are true:
 - Verify every change with the smallest relevant tests, then the full suite before handoff.
 - Update this file and the README whenever an architectural assumption changes.
 
-## The personal Mac workspace, until it is retired
+## The personal Mac workspace
 
-Everything below applies only to the compatibility workspace of October 2026 (ADRs 0001 to 0039). It is
-being retired in slices: individual encyclopedias, durable generated board-question and flashcard
-banks, automatic gap discovery and Socratic tutoring are not part of the hosted service. Their
-historical records stay intact until a migration/export path and deletion change are tested
-(ADR 0041). Nothing here widens what the hosted service may do.
+Use `./scripts/dev.sh --personal` for a single owner with a dedicated personal directory.
+Preserve the original source folder, encyclopedia, notes, saved practice, podcasts and tab choices
+(ADRs 0001 to 0039). Keep experimental Socratic tutoring and personal builds out of the program.
+Verify changes with both a temporary personal workspace and the two enrolled program roles.
+Never run a test against someone's installed data. The old retirement plan is withdrawn.
 
 ### Consent and what is sent there
 

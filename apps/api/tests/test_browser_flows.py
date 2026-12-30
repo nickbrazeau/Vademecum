@@ -130,7 +130,7 @@ def served(tmp_path):
     data_dir = tmp_path / "browser-data"
     settings = Settings(
         data_dir=data_dir, host="127.0.0.1", port=port, web_port=port,
-        literature_enabled=True,
+        literature_enabled=True, sources_dir=tmp_path / "personal-sources", cases_enabled=False,
     )
     turns = ScriptedTurns(
         synthesis=[SYNTHESIS], evidence=[EVIDENCE], assessment=[ASSESSMENT]
@@ -438,7 +438,12 @@ def test_shell_alias_and_private_storage_policy(served, page):
     page.goto(served.base + "/piles", wait_until="networkidle")
     expect(page.get_by_role("heading", name="An empty pile", exact=True)).to_be_visible()
     navigation = page.get_by_role("navigation", name="Sections")
-    expect(navigation.get_by_role("link")).to_have_text(["Today", "Tutor", "Improvement Map", "ArXive", "Settings"])
+    expect(navigation.get_by_role("link")).to_have_text([
+        "Today", "Tutor", "Encyclopedia", "Improvement Map", "ArXive", "Podcast", "Notes", "Experimental", "Foundation", "Settings",
+    ])
+    expect(navigation.get_by_role("link", name="Foundation")).to_have_attribute("aria-current", "page")
+    expect(page.get_by_text("Personal", exact=True)).to_be_visible()
+    assert not _cut_words(page)
     expect(page.get_by_role("contentinfo")).to_contain_text("not a substitute for clinical judgment")
     _no_overflow(page)
     health = _api_read(page, "/api/health")
@@ -459,6 +464,42 @@ def test_shell_alias_and_private_storage_policy(served, page):
         return found;
     }""")
     assert cached_api == []
+    assert served.turns.calls == [] and served.provider.queries == []
+
+
+def test_personal_settings_keep_the_original_workspace_accessible(served, page):
+    page.goto(served.base + "/settings", wait_until="networkidle")
+    navigation = page.get_by_role("navigation", name="Sections")
+    picker = page.get_by_role("region", name="Tabs")
+    picker.get_by_role("button", name="Move Notes up", exact=True).click()
+    picker.get_by_role("switch", name="Experimental", exact=True).click()
+    picker.get_by_role("button", name="Save", exact=True).click()
+    expect(picker.get_by_text("Saved your tabs.")).to_be_visible()
+    page.reload(wait_until="networkidle")
+    expect(navigation.get_by_role("link")).to_have_text([
+        "Today", "Tutor", "Encyclopedia", "Improvement Map", "ArXive", "Notes", "Podcast", "Foundation", "Settings",
+    ])
+    _no_overflow(page)
+    navigation.get_by_role("link", name="Notes", exact=True).click()
+    page.get_by_role("button", name="New note", exact=True).click()
+    editor = page.locator(".note-editor")
+    editor.get_by_label("Title", exact=True).fill("Review example")
+    editor.get_by_label("Note, in Markdown", exact=True).fill("Example for the personal notebook.")
+    editor.get_by_role("button", name="Save", exact=True).click()
+    expect(editor.get_by_role("button", name="Saved", exact=True)).to_be_visible()
+    page.reload(wait_until="networkidle")
+    expect(page.get_by_text("Review example", exact=True).first).to_be_visible()
+    _no_overflow(page)
+    page.get_by_role("button", name="Add source", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("New pile name").fill("Study")
+    dialog.get_by_label("Paste text (optional)", exact=True).fill("A synthetic study example.")
+    with _response(page, "/api/sources/folder-drop") as filed:
+        dialog.get_by_role("button", name="Add", exact=True).click()
+    assert filed.value.status == 201
+    expect(dialog.get_by_text(re.compile(r"1 filed in piles/"))).to_be_visible()
+    study = served.data_dir.parent / "personal-sources" / "piles" / "mediumconfidence" / "Study"
+    assert [item.read_text().strip() for item in study.glob("*.md")] == ["A synthetic study example."]
     assert served.turns.calls == [] and served.provider.queries == []
 
 

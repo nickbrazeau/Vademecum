@@ -37,6 +37,7 @@ QUERY = r"(\?[A-Za-z0-9_=&%.+-]{0,200})?"
 ALLOWED: tuple[tuple[str, str], ...] = (
     ("GET", r"/api/health"),
     ("GET", r"/api/today"),
+    ("GET", r"/api/arxive"),
     ("GET", r"/api/improvement-map"),
     ("PUT", r"/api/improvement-map/topics/specialty"),
     ("PUT", r"/api/improvement-map/positions"),
@@ -177,8 +178,9 @@ def _open_personal(mcp: MCPServer) -> None:
     )
     async def open_vademecum(
         view: Annotated[
-            Literal["today", "tutor", "sources", "map", "encyclopedia", "flashcards", "podcasts", "construction", "experimental"],
-            Field(description="Which page to open on: today (the cover sheet, with new cases), tutor (board questions and flashcards), sources, map, encyclopedia, flashcards (inside the tutor), podcasts, construction (what is being built and held), or experimental (the Socratic tutor)."),
+            Literal["today", "tutor", "sources", "map", "encyclopedia", "flashcards", "podcasts", "construction", "experimental",
+                    "foundation", "notes", "arxive", "settings"],
+            Field(description="Personal page to open. Foundation covers sources and construction. Flashcards open inside Tutor. Experimental opens the Socratic tutor."),
         ] = "today",
     ) -> dict[str, Any]:
         """Show the Vademecum dashboard inside this conversation, drawn by the

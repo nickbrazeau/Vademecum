@@ -78,6 +78,7 @@ const EMPTY_TIERS = [
 ]
 
 const OTHER_ROUTES: Record<string, unknown> = {
+  '/api/health': { status: 'ok', tenancy: 'single', pilot_enabled: false, model_mode: 'codex' },
   '/api/today': {
     curated: { articles: [], source_configured: false, message: 'Nothing here yet.' },
     recall: { card: null, unit: null },
@@ -509,6 +510,7 @@ describe('the shell', () => {
     await user.click(await screen.findByRole('link', { name: 'Settings' }))
     expect(window.location.pathname).toBe('/settings')
     expect(await screen.findByRole('heading', { name: /literature settings/i })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Model connection' })).toBeVisible()
   })
 })
 

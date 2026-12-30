@@ -3,6 +3,9 @@
 **Status:** Accepted  
 **Date:** 2026-12-21
 
+**Amended 30 December 2026.** [ADR 0055](0055-personal-and-program-workspaces.md) withdraws the
+decision to retire the personal workspace. The restrictions on the program service still apply.
+
 ## Decision
 
 The first hosted release is a multi-site learning service for approximately 150

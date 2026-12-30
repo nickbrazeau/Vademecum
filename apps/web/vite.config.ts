@@ -7,7 +7,9 @@ const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.u
 
 // The API this talks to is the local backend and nothing else. There is no
 // other origin in the configuration, in development or in a build.
-const LOCAL_API = 'http://127.0.0.1:8765'
+const port = Number(process.env.VADEMECUM_PORT ?? 8765)
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('VADEMECUM_PORT must be a valid port')
+const LOCAL_API = `http://127.0.0.1:${port}`
 
 export default defineConfig({
   plugins: [react()],
@@ -16,7 +18,11 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      '/api': { target: LOCAL_API, changeOrigin: false }
+      '/api': {
+        target: LOCAL_API,
+        changeOrigin: false,
+        headers: process.env.VDM_PERSONAL_DESK === '1' ? { 'X-Vademecum-Profile': 'personal' } : {}
+      }
     }
   },
   build: {

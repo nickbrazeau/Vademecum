@@ -52,8 +52,9 @@ async def test_open_vademecum_is_drawn_by_the_app(mcp_client: Client) -> None:
     assert tool.annotations.read_only_hint is True
     result = await call(mcp_client, "open_vademecum", {})
     assert result["app"] == "vademecum" and result["view"] == "today"
-    assert (await call(mcp_client, "open_vademecum", {"view": "map"}))["view"] == "map"
-    assert (await mcp_client.call_tool("open_vademecum", {"view": "settings"})).is_error
+    for view in ("map", "settings", "notes", "arxive", "foundation", "sources", "construction", "flashcards"):
+        assert (await call(mcp_client, "open_vademecum", {"view": view}))["view"] == view
+    assert (await mcp_client.call_tool("open_vademecum", {"view": "director"})).is_error
     assert "Call this first" in tool.description
 
 
@@ -75,6 +76,9 @@ async def test_app_request_reaches_the_dashboard_routes_and_only_those(mcp_clien
     today = await call(mcp_client, "app_request", {"method": "GET", "path": "/api/today"})
     assert today["ok"] is True and today["status"] == 200
     assert "recall" in today["body"]
+
+    for path in ("/api/arxive", "/api/preferences", "/api/notes"):
+        assert (await call(mcp_client, "app_request", {"method": "GET", "path": path}))["ok"]
 
     sources = await call(mcp_client, "app_request", {"method": "GET", "path": f"/api/piles/{pile['id']}/sources"})
     assert sources["ok"] and sources["body"][0]["display_name"] == "Lecture.md"

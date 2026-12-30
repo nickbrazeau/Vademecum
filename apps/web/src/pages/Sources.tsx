@@ -15,6 +15,7 @@ import { SourceList } from '../components/SourceList'
 import { UploadPanel } from '../components/UploadPanel'
 import { Unavailable } from '../components/Unavailable'
 import { ApiError, api, asApiError } from '../lib/api'
+import { inChat } from '../lib/host'
 import { clearDraft, itemDraftKey, loadDraft, saveDraft } from '../lib/drafts'
 import {
   MAX_ITEM_BODY_LENGTH,
@@ -203,16 +204,16 @@ function ItemPanel({ pile, onChanged }: { pile: Pile; onChanged: () => void }) {
                 <span className="title">{item.title}</span>
                 {item.source ? <span className="muted small"> · {item.source}</span> : null}
                 {item.body ? <p className="muted small body">{item.body}</p> : null}
-                <button type="button" className="button small" disabled={saving} onClick={() => void convert(item)}>
-                  Use as source
-                </button>
-                <button
-                  type="button"
-                  className="button ghost small"
-                  onClick={() => void remove(item.id)}
-                >
-                  Delete
-                </button>
+                {!inChat() && (
+                  <>
+                    <button type="button" className="button small" disabled={saving} onClick={() => void convert(item)}>
+                      Use as source
+                    </button>
+                    <button type="button" className="button ghost small" onClick={() => void remove(item.id)}>
+                      Delete
+                    </button>
+                  </>
+                )}
               </li>
             ))}
           </ul>
@@ -267,11 +268,13 @@ function PilePanel({ pile, onChanged }: { pile: Pile; onChanged: () => void }) {
 
   return (
     <div className="pile-panel">
-      <div className="actions pile-panel-head">
-        <button type="button" className="button ghost small" onClick={() => void removePile()}>
-          Delete this pile
-        </button>
-      </div>
+      {!inChat() && (
+        <div className="actions pile-panel-head">
+          <button type="button" className="button ghost small" onClick={() => void removePile()}>
+            Delete this pile
+          </button>
+        </div>
+      )}
       <UploadPanel pileId={pile.id} defaultConfidence={pile.tier} onUploaded={refresh} />
 
       <h4>Files in this pile</h4>

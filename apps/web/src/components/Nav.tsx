@@ -7,7 +7,7 @@ export function Nav({
 }: {
   route: RouteName
   onNavigate: (name: RouteName) => void
-  /** Behind the gateway the owner's Model page is not offered (ADR 0011). */
+  /** Only the personal desk supplies a custom order. */
   routes?: typeof ROUTES
 }) {
   return (

@@ -1,5 +1,5 @@
 /**
- * The shell: three sections, one keystroke to capture, and honest states when
+ * The personal shell, one keystroke to capture, and honest states when
  * the backend is not answering.
  */
 
@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App, isQuickFlagShortcut } from '../src/App'
 import { Unavailable } from '../src/components/Unavailable'
 import { ApiError } from '../src/lib/api'
-import { markInChat, resetHost } from '../src/lib/host'
+import { detectHost, markInChat, resetHost } from '../src/lib/host'
 
 const EMPTY_SHEET = {
   curated: {
@@ -29,6 +29,7 @@ const EMPTY_SHEET = {
 }
 
 const ROUTED: Record<string, unknown> = {
+  '/api/health': { status: 'ok', tenancy: 'single', pilot_enabled: false, model_mode: 'host' },
   '/api/today': EMPTY_SHEET,
   '/api/piles': [],
   '/api/flags': [],
@@ -85,15 +86,38 @@ describe('the quick-flag shortcut', () => {
 })
 
 describe('the shell', () => {
-  it('shows the resident navigation', async () => {
+  it.each(['sources', 'construction', 'flashcards', 'settings'])('opens a personal %s request in chat without browser controls', async view => {
+    markInChat()
+    const calls: string[] = []
+    const callTool = vi.fn(async (_name: string, { path }: { path: string }) => {
+      calls.push(path)
+      const body = path === '/api/health' ? { tenancy: 'single', model_mode: 'codex', pilot_enabled: false } : ROUTED[path] ?? {}
+      return { structuredContent: { ok: true, status: 200, body } }
+    })
+    vi.stubGlobal('openai', { callTool, toolOutput: { view } })
+    await detectHost()
+    render(<App />)
+    if (view === 'flashcards') {
+      await waitFor(() => expect(calls.some(path => path.startsWith('/api/flashcards/next'))).toBe(true))
+    } else if (view === 'settings') {
+      expect(await screen.findByText('Where your data lives')).toBeInTheDocument()
+    } else {
+      expect(await screen.findByRole('heading', { name: 'Foundation' })).toBeInTheDocument()
+    }
+    expect(calls).not.toContain('/api/model/status')
+    expect(screen.queryByText('Your local data')).toBeNull()
+    expect(screen.queryByText('Model connection')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add source' })).toBeNull()
+    expect(window.location.pathname + window.location.search).toBe('/')
+  })
+
+  it('offers the full personal desk even when tab preferences are unavailable', async () => {
     stubApi()
     render(<App />)
     const nav = await screen.findByRole('navigation', { name: /sections/i })
-    for (const active of ['Today', 'Tutor', 'Improvement Map', 'Settings', 'ArXive']) {
+    expect(screen.getByRole('heading', { name: /Vademecum Personal/i })).toBeVisible()
+    for (const active of ['Today', 'Tutor', 'Improvement Map', 'Settings', 'ArXive', 'Encyclopedia', 'Podcast', 'Notes', 'Experimental', 'Foundation']) {
       expect(nav).toHaveTextContent(active)
-    }
-    for (const retired of ['Encyclopedia', 'Podcast', 'Notes', 'Experimental', 'Foundation']) {
-      expect(nav).not.toHaveTextContent(retired)
     }
   })
 
@@ -104,6 +128,9 @@ describe('the shell', () => {
     await user.click(await screen.findByRole('link', { name: 'Settings' }))
     expect(window.location.pathname).toBe('/settings')
     expect(await screen.findByRole('heading', { name: /literature settings/i })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Model connection' })).not.toBeInTheDocument()
+    await user.click(screen.getByText('Where your data lives'))
+    expect(screen.getByText(/to your connected assistant/)).toBeVisible()
   })
 
   it('shows Today at the address of a page that only the hosted desk has', async () => {

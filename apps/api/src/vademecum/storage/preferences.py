@@ -21,6 +21,7 @@ TABS: tuple[dict[str, Any], ...] = (
     {"name": "tutor", "label": "Tutor", "fixed": False},
     {"name": "encyclopedia", "label": "Encyclopedia", "fixed": False},
     {"name": "map", "label": "Improvement Map", "fixed": False},
+    {"name": "arxive", "label": "ArXive", "fixed": False},
     {"name": "podcasts", "label": "Podcast", "fixed": False},
     # The owner's own notebooks (ADR 0032, feedback of 10 October).
     {"name": "notes", "label": "Notes", "fixed": False},

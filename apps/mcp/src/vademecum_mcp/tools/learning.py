@@ -24,7 +24,7 @@ async def _plan(api: ApiClient) -> str:
     return once({**shown, "items": fitting(own + program[:OBJECTIVES], RESULT_BYTES - wire(shown))})
 
 
-def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
+def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False, shared_search: bool = False) -> None:
     @mcp.tool(title="See my learning plan", annotations=READ, structured_output=False)
     async def get_learning_plan() -> str:
         """Read the resident's own learning plan, including program-required items."""
@@ -90,6 +90,11 @@ def register(mcp: MCPServer, api: ApiClient, *, pilot: bool = False) -> None:
             f"/api/gap-sessions/{session_id}/outcome",
             {"outcome": outcome, "score": score},
         ))
+
+    # Only the earlier shared installation offered a site search. Personal
+    # learners have their own sources and the program uses gap bundles.
+    if not shared_search:
+        return
 
     @mcp.tool(annotations=READ)
     async def search_common_knowledge(

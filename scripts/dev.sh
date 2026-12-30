@@ -3,6 +3,7 @@
 # The one command. Starts Vademecum on this Mac and nothing else:
 #
 #   ./scripts/dev.sh            backend + web app, ready to use
+#   ./scripts/dev.sh --personal original single-owner workspace, never a program directory
 #   ./scripts/dev.sh --check    set everything up, prove /health answers, exit
 #   ./scripts/dev.sh --api-only backend only
 #   ./scripts/dev.sh --pilot    disposable resident and director demo
@@ -26,18 +27,36 @@ API_PORT="${VADEMECUM_PORT:-8765}"
 WEB_PORT="${VADEMECUM_WEB_PORT:-5173}"
 
 MODE="full"
+PERSONAL=false
+usage() {
+  echo "usage: $0 [--personal] [--check|--api-only] | --pilot | --library [--help] | --rehearse"
+  echo "  --personal   Open one learner's existing local workspace."
+  echo "  --pilot      Try the resident and director desks with temporary data."
+  echo "  --library    Prepare a separate director library on this computer."
+  echo "  --rehearse   Run the synthetic 150-resident rehearsal."
+}
+if [ "${1:-}" = "--personal" ]; then
+  PERSONAL=true
+  shift
+  case "${1:-}" in
+    ""|--check|--api-only|--help|-h) ;;
+    *) usage >&2; exit 64 ;;
+  esac
+fi
 case "${1:-}" in
   --check) MODE="check" ;;
   --api-only) MODE="api" ;;
   --pilot) MODE="pilot" ;;
   --library) MODE="library"; shift ;;
   --rehearse) MODE="rehearse" ;;
+  --help|-h) usage; exit 0 ;;
   "") ;;
-  *)
-    echo "usage: $0 [--check|--api-only|--pilot|--library [--help]|--rehearse]" >&2
-    exit 64
-    ;;
+  *) usage >&2; exit 64 ;;
 esac
+if [ "$MODE" != "library" ] && [ "$#" -gt 1 ]; then
+  usage >&2
+  exit 64
+fi
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m==> %s\033[0m\n' "$*" >&2; exit 1; }
@@ -118,6 +137,35 @@ if ! VDM_API_DIR="$API_DIR" "$VENV/bin/python" -c 'from pathlib import Path; imp
   "$VENV/bin/python" -m pip install --quiet -e "$ROOT/apps/mcp"
 fi
 
+# Read the same settings file as the server. Never override a program configuration
+# with single-owner defaults or point the personal desk at an existing listener.
+if [ "$PERSONAL" = true ]; then
+  ports="$(cd "$API_DIR" && "$VENV/bin/python" - <<'PY'
+import socket
+from vademecum.config import ConfigError, check_pilot_directory, get_settings
+
+settings = get_settings()
+if settings.pilot_enabled or settings.tenancy != "single" or settings.sync_role_name != "domi":
+    raise SystemExit("Personal use requires the single-owner source computer. Check the workspace settings.")
+try:
+    settings.check_bind()
+    check_pilot_directory(settings.resolve_data_dir(), False)
+except ConfigError as exc:
+    raise SystemExit(str(exc)) from None
+with socket.socket() as probe:
+    try:
+        probe.bind((settings.host, settings.port))
+    except OSError:
+        raise SystemExit("The personal API port is already in use. Open the running workspace or choose another port.")
+print(f"{settings.port} {settings.web_port}")
+PY
+)" || die "Personal workspace was not started."
+  read -r API_PORT WEB_PORT <<< "$ports"
+  export VADEMECUM_PORT="$API_PORT" VADEMECUM_WEB_PORT="$WEB_PORT"
+  export VDM_PERSONAL_DESK=1
+  say "Vademecum Personal — one learner on this computer"
+fi
+
 # --- web ---------------------------------------------------------------------
 
 if [ "$MODE" = "rehearse" ]; then
@@ -189,8 +237,14 @@ for attempt in $(seq 1 60); do
   sleep 0.5
 done
 
-curl -fsS "http://$API_HOST:$API_PORT/api/health"
-echo
+health="$(curl -fsS "http://$API_HOST:$API_PORT/api/health")"
+if [ "$PERSONAL" = true ]; then
+  "$VENV/bin/python" -c 'import json, sys
+profile = json.load(sys.stdin)
+sys.exit(0 if profile.get("tenancy") == "single" and profile.get("pilot_enabled") is False and profile.get("behind_gateway") is False else 1)' <<< "$health" \
+    || die "The API did not identify itself as a personal workspace."
+fi
+printf '%s\n' "$health"
 
 if [ "$MODE" = "check" ]; then
   say "Everything is in place."

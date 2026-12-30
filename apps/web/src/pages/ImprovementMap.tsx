@@ -16,6 +16,7 @@ import { StudyNext, TopicKnowledge } from '../components/StudyNext'
 import { PAGE_PREFIX, TopicGraph, isShown } from '../components/TopicGraph'
 import { Unavailable } from '../components/Unavailable'
 import { ApiError, api, asApiError } from '../lib/api'
+import { inChat } from '../lib/host'
 import type { EncyclopediaEntry, Flag, KnowledgeState, LearnerModel, LearnerUnit, MapPage, MapPosition } from '../lib/types'
 import { useLoad } from '../lib/useLoad'
 import { openPageLater, openTutorLater, tutorHref, tutorRoute } from '../lib/pageLink'
@@ -539,7 +540,7 @@ export function ImprovementMap({ reloadToken, onNavigate }: { reloadToken: numbe
         {strengths.result.state === 'ready' ? <StrengthsView strengths={strengths.result.value} /> : null}
       </section>
 
-      <ExamReports onChanged={reloadBoth} />
+      {!inChat() && <ExamReports onChanged={reloadBoth} />}
 
       <p className="muted small map-footnote">
         * Size is open flags; colour is the specialty, and each legend entry switches its topics on or off. A dashed ring is an

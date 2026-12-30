@@ -252,6 +252,32 @@ def test_a_directors_assistant_learns_where_the_desk_is_and_cannot_ask_its_way_i
     assert refused.json()["error"]["message"] == "Open the browser desk to manage your program."
 
 
+def test_a_program_cannot_answer_a_personal_client_after_a_restart(pilot):
+    headers = {**auth("peer"), "X-Vademecum-Profile": "personal"}
+    assert pilot.get("/api/health", headers=headers).status_code == 503
+    assert pilot.post("/api/flags", headers=headers, json={"text": "Wrong desk"}).status_code == 503
+    assert pilot.get("/api/flags", headers=auth("peer")).json() == []
+
+
+def test_personal_restart_is_independent_of_both_program_roles(pilot, tmp_path):
+    owner = Settings(data_dir=tmp_path / "personal", model_provider="host", literature_enabled=False, cases_enabled=False)
+    with TestClient(create_app(owner), base_url=LOCAL_ORIGIN) as client:
+        note = client.post("/api/notes", json={"title": "My notebook", "body_md": "Example for independent study."})
+        assert note.status_code == 201
+        client.put("/api/preferences", json={"visible_tabs": ["notes", "foundation"]}).raise_for_status()
+        flag = pilot.post("/api/flags", headers=auth("peer"), json={"text": "How does spaced practice work?"})
+        assert flag.status_code == 201 and flag.json()["bundle_request"]
+        for account in ("peer", "faculty"):
+            for path in ("/api/notes", "/api/preferences", "/api/piles"):
+                assert pilot.get(path, headers=auth(account)).status_code in (403, 404)
+        assert client.get("/api/director/sources").status_code == 404
+    with TestClient(create_app(owner), base_url=LOCAL_ORIGIN) as client:
+        assert client.get("/api/notes/" + note.json()["id"]).json()["body_md"] == "Example for independent study."
+        assert client.get("/api/preferences").json()["visible_tabs"] == ["today", "notes", "foundation", "settings"]
+        assert client.get("/api/flags").json() == []
+        assert [row["id"] for row in pilot.get("/api/flags", headers=auth("peer")).json()] == [flag.json()["id"]]
+
+
 def test_personal_service_refuses_requests_from_a_running_pilot_gateway(tmp_path):
     settings = Settings(data_dir=tmp_path / "personal", model_provider="host", literature_enabled=False)
     app = create_app(settings, transport_factory=refusing_factory())

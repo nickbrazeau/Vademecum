@@ -7,6 +7,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AddSourceDialog } from '../src/components/AddSourceDialog'
+import { App } from '../src/App'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -28,6 +29,22 @@ function stub(routes: Record<string, unknown>) {
 }
 
 describe('Add source', () => {
+  it('uses the local folder when the owner uses a connected assistant on their Mac', async () => {
+    const calls = stub({
+      '/api/health': { tenancy: 'single', pilot_enabled: false, model_mode: 'host' },
+      '/api/piles': [],
+      'POST /api/sources/folder-drop': { folder: 'piles/mediumconfidence/Study', files: [{ status: 'placed' }] }
+    })
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Add source' }))
+    await user.type(await screen.findByLabelText('New pile name'), 'Study')
+    await user.type(screen.getByLabelText('Paste text (optional)'), 'A synthetic study example.')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByText(/1 filed in piles/)).toBeVisible()
+    expect(calls.filter(c => c.method === 'POST').map(c => c.url)).toEqual(['/api/sources/folder-drop'])
+  })
+
   it('on the phone, makes a new pile and uploads pasted text to it', async () => {
     const calls = stub({
       '/api/piles': [],

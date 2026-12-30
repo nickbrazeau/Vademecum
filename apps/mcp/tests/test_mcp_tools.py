@@ -57,7 +57,6 @@ EXPECTED_TOOLS = {
     "list_learning_events",
     "list_board_scores",
     "record_board_score",
-    "search_common_knowledge",
     "build_preview",
     "build_start",
     "build_pending",
@@ -165,6 +164,22 @@ async def test_the_instructions_carry_the_boundaries(api) -> None:
     assert "never" in head and "clinical advice" in head
     assert "machine reviewed" in INSTRUCTIONS.lower()
     assert "explicit yes" in INSTRUCTIONS
+    assert "personal" in INSTRUCTIONS and "encyclopedia_read" in INSTRUCTIONS
+    assert "build_preview" in INSTRUCTIONS and "build_start" in INSTRUCTIONS
+    assert "search_common_knowledge" not in INSTRUCTIONS
+    assert len(INSTRUCTIONS.encode()) <= 2048
+
+
+async def test_only_the_older_shared_installation_offers_site_search(api, mcp_settings):
+    from vademecum_mcp.server import create_server
+
+    for tenancy, pilot in (("single", False), ("multi", False), ("multi", True)):
+        settings = mcp_settings.model_copy(update={"tenancy": tenancy, "pilot_enabled": pilot})
+        server = create_server(api, settings=settings)
+        names = {tool.name for tool in await server.list_tools()}
+        assert ("search_common_knowledge" in names) == (tenancy == "multi" and not pilot)
+        assert ("encyclopedia_read" in names) == (not pilot)
+        assert ("submit_gap_bundle" in names) == pilot
 
 
 async def test_note_build_tutor_grade_through_the_tools(

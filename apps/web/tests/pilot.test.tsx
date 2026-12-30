@@ -50,11 +50,14 @@ it('withholds the workspace until operator enrollment, even for bookmarked compa
 })
 
 it('never asks for a resident record when the role is director', async () => {
+  window.history.pushState({}, '', '/foundation')
   const paths = hosted('director')
   render(<App />)
   expect(await screen.findByText('Your library is empty')).toBeVisible()
   expect(paths).toEqual(['/api/health', '/api/pilot/access', '/api/director/sources'])
   expect(screen.queryByText('Export or delete my records')).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Your local data' })).toBeNull()
+  expect(screen.queryByText('Personal')).toBeNull()
 })
 
 it('keeps the hosted capture dialog out of the personal draft store', async () => {
@@ -69,7 +72,9 @@ it('keeps the hosted capture dialog out of the personal draft store', async () =
   await user.type(question, 'Unsent example')
   expect(window.localStorage.getItem(FLAG_DRAFT_KEY)).toBe('Unrelated draft')
   await waitFor(() => expect(screen.getByRole('heading', { name: 'My plan' })).toBeVisible())
-  expect(paths.some(path => /director|notes|piles|encyclopedia/.test(path))).toBe(false)
+  expect(paths.some(path => /director|notes|piles|encyclopedia|preferences|model/.test(path))).toBe(false)
+  const links = screen.getByRole('navigation', { name: 'Sections' }).querySelectorAll('a')
+  expect([...links].map(link => link.textContent)).toEqual(['Today', 'Tutor', 'Improvement Map', 'ArXive', 'Settings'])
 })
 
 it('shows a report at the benchmark without turning it into a weak or mixed area', async () => {

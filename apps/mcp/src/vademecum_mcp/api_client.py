@@ -113,6 +113,10 @@ class ApiClient:
         self._client.headers["X-Vademecum-Profile"] = "hosted-pilot"
         self.hosted = True
 
+    def require_personal(self) -> None:
+        """Keep the local assistant bound to one owner across API restarts."""
+        self._client.headers["X-Vademecum-Profile"] = "personal"
+
     def _no_answer(self, code: str = "unreachable") -> ApiError:
         personal = TIMED_OUT if code == "timeout" else UNREACHABLE
         return ApiError(code, HOSTED if self.hosted else personal, 0)
@@ -182,7 +186,11 @@ class ApiClient:
     async def delete(self, path: str) -> Any:
         return await self._request("DELETE", path)
 
-    async def _request(self, method: str, path: str, *, raw: bool = False, **kwargs: Any) -> Any:
+    async def probe(self) -> Any:
+        """The recovery hook itself needs to check health without starting another recovery."""
+        return await self._request("GET", "/api/health", recover=False)
+
+    async def _request(self, method: str, path: str, *, raw: bool = False, recover: bool = True, **kwargs: Any) -> Any:
         # Multi tenancy (ADR 0010): the API opens the workspace of whoever the
         # assistant's token belongs to. The token is the one this server
         # issued and the SDK verified for the current tool call; the API reads
@@ -198,7 +206,7 @@ class ApiClient:
         except httpx.TimeoutException as exc:
             raise self._no_answer("timeout") from exc
         except httpx.HTTPError as exc:
-            if self.recover is None:
+            if self.recover is None or not recover:
                 raise self._no_answer() from exc
             try:
                 await self.recover()

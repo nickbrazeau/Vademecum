@@ -31,6 +31,18 @@ class FakeChild:
         return 0
 
 
+@pytest.mark.parametrize("args", [["serve", "--stdio"], ["setup", "folder"]])
+def test_local_launch_and_install_refuse_program_configuration_before_writing(tmp_path, monkeypatch, args):
+    from vademecum_mcp.main import run
+
+    root = tmp_path / "program"
+    monkeypatch.setenv("VADEMECUM_TENANCY", "multi")
+    monkeypatch.setenv("VADEMECUM_PILOT_ENABLED", "true")
+    monkeypatch.setenv("VADEMECUM_DATA_DIR", str(root))
+    assert run(args) == 2
+    assert not root.exists()
+
+
 class Flaky:
     """An API that starts answering after a few probes."""
 
@@ -42,7 +54,42 @@ class Flaky:
         self.calls += 1
         if self.calls <= self.after:
             raise httpx.ConnectError("not yet")
-        return httpx.Response(200, json={"status": "ok"})
+        return httpx.Response(200, json={"status": "ok", "tenancy": "single", "pilot_enabled": False})
+
+
+@pytest.mark.parametrize("profile", [
+    {"status": "ok", "tenancy": "multi", "pilot_enabled": True},
+    {"status": "ok", "tenancy": "multi", "pilot_enabled": False},
+    {"status": "ok"},
+])
+async def test_stdio_refuses_a_different_workspace_on_the_same_port(profile) -> None:
+    def other(request: httpx.Request) -> httpx.Response:
+        assert request.headers["X-Vademecum-Profile"] == "personal"
+        return httpx.Response(200, json=profile)
+
+    api = ApiClient("http://127.0.0.1:8765", timeout=1, transport=httpx.MockTransport(other))
+    api.require_personal()
+    with pytest.raises(local.WorkspaceMismatch, match="different service"):
+        await local.ensure_api(api, start=lambda: pytest.fail("must not start"), pause=0)
+    await api.aclose()
+
+
+async def test_recovery_probes_once_and_stops_its_child_on_profile_mismatch() -> None:
+    calls = []
+    child = FakeChild()
+
+    def other(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if len(calls) == 1:
+            raise httpx.ConnectError("starting")
+        return httpx.Response(503)
+
+    api = ApiClient("http://127.0.0.1:8765", timeout=1, transport=httpx.MockTransport(other))
+    api.recover = lambda: pytest.fail("a health probe must not trigger recovery")
+    with pytest.raises(local.WorkspaceMismatch, match="personal workspace"):
+        await local.ensure_api(api, start=lambda: child, pause=0)
+    assert child.terminated and calls == ["/api/health", "/api/health"]
+    await api.aclose()
 
 
 async def test_the_api_is_started_when_nothing_answers_and_stopped_afterwards() -> None:
@@ -91,7 +138,7 @@ async def test_a_vanished_api_is_started_again_on_the_next_call() -> None:
         recovered.append(1)
 
     api.recover = recover
-    assert (await api.get("/api/health")) == {"status": "ok"}
+    assert (await api.get("/api/health"))["status"] == "ok"
     assert recovered == [1]
     assert flaky.calls == 2
 

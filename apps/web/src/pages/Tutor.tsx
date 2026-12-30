@@ -169,7 +169,7 @@ export function Tutor({ onNavigate }: { onNavigate?: (name: RouteName) => void }
             </button>
             <button type="button" className="button primary tutor-choice" onClick={() => setMode('questions')}>
               <strong>Board questions</strong>
-              <span className="small">ABIM-style vignettes from the shared knowledge repository</span>
+              <span className="small">ABIM-style vignettes from your encyclopedia</span>
             </button>
             <button type="button" className="button tutor-choice" onClick={() => setMode('flashcards')}>
               <strong>Flashcards</strong>
@@ -248,11 +248,11 @@ function Questions({ onNavigate, entryId, need = false }: { onNavigate?: (name: 
   return whole && board.result.state === 'ready' ? (
     <BoardTutor initial={board.result.value} onNavigate={onNavigate} entryId={entryId} need={need} />
   ) : (
-        <OpenTutor boardReason={reason} />
+    <OpenTutor onNavigate={onNavigate} boardReason={reason} />
   )
 }
 
-function OpenTutor({ boardReason }: { boardReason: string }) {
+function OpenTutor({ onNavigate, boardReason }: { onNavigate?: (name: RouteName) => void; boardReason: string }) {
   const { result, reload } = useLoad(() => api.tutorNext(), [])
   const [view, setView] = useState<TutorNext | null>(null)
   const [answer, setAnswer] = useState('')
@@ -290,8 +290,12 @@ function OpenTutor({ boardReason }: { boardReason: string }) {
           <h2 id="tutor-empty-heading">No questions yet</h2>
           <p className="body">{boardReason || (view.empty_reason === '' ? 'There is no question bank on Source yet.' : view.empty_reason)}</p>
           <p className="muted">
-            Board questions are written from the shared knowledge repository. There are no resident
-            source-entry controls in this pilot.
+            Board questions draw on your encyclopedia. Add study material and start a build in{' '}
+            <a href="/foundation" onClick={event => {
+              if (!onNavigate || event.metaKey || event.ctrlKey || event.shiftKey) return
+              event.preventDefault()
+              onNavigate('foundation')
+            }}>Foundation</a>.
           </p>
         </section>
       </div>

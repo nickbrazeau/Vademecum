@@ -73,6 +73,9 @@ def run(argv: list[str] | None = None) -> int:
     configure_logging()
     logging.getLogger("mcp").setLevel(logging.WARNING)
     settings = McpSettings.load()
+    if (getattr(args, "stdio", False) or args.command == "setup") and (settings.tenancy != "single" or settings.pilot_enabled):
+        print("Local setup and assistant access require a personal workspace. Use the signed-in program gateway.", file=sys.stderr)
+        return 2
     try:
         data_dir = settings.prepare()
     except ConfigError as exc:
@@ -257,6 +260,7 @@ def _revoke_all(settings: McpSettings) -> int:
 def _serve_stdio(settings: McpSettings) -> int:
     """The local product (ADR 0012): the assistant starts this, this starts the API."""
     api = ApiClient(settings.api_base_url, timeout=settings.mcp_api_timeout)
+    api.require_personal()
     mcp = create_server(api, settings=settings)
     log_path = settings.resolve_data_dir() / "logs" / "api.log"
 
@@ -269,11 +273,10 @@ def _serve_stdio(settings: McpSettings) -> int:
                 children.append(child)
                 logger.info("api_started_by_stdio_server")
 
-        await ensure()
-        # If the API goes away mid-session (stopped by hand, crashed), the next
-        # tool call starts it again instead of failing.
-        api.recover = ensure
         try:
+            await ensure()
+            # If the API goes away mid-session, the next tool call restarts it.
+            api.recover = ensure
             await mcp.run_stdio_async()
         finally:
             api.recover = None
@@ -282,7 +285,11 @@ def _serve_stdio(settings: McpSettings) -> int:
                 local.stop_child(child)
 
     logger.info("stdio_start api=%s", settings.api_base_url)
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except local.WorkspaceMismatch as exc:
+        print(f"Vademecum MCP will not start: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 

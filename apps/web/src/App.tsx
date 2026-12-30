@@ -1,8 +1,4 @@
-/**
- * The shell: the active pilot desk and flag capture that is always one action
- * away. Retired pages remain outside the shell until their replacement flows
- * are ready.
- */
+/** Resolve the service profile before mounting a desk or reading any personal state. */
 
 import { useCallback, useEffect, useState } from 'react'
 import { AddSourceDialog } from './components/AddSourceDialog'
@@ -12,20 +8,21 @@ import { Nav } from './components/Nav'
 import { NewerBuild } from './components/NewerBuild'
 import { QuickFlagDialog } from './components/QuickFlagDialog'
 import { api } from './lib/api'
-import type { Health } from './lib/types'
+import type { Health, Preferences } from './lib/types'
 import { useLoad } from './lib/useLoad'
 import { PilotDesk } from './pilot/PilotDesk'
 import { Pending } from './pilot/shared'
 import { inChat, onToolResult } from './lib/host'
 import { typedSomething } from './lib/updateCheck'
-import { ROUTES, isRouteName, useRoute } from './lib/router'
+import { openFlashcardsLater } from './lib/pageLink'
+import { ROUTES, isRouteName, personalRoutes, useRoute } from './lib/router'
 import { Foundation } from './pages/Foundation'
 import { Notes } from './pages/Notes'
 import { Encyclopedia } from './pages/Encyclopedia'
 import { Experimental } from './pages/Experimental'
 import { ImprovementMap } from './pages/ImprovementMap'
 import { Podcasts } from './pages/Podcasts'
-import { Settings } from './pages/Settings'
+import { Settings, type PersonalSettings } from './pages/Settings'
 import { Today } from './pages/Today'
 import { Tutor } from './pages/Tutor'
 
@@ -58,33 +55,58 @@ export function App() {
   if (result.state === 'loading') return <main className="app" role="status">Opening Vademecum…</main>
   // Which copy this is, is not known yet. The words have to fit every one of them.
   if (result.state === 'failed') return <main className="app"><h1>Vademecum</h1><Pending result={result} reload={reload} /></main>
-  if (result.value.pilot_enabled) return <PilotDesk quickFlagShortcut={isQuickFlagShortcut} />
-  return <CompatibilityApp health={result.value} />
+  if (result.value?.pilot_enabled) return <PilotDesk quickFlagShortcut={isQuickFlagShortcut} />
+  if (result.value?.tenancy === 'single') return <PersonalWorkspace health={result.value} />
+  if (result.value?.tenancy === 'multi') return <WorkspaceApp health={result.value} />
+  return (
+    <main className="app">
+      <h1>Vademecum</h1>
+      <p role="alert">We couldn’t identify this workspace. Check the connection and try again.</p>
+      <button className="button" onClick={reload}>Try again</button>
+    </main>
+  )
 }
 
-function CompatibilityApp({ health }: { health: Health }) {
+function PersonalWorkspace({ health }: { health: Health }) {
+  const { result, reload } = useLoad(api.preferences)
+  const [saved, setSaved] = useState<Preferences>()
+  const personal: PersonalSettings = {
+    result: saved ? { state: 'ready', value: saved } : result,
+    reload,
+    onSaved: setSaved
+  }
+  return <WorkspaceApp health={health} personal={personal} />
+}
+
+function WorkspaceApp({ health, personal }: { health: Health; personal?: PersonalSettings }) {
   const [address, navigate] = useRoute()
-  const route = address === 'sign-in' ? 'today' : address // A page of the hosted desk only.
+  const route = address === 'sign-in' || (!personal && !ROUTES.some(item => item.name === address)) ? 'today' : address
+  const [tutorKey, setTutorKey] = useState(0)
   const [flagOpen, setFlagOpen] = useState(false)
   const [sourceOpen, setSourceOpen] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
   const [online, setOnline] = useState(() => navigator.onLine)
   const behindGateway = health.tenancy === 'multi' || health.behind_gateway === true
-  const sourceComputer = !behindGateway
-  const hostMode = health.model_mode === 'host'
+  const isPersonal = personal !== undefined
+  const sourceComputer = isPersonal && !behindGateway && !inChat()
   // Inside a conversation (ADR 0014) there is no Model page either: the
   // assistant on the other side of the frame is the model, and a sign-in code
   // must never pass through a chat host.
   const compact = inChat()
 
-  // Inside a conversation, only active pilot views may change the desk.
+  // Older personal assistants still open Foundation by its former names.
   useEffect(() => {
     if (!compact) return undefined
     return onToolResult((result) => {
       const view = (result as { view?: unknown } | null)?.view
-      if (isRouteName(view)) navigate(view)
+      if (isPersonal && (view === 'sources' || view === 'construction')) navigate('foundation')
+      else if (isPersonal && view === 'flashcards') {
+        openFlashcardsLater()
+        setTutorKey(value => value + 1)
+        navigate('tutor')
+      } else if (isRouteName(view)) navigate(view)
     })
-  }, [compact, navigate])
+  }, [compact, navigate, isPersonal])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -111,17 +133,18 @@ function CompatibilityApp({ health }: { health: Health }) {
   const onSaved = useCallback(() => setReloadToken((value) => value + 1), [])
 
   return (
-    <div className="app">
+    <div className={personal ? 'app personal' : 'app'}>
       <NewerBuild busy={typedSomething} />
       <header className="header">
         <div className="header-row">
           <h1 className="brand">
             <Mark />
-            <span>Vademecum</span>
+            <span>Vademecum</span>{' '}
+            {personal && <span className="personal-label">Personal</span>}
           </h1>
           {/* Beside Flag a gap, on Source only: sources are added where the source folder is
               (feedback of 12 October). Not shown until the shell knows which copy this is. */}
-          {!inChat() && sourceComputer ? (
+          {sourceComputer ? (
             <button type="button" className="button add-source-button" onClick={() => setSourceOpen(true)}>
               Add source
             </button>
@@ -147,7 +170,7 @@ function CompatibilityApp({ health }: { health: Health }) {
         <Nav
           route={route}
           onNavigate={navigate}
-          routes={ROUTES}
+          routes={personal ? personalRoutes(personal.result.state === 'ready' ? personal.result.value : undefined) : ROUTES}
         />
         {online || compact ? null : (
           <p className="offline" role="status">
@@ -160,14 +183,14 @@ function CompatibilityApp({ health }: { health: Health }) {
       <main id="main">
         <h2 className="visually-hidden">{TITLES[route]}</h2>
         {route === 'today' ? <Today reloadToken={reloadToken} onNavigate={navigate} /> : null}
-        {route === 'tutor' ? <Tutor onNavigate={navigate} /> : null}
-        {route === 'foundation' ? <Foundation /> : null}
+        {route === 'tutor' ? <Tutor key={tutorKey} onNavigate={navigate} /> : null}
+        {route === 'foundation' ? <Foundation local={sourceComputer} /> : null}
         {route === 'map' ? <ImprovementMap reloadToken={reloadToken} onNavigate={navigate} /> : null}
         {route === 'encyclopedia' ? <Encyclopedia /> : null}
         {route === 'experimental' ? <Experimental /> : null}
         {route === 'podcasts' ? <Podcasts onNavigate={navigate} /> : null}
         {route === 'notes' ? <Notes /> : null}
-        {route === 'settings' ? <Settings /> : null}
+        {route === 'settings' ? <Settings personal={personal} local={sourceComputer} model={health.model_mode} /> : null}
         {route === 'arxive' ? <ArXive /> : null}
       </main>
 
@@ -179,7 +202,7 @@ function CompatibilityApp({ health }: { health: Health }) {
       </footer>
 
       <QuickFlagDialog open={flagOpen} onClose={() => setFlagOpen(false)} onSaved={onSaved} />
-      {sourceComputer ? <AddSourceDialog open={sourceOpen} onClose={() => setSourceOpen(false)} onPhone={hostMode} /> : null}
+      {sourceComputer ? <AddSourceDialog open={sourceOpen} onClose={() => setSourceOpen(false)} onPhone={false} /> : null}
     </div>
   )
 }

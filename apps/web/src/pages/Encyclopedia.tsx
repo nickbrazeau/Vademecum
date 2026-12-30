@@ -9,6 +9,7 @@ import type { FormEvent } from 'react'
 import { EncyclopediaPage } from '../components/EncyclopediaPage'
 import { Unavailable } from '../components/Unavailable'
 import { ApiError, api, asApiError } from '../lib/api'
+import { inChat } from '../lib/host'
 import { momentLabel } from '../lib/format'
 import type { EncyclopediaEntry, EncyclopediaList, EncyclopediaReview, Specialty } from '../lib/types'
 import { takePendingPage } from '../lib/pageLink'
@@ -388,7 +389,7 @@ export function Encyclopedia() {
           <EditablePage
             page={open}
             onSaved={setOpen}
-            canEdit={result.state === 'ready' && result.value.can_edit}
+            canEdit={!inChat() && result.state === 'ready' && result.value.can_edit}
             onDeleted={() => {
               setOpen(null)
               reload()

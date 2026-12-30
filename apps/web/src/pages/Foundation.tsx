@@ -17,19 +17,19 @@ import { useLoad } from '../lib/useLoad'
 import { CompileCard, DissectionCard } from './Encyclopedia'
 import { Piles } from './Sources'
 
-export function Foundation() {
+export function Foundation({ local = true }: { local?: boolean }) {
   const [token, setToken] = useState(0)
   const pages = useLoad(() => api.encyclopediaList(), [token])
   const sheet = useLoad(() => api.today(), [token])
   const changed = () => setToken((value) => value + 1)
-  const onTheMac = pages.result.state === 'ready' && pages.result.value.can_compile
+  const onTheMac = local && pages.result.state === 'ready' && pages.result.value.can_compile
 
   return (
     <div className="stack">
-      <ConstructionProgress reloadToken={token} />
+      {local && <ConstructionProgress reloadToken={token} />}
       {/* On Source only, straight into the source folder (feedback of 12 October). */}
       {onTheMac ? <FolderDrop onPlaced={changed} /> : null}
-      <BuildSchedule onBuilt={changed} />
+      {local && <BuildSchedule onBuilt={changed} />}
       <DissectionCard onChanged={changed} />
       {pages.result.state === 'ready' ? <CompileCard state={pages.result.value} onChanged={changed} /> : null}
       <Piles reloadToken={token} />
@@ -70,7 +70,7 @@ export function Foundation() {
         ) : null}
       </section>
       {onTheMac ? <DeletedPages onChanged={changed} /> : null}
-      <LocalData />
+      {local && <LocalData />}
     </div>
   )
 }

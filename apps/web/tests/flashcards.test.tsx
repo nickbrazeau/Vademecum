@@ -2,7 +2,7 @@
  * Flashcards and the active cloud-pilot Settings surface.
  */
 
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App'
@@ -92,15 +92,35 @@ describe('settings', () => {
     expect(screen.queryByText('Where your data lives')).not.toBeInTheDocument()
   })
 
-  it('keeps director/source sections out of the shell navigation', async () => {
-    stub({ '/api/today': {}, '/api/health': { model_mode: 'codex', tenancy: 'single' } })
+  it('restores the personal tab order and changes it only after the server saves it', async () => {
+    const today = { name: 'today', label: 'Today', fixed: true }
+    const notes = { name: 'notes', label: 'Notes', fixed: false }
+    const tutor = { name: 'tutor', label: 'Tutor', fixed: false }
+    const pages = { name: 'encyclopedia', label: 'Encyclopedia', fixed: false }
+    const settings = { name: 'settings', label: 'Settings', fixed: true }
+    const before = [today, notes, tutor, pages, settings]
+    const after = [today, notes, pages, tutor, settings]
+    const calls = stub({
+      '/api/today': {}, '/api/health': { model_mode: 'host', tenancy: 'single' },
+      '/api/preferences': { visible_tabs: ['today', 'notes', 'tutor', 'settings'], tabs: before, order: before.map(t => t.name) },
+      'PUT /api/preferences': { visible_tabs: after.map(t => t.name), tabs: after, order: after.map(t => t.name) }
+    })
     render(<App />)
     const nav = await screen.findByRole('navigation', { name: /sections/i })
-    expect(nav).toHaveTextContent('Today')
-    expect(nav).toHaveTextContent('Tutor')
-    expect(nav).toHaveTextContent('Improvement Map')
-    expect(nav).toHaveTextContent('Settings')
-    expect(nav).toHaveTextContent('ArXive')
-    expect(nav).not.toHaveTextContent('Encyclopedia')
+    const links = () => within(nav).getAllByRole('link').map(link => link.textContent)
+    const user = userEvent.setup()
+    await user.click(within(nav).getByText('Settings'))
+    expect(links()).toEqual(['Today', 'Notes', 'Tutor', 'Settings'])
+    const picker = within(await screen.findByRole('region', { name: 'Tabs' }))
+    await user.click(picker.getByRole('switch', { name: 'Encyclopedia' }))
+    await user.click(picker.getByRole('button', { name: 'Move Encyclopedia up' }))
+    expect(links()).not.toContain('Encyclopedia')
+    await user.click(picker.getByRole('button', { name: 'Save' }))
+    expect(await picker.findByText('Saved your tabs.')).toBeVisible()
+    expect(links()).toEqual(after.map(t => t.label))
+    expect(calls.filter(call => call.method === 'PUT')).toEqual([{
+      url: '/api/preferences', method: 'PUT',
+      body: { visible_tabs: ['today', 'notes', 'tutor', 'settings', 'encyclopedia'], order: after.map(t => t.name) }
+    }])
   })
 })
